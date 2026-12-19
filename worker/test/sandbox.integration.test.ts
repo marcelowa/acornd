@@ -23,7 +23,7 @@ integration(
 			.image("debian:stable-slim")
 			.cpus(1)
 			.memory(512)
-			.idleTimeout(60)
+			.idleTimeoutSeconds(60)
 			.create();
 		try {
 			const client = await openSandbox(name, "/");
@@ -114,7 +114,7 @@ integration(
 			await client.write("/tmp/acornd-integration/wake.txt", "still here\n");
 			const stopped = await Sandbox.get(name);
 			await stopped.stop();
-			expect((await stopped.refresh()).status).toBe("stopped");
+			expect(await stopped.status()).toBe("stopped");
 			expect(await client.read("/tmp/acornd-integration/wake.txt")).toBe("still here\n");
 			const woken = await client.exec(["/bin/echo", "awake"], {});
 			expect(woken.code).toBe(0);

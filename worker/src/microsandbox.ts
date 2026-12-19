@@ -1,4 +1,4 @@
-import { Sandbox, SandboxNotRunningError } from "microsandbox";
+import { Sandbox, SandboxNotRunningError, type SandboxStatus } from "microsandbox";
 import {
 	concatChunks,
 	type DirEntry,
@@ -31,7 +31,7 @@ export function engineName(): string {
  * out from under the pinned binary (2026-10-11: a 0.7.7 SDK rowed the catalog
  * forward and 0.7.6 could no longer read it).
  */
-export const ENGINE_VERSION = "0.7.14";
+export const ENGINE_VERSION = "0.8.5";
 
 /**
  * Refuse a loaded SDK that is not the pinned engine: its first write would migrate
@@ -62,14 +62,14 @@ async function defaultReadPackage(): Promise<{ version?: unknown }> {
 /**
  * Open a workspace's sandbox, waking it when the engine stopped it for being idle.
  *
- * `connect()` attaches to a running sandbox only; a stopped one answers with
- * `sandboxNotRunning`. The engine stops idle sandboxes on its own (30m), while the
- * gateway keeps a watched workspace's worker alive past that, so a worker whose
- * session died under it is the normal state after half an hour of quiet — not a
- * failure. Control owns the start: a substitute secret's stored config names a host
- * variable whose value lives in the gateway's vault, so a start from this process would
- * resolve it from an environment that never had it (issue #13). The wake callback asks
- * control to start the sandbox, then this side only attaches. See issue #58.
+ * `Sandbox.getRunning(name)` attaches to an existing sandbox, starting it when stopped and
+ * never creating one. The engine stops idle sandboxes on its own (30m), while the gateway
+ * keeps a watched workspace's worker alive past that, so a worker whose session died under
+ * it is the normal state after half an hour of quiet — not a failure. Control owns the
+ * start: a substitute secret's stored config names a host variable whose value lives in the
+ * gateway's vault, so a start from this process would resolve it from an environment that
+ * never had it (issue #13). The wake callback asks control to start the sandbox, then this
+ * side only attaches. See issue #58.
  */
 export async function openSandbox(
 	name: string,
@@ -79,28 +79,18 @@ export async function openSandbox(
 	// First, so a wrong SDK never touches the shared store: its first write would
 	// migrate the catalog past what the gateway's pinned engine can read.
 	await checkEngineVersion();
-	const handle = await Sandbox.get(name);
+	const sandbox = await Sandbox.getRunning(name);
 	// Control provisioned this sandbox immediately before starting the worker. A wake here
 	// would race the worker's own registration in control; the first dead session after
 	// that goes through the callback below.
-	return new MicrosandboxClient(
-		name,
-		handle,
-		await handle.connectOrStart({ detached: true }),
-		wake,
-	);
+	return new MicrosandboxClient(name, sandbox, wake);
 }
 
 /**
- * The engine's handle: stable across stops, and what wakes a stopped sandbox.
- * Exported for tests, which drive the client over fakes.
+ * The engine's sandbox resource: one object for lifecycle and guest operations in 0.8,
+ * stable across stops. Exported for tests, which drive the client over fakes.
  */
 export type MicrosandboxHandle = Awaited<ReturnType<typeof Sandbox.get>>;
-/**
- * The attached session: the SDK's type, named once so the rest of the class can use it.
- * Exported for tests, which drive the client over fakes.
- */
-export type MicrosandboxSession = Awaited<ReturnType<MicrosandboxHandle["connect"]>>;
 
 /**
  * Whether an operation failed because its session died under it: the engine stops idle
@@ -138,32 +128,25 @@ function unlessStopped<T>(fallback: T): (error: unknown) => T {
  */
 export class MicrosandboxClient implements SandboxClient {
 	readonly name: string;
-	private readonly handle: MicrosandboxHandle;
-	private session: MicrosandboxSession;
+	private readonly sandbox: MicrosandboxHandle;
 	/**
 	 * The in-flight wake, shared by every caller that finds a dead session at once:
 	 * parallel tool calls must join one boot, not start one each.
 	 */
-	private waking: Promise<MicrosandboxSession> | undefined;
+	private waking: Promise<void> | undefined;
 	/** Starts a stopped sandbox through control, which holds the secret values. */
 	private readonly wakeThroughControl: (() => Promise<void>) | undefined;
 
-	constructor(
-		name: string,
-		handle: MicrosandboxHandle,
-		session: MicrosandboxSession,
-		wake?: () => Promise<void>,
-	) {
+	constructor(name: string, sandbox: MicrosandboxHandle, wake?: () => Promise<void>) {
 		this.name = name;
-		this.handle = handle;
-		this.session = session;
+		this.sandbox = sandbox;
 		this.wakeThroughControl = wake;
 	}
 
 	/**
-	 * Run an operation against the session, waking the sandbox and retrying once when
-	 * the session died under a live worker: the engine stops idle sandboxes itself,
-	 * while the gateway keeps a watched workspace's worker alive past that.
+	 * Run an operation against the sandbox, waking the sandbox and retrying once when the
+	 * run died under a live worker: the engine stops idle sandboxes itself, while the
+	 * gateway keeps a watched workspace's worker alive past that.
 	 *
 	 * One retry, not a loop: a sandbox that stops again between the wake and the call
 	 * is reported, and the next call wakes again. Anything that is not a stopped
@@ -172,38 +155,58 @@ export class MicrosandboxClient implements SandboxClient {
 	 * rather than a wake.
 	 */
 	private async withSession<T>(
-		operation: (session: MicrosandboxSession) => Promise<T>,
+		operation: (sandbox: MicrosandboxHandle) => Promise<T>,
 	): Promise<T> {
+		await this.wakeIfStopped();
 		try {
-			return await operation(this.session);
+			return await operation(this.sandbox);
 		} catch (error) {
 			if (!isStoppedError(error)) throw error;
-			const woken = await this.wake();
-			return await operation(woken);
+			await this.wake();
+			return await operation(this.sandbox);
+		}
+	}
+
+	/**
+	 * Route a stopped sandbox through control before the operation runs. In 0.8, filesystem
+	 * and exec calls prepare a stopped sandbox themselves, which would make the worker the
+	 * start process and fail closed on a substitute secret's missing host variable (issue
+	 * #13). A missing or replaced sandbox is left for the operation to report: reads keep
+	 * their null fallback and writes stay loud.
+	 */
+	private async wakeIfStopped(): Promise<void> {
+		let status: SandboxStatus;
+		try {
+			status = await this.sandbox.status();
+		} catch {
+			return;
+		}
+		if (status === "created" || status === "stopped" || status === "crashed") {
+			await this.wake();
 		}
 	}
 
 	/** Wake a stopped sandbox and re-attach, joining an in-flight wake when one exists. */
-	private wake(): Promise<MicrosandboxSession> {
+	private wake(): Promise<void> {
 		this.waking ??= this.doWake();
 		return this.waking;
 	}
 
-	private async doWake(): Promise<MicrosandboxSession> {
+	private async doWake(): Promise<void> {
 		try {
 			if (this.wakeThroughControl !== undefined) {
 				// The value is control's, not this process's: let it start the sandbox and only
 				// attach here. A start from this side would fail closed on the missing host
 				// variable, which is the outage of issue #13.
 				await this.wakeThroughControl();
-				this.session = await this.handle.connect();
-				return this.session;
+				// 0.8 has no connect-only call: ping attaches to a running sandbox and never
+				// starts a stopped one, so a start control did not perform still fails here.
+				await this.sandbox.ping();
+				return;
 			}
 			// No control channel (the integration suite drives this class directly): the
 			// engine's own start is the only way to wake it.
-			const session = await this.handle.connectOrStart({ detached: true });
-			this.session = session;
-			return session;
+			await this.sandbox.ensureRunning();
 		} finally {
 			this.waking = undefined;
 		}
@@ -237,10 +240,10 @@ export class MicrosandboxClient implements SandboxClient {
 			}
 		}
 		// Acquired through the session wrapper: a sandbox the engine stopped for being
-		// idle wakes here, and the command runs on the woken session. Only the
-		// acquisition retries — a command that started is never run twice.
-		const handle = await this.withSession((session) =>
-			session.execStreamWith(program, (builder) => {
+		// idle wakes here, and the command runs on the woken sandbox. Only the acquisition
+		// retries — a command that started is never run twice.
+		const handle = await this.withSession((sandbox) =>
+			sandbox.execStreamWith(program, (builder) => {
 				let configured = builder.args(args);
 				if (options.cwd !== undefined) configured = configured.cwd(options.cwd);
 				for (const [key, value] of Object.entries(options.env ?? {}))
@@ -297,27 +300,27 @@ export class MicrosandboxClient implements SandboxClient {
 	}
 
 	async read(path: string): Promise<string | null> {
-		return await this.withSession((session) =>
-			session.fs().readToString(path).catch(unlessStopped(null)),
+		return await this.withSession((sandbox) =>
+			sandbox.fs().readToString(path).catch(unlessStopped(null)),
 		);
 	}
 
 	async readBytes(path: string): Promise<Uint8Array> {
-		return await this.withSession((session) => session.fs().read(path));
+		return await this.withSession((sandbox) => sandbox.fs().read(path));
 	}
 
 	async write(path: string, content: string | Uint8Array): Promise<void> {
-		await this.withSession((session) => session.fs().write(path, content));
+		await this.withSession((sandbox) => sandbox.fs().write(path, content));
 	}
 
 	async writeStream(path: string): Promise<WriteSink> {
-		const sink = await this.withSession((session) => session.fs().writeStream(path));
+		const sink = await this.withSession((sandbox) => sandbox.fs().writeStream(path));
 		return { write: (data) => sink.write(data), close: () => sink.close() };
 	}
 
 	async list(path: string): Promise<DirEntry[]> {
-		const entries = await this.withSession((session) =>
-			session.fs().list(path).catch(unlessStopped([])),
+		const entries = await this.withSession((sandbox) =>
+			sandbox.fs().list(path).catch(unlessStopped([])),
 		);
 		return entries.map((entry) => ({
 			name: baseName(entry.path),
@@ -330,8 +333,8 @@ export class MicrosandboxClient implements SandboxClient {
 	async stat(
 		path: string,
 	): Promise<{ directory: boolean; size: number; mtimeMs: number } | null> {
-		const info = await this.withSession((session) =>
-			session.fs().stat(path).catch(unlessStopped(null)),
+		const info = await this.withSession((sandbox) =>
+			sandbox.fs().stat(path).catch(unlessStopped(null)),
 		);
 		if (info === null) return null;
 		return {
@@ -344,14 +347,14 @@ export class MicrosandboxClient implements SandboxClient {
 	async mkdir(path: string): Promise<void> {
 		// Best-effort, as before: making a write's parents must not fail a write.
 		// A stopped sandbox still wakes — the write that follows needs it alive.
-		await this.withSession((session) =>
-			session.fs().mkdir(path).catch(unlessStopped(undefined)),
+		await this.withSession((sandbox) =>
+			sandbox.fs().mkdir(path).catch(unlessStopped(undefined)),
 		);
 	}
 
 	async remove(path: string, options: { recursive?: boolean; force?: boolean }): Promise<void> {
-		await this.withSession((session) => {
-			const fs = session.fs();
+		await this.withSession((sandbox) => {
+			const fs = sandbox.fs();
 			return (options.recursive === true ? fs.removeDir(path) : fs.remove(path)).catch(
 				unlessStopped(undefined),
 			);
@@ -359,7 +362,7 @@ export class MicrosandboxClient implements SandboxClient {
 	}
 
 	async rename(from: string, to: string): Promise<void> {
-		await this.withSession((session) => session.fs().rename(from, to));
+		await this.withSession((sandbox) => sandbox.fs().rename(from, to));
 	}
 }
 

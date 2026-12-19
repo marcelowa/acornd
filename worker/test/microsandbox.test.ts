@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
-import { SandboxNotRunningError, SandboxReplacedError } from "microsandbox";
+import { SandboxNotRunningError, SandboxReplacedError, type SandboxStatus } from "microsandbox";
 import {
 	ENGINE_VERSION,
 	MicrosandboxClient,
 	checkEngineVersion,
 	isStoppedError,
 	type MicrosandboxHandle,
-	type MicrosandboxSession,
 } from "../src/microsandbox.ts";
 
 /**
@@ -14,7 +13,7 @@ import {
  * keeps a watched workspace's worker alive past that, so a worker whose session died
  * under it is the normal state after half an hour of quiet. The client wakes the
  * sandbox and retries once; a stopped sandbox is never reported as missing files
- * (issue #58). The fakes below stand in for the SDK's handle and session, which the
+ * (issue #58). The fakes below stand in for the SDK's sandbox resource, which the
  * unit tier cannot boot — the real boot-and-wake runs in `sandbox.integration.test.ts`.
  */
 
@@ -48,15 +47,25 @@ type ExecStreamWith = (
 	configure: (builder: unknown) => unknown,
 ) => Promise<{ kill: () => Promise<void>; [Symbol.asyncIterator]: () => AsyncIterator<unknown> }>;
 
-function fakeSession(fs: FakeFs, execStreamWith?: ExecStreamWith): MicrosandboxSession {
+/** A sandbox resource whose status, wake and guest operations tests can drive. */
+function fakeSandbox(options: {
+	fs: () => FakeFs;
+	status?: () => Promise<SandboxStatus>;
+	ping?: () => Promise<void>;
+	ensureRunning?: () => Promise<void>;
+	execStreamWith?: ExecStreamWith;
+}): MicrosandboxHandle {
 	return {
+		status: options.status ?? (async (): Promise<SandboxStatus> => "running"),
+		ping: options.ping ?? (async () => {}),
+		ensureRunning: options.ensureRunning ?? (async () => {}),
+		fs: options.fs,
 		execStreamWith:
-			execStreamWith ??
+			options.execStreamWith ??
 			(() => {
 				throw new Error("not used by these tests");
 			}),
-		fs: () => fs,
-	} as unknown as MicrosandboxSession;
+	} as unknown as MicrosandboxHandle;
 }
 
 /** An exec handle yielding canned events, with a kill that records it was called. */
@@ -154,36 +163,37 @@ function liveFs(files: Map<string, string>): FakeFs {
 	};
 }
 
-/** A handle whose wake boots exactly one session, counting how many boots it ran. */
-function fakeHandle(woken: MicrosandboxSession): {
-	handle: MicrosandboxHandle;
-	boots: () => number;
-} {
-	let boots = 0;
-	const handle = {
-		connectOrStart: async () => {
-			boots += 1;
-			return woken;
-		},
-	} as unknown as MicrosandboxHandle;
-	return { handle, boots: () => boots };
-}
-
 test("a stopped sandbox wakes on read and the file is read, not reported missing", async () => {
 	const files = new Map([["/work/notes.txt", "hello\n"]]);
-	const { handle, boots } = fakeHandle(fakeSession(liveFs(files)));
-	const client = new MicrosandboxClient("acornd-fake-0000", handle, fakeSession(deadFs()));
+	let awake = false;
+	let boots = 0;
+	const sandbox = fakeSandbox({
+		fs: () => (awake ? liveFs(files) : deadFs()),
+		ensureRunning: async () => {
+			boots += 1;
+			awake = true;
+		},
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	expect(await client.read("/work/notes.txt")).toBe("hello\n");
-	expect(boots()).toBe(1);
+	expect(boots).toBe(1);
 });
 
 test("a stopped sandbox wakes on write and the write lands", async () => {
 	const files = new Map<string, string>();
-	const { handle, boots } = fakeHandle(fakeSession(liveFs(files)));
-	const client = new MicrosandboxClient("acornd-fake-0000", handle, fakeSession(deadFs()));
+	let awake = false;
+	let boots = 0;
+	const sandbox = fakeSandbox({
+		fs: () => (awake ? liveFs(files) : deadFs()),
+		ensureRunning: async () => {
+			boots += 1;
+			awake = true;
+		},
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	await client.write("/work/new.txt", "written\n");
 	expect(files.get("/work/new.txt")).toBe("written\n");
-	expect(boots()).toBe(1);
+	expect(boots).toBe(1);
 });
 
 test("a stopped sandbox wakes on exec and the command runs once", async () => {
@@ -191,26 +201,28 @@ test("a stopped sandbox wakes on exec and the command runs once", async () => {
 		{ kind: "stdout", data: new TextEncoder().encode("awake") },
 		{ kind: "exited", code: 0 },
 	]);
-	let acquisitions = 0;
-	const woken = fakeSession(liveFs(new Map()), async () => {
-		acquisitions += 1;
-		return wokenHandle;
+	let awake = false;
+	let boots = 0;
+	let commands = 0;
+	const sandbox = fakeSandbox({
+		fs: () => liveFs(new Map()),
+		ensureRunning: async () => {
+			boots += 1;
+			awake = true;
+		},
+		execStreamWith: async () => {
+			if (!awake) throw stoppedError();
+			commands += 1;
+			return wokenHandle;
+		},
 	});
-	const { handle, boots } = fakeHandle(woken);
-	const deadExec: ExecStreamWith = async () => {
-		throw stoppedError();
-	};
-	const client = new MicrosandboxClient(
-		"acornd-fake-0000",
-		handle,
-		fakeSession(deadFs(), deadExec),
-	);
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	const result = await client.exec("/bin/echo awake", {});
 	expect(result.code).toBe(0);
 	expect(new TextDecoder().decode(result.stdout)).toBe("awake");
-	expect(boots()).toBe(1);
+	expect(boots).toBe(1);
 	// Only the acquisition retries: a command that started is never run twice.
-	expect(acquisitions).toBe(1);
+	expect(commands).toBe(1);
 });
 
 test("parallel tool calls join one wake, not one boot each", async () => {
@@ -220,16 +232,21 @@ test("parallel tool calls join one wake, not one boot each", async () => {
 		["/work/c.txt", "c\n"],
 	]);
 	let boots = 0;
-	let resolveWake: ((session: MicrosandboxSession) => void) | undefined;
-	const woken = fakeSession(liveFs(files));
-	const handle = {
-		connectOrStart: () =>
-			new Promise<MicrosandboxSession>((resolve) => {
+	let awake = false;
+	let resolveWake: (() => void) | undefined;
+	const sandbox = fakeSandbox({
+		status: async () => (awake ? "running" : "stopped"),
+		fs: () => liveFs(files),
+		ensureRunning: () =>
+			new Promise<void>((resolve) => {
 				boots += 1;
-				resolveWake = resolve;
+				resolveWake = () => {
+					awake = true;
+					resolve();
+				};
 			}),
-	} as unknown as MicrosandboxHandle;
-	const client = new MicrosandboxClient("acornd-fake-0000", handle, fakeSession(deadFs()));
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	const pending = Promise.all([
 		client.read("/work/a.txt"),
 		client.read("/work/b.txt"),
@@ -238,7 +255,7 @@ test("parallel tool calls join one wake, not one boot each", async () => {
 	await Bun.sleep(10);
 	// All three found the dead session while the wake is still in flight.
 	expect(boots).toBe(1);
-	resolveWake?.(woken);
+	resolveWake?.();
 	expect(await pending).toEqual(["a\n", "b\n", "c\n"]);
 	expect(boots).toBe(1);
 });
@@ -246,72 +263,79 @@ test("parallel tool calls join one wake, not one boot each", async () => {
 test("a wake asks control to start the sandbox before attaching", async () => {
 	const files = new Map([["/work/notes.txt", "hello\n"]]);
 	const order: string[] = [];
-	let boots = 0;
-	let connects = 0;
-	const woken = fakeSession(liveFs(files));
-	const handle = {
-		connectOrStart: async () => {
-			boots += 1;
-			order.push("start");
-			return woken;
+	let awake = false;
+	let starts = 0;
+	const sandbox = fakeSandbox({
+		status: async () => (awake ? "running" : "stopped"),
+		fs: () => {
+			order.push("fs");
+			return liveFs(files);
 		},
-		connect: async () => {
-			connects += 1;
-			order.push("connect");
-			return woken;
+		ping: async () => {
+			order.push("ping");
+			awake = true;
 		},
-	} as unknown as MicrosandboxHandle;
-	const client = new MicrosandboxClient(
-		"acornd-fake-0000",
-		handle,
-		fakeSession(deadFs()),
-		async () => {
-			order.push("control");
+		ensureRunning: async () => {
+			starts += 1;
 		},
-	);
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox, async () => {
+		order.push("control");
+	});
 
 	expect(await client.read("/work/notes.txt")).toBe("hello\n");
 	// Control starts it with the vault's value; this side only attaches. Starting here is
 	// what resolved the secret's source from an environment that never had it (issue #13).
-	expect(order).toEqual(["control", "connect"]);
-	expect(boots).toBe(0);
-	expect(connects).toBe(1);
+	expect(order).toEqual(["control", "ping", "fs"]);
+	expect(starts).toBe(0);
 });
 
 test("a wake control refuses does not start the sandbox here", async () => {
-	let boots = 0;
-	const handle = {
-		connectOrStart: async (): Promise<MicrosandboxSession> => {
-			boots += 1;
-			return fakeSession(liveFs(new Map()));
+	let starts = 0;
+	let pings = 0;
+	let operations = 0;
+	const sandbox = fakeSandbox({
+		status: async () => "stopped",
+		fs: () => {
+			operations += 1;
+			return liveFs(new Map());
 		},
-	} as unknown as MicrosandboxHandle;
-	const client = new MicrosandboxClient(
-		"acornd-fake-0000",
-		handle,
-		fakeSession(deadFs()),
-		async () => {
-			throw new Error(
-				"invalid config: secret GITHUB_PAT: host environment variable GITHUB_PAT is not set",
-			);
+		ping: async () => {
+			pings += 1;
 		},
-	);
+		ensureRunning: async () => {
+			starts += 1;
+		},
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox, async () => {
+		throw new Error(
+			"invalid config: secret GITHUB_PAT: host environment variable GITHUB_PAT is not set",
+		);
+	});
 
 	expect(client.read("/work/notes.txt")).rejects.toThrow(/host environment variable GITHUB_PAT/);
-	expect(boots).toBe(0);
+	expect(starts).toBe(0);
+	expect(pings).toBe(0);
+	expect(operations).toBe(0);
 });
 
 test("a genuine missing file is still null, without waking", async () => {
-	const { handle, boots } = fakeHandle(fakeSession(liveFs(new Map())));
-	const client = new MicrosandboxClient(
-		"acornd-fake-0000",
-		handle,
-		fakeSession(liveFs(new Map())),
-	);
+	let wakes = 0;
+	const sandbox = fakeSandbox({
+		status: async () => "running",
+		fs: () => liveFs(new Map()),
+		ping: async () => {
+			wakes += 1;
+		},
+		ensureRunning: async () => {
+			wakes += 1;
+		},
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	expect(await client.read("/work/nope.txt")).toBeNull();
 	expect(await client.stat("/work/nope.txt")).toBeNull();
 	expect(await client.list("/work/nope")).toEqual([]);
-	expect(boots()).toBe(0);
+	expect(wakes).toBe(0);
 });
 
 test("a same-name replacement is never woken: no retry on a different machine", async () => {
@@ -326,13 +350,16 @@ test("a same-name replacement is never woken: no retry on a different machine", 
 		readToString: replaced,
 	};
 	let boots = 0;
-	const handle = {
-		connectOrStart: async (): Promise<MicrosandboxSession> => {
-			boots += 1;
-			return fakeSession(liveFs(new Map()));
-		},
-	} as unknown as MicrosandboxHandle;
-	const client = new MicrosandboxClient("acornd-fake-0000", handle, fakeSession(replacingFs));
+	const wake = async (): Promise<void> => {
+		boots += 1;
+	};
+	const sandbox = fakeSandbox({
+		status: async () => "running",
+		fs: () => replacingFs,
+		ping: wake,
+		ensureRunning: wake,
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	expect(await client.read("/work/notes.txt")).toBeNull();
 	expect(boots).toBe(0);
 	// A throwing operation surfaces the replacement instead of waking.
@@ -340,22 +367,26 @@ test("a same-name replacement is never woken: no retry on a different machine", 
 		...liveFs(new Map()),
 		write: replaced,
 	};
-	const writer = new MicrosandboxClient(
-		"acornd-fake-0000",
-		handle,
-		fakeSession(replacingWriteFs),
-	);
+	const writerSandbox = fakeSandbox({
+		status: async () => "running",
+		fs: () => replacingWriteFs,
+		ping: wake,
+		ensureRunning: wake,
+	});
+	const writer = new MicrosandboxClient("acornd-fake-0000", writerSandbox);
 	expect(writer.write("/work/notes.txt", "x")).rejects.toThrow(/replaced/);
 	expect(boots).toBe(0);
 });
 
 test("a failed wake reports the wake's error", async () => {
-	const handle = {
-		connectOrStart: async (): Promise<MicrosandboxSession> => {
+	const sandbox = fakeSandbox({
+		status: async () => "stopped",
+		fs: () => liveFs(new Map()),
+		ensureRunning: async () => {
 			throw new Error("engine unavailable");
 		},
-	} as unknown as MicrosandboxHandle;
-	const client = new MicrosandboxClient("acornd-fake-0000", handle, fakeSession(deadFs()));
+	});
+	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
 	expect(client.read("/work/notes.txt")).rejects.toThrow(/engine unavailable/);
 });
 
