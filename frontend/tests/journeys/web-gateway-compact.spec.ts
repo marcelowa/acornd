@@ -149,7 +149,7 @@ test.describe("compact web host against a real gateway", () => {
 
 		await page.getByTestId("compact-sessions").click();
 		await expect(page.getByTestId("compact-sessions")).toBeVisible();
-		await expect(page.getByTestId("compact-gateway-chip")).toBeDisabled();
+		await expect(page.getByTestId("compact-gateway-chip")).toHaveCount(0);
 		const search = page.getByLabel("Search sessions");
 		await search.fill("hello from the compact journey");
 		const rows = page.locator('[data-testid^="conversation-"]');
@@ -160,6 +160,8 @@ test.describe("compact web host against a real gateway", () => {
 		await page.getByTestId("hidden-filter").click();
 		await page.getByTestId("compact-workspace-switcher").click();
 		await expect(page.getByTestId("workspace-sheet")).toContainText("personal");
+		await expect(page.getByTestId("workspace-sheet-gateway")).toContainText("coding");
+		await expect(page.getByTestId("workspace-switch-gateway")).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(page.getByTestId("workspace-sheet")).toHaveCount(0);
 		await rows.first().click();
@@ -198,17 +200,17 @@ test.describe("compact web host against a real gateway", () => {
 			(response) =>
 				response.request().method() === "POST" && response.url().endsWith("/agent"),
 		);
-		await page.getByTestId("model-chip").click();
-		await expect(page.getByTestId("model-popover")).toBeVisible();
+		await page.getByTestId("composer-summary-chip").click();
+		await expect(page.getByTestId("composer-sheet")).toBeVisible();
 		await expect(page.getByTestId("model-option-faux-1")).toBeVisible();
 		await page.getByTestId("model-option-faux-1").click();
 		expect((await modelUpdate).ok()).toBe(true);
-		await expect(page.getByTestId("model-chip")).toContainText("faux-1");
+		await expect(page.getByTestId("composer-summary-chip")).toContainText("faux-1");
 		await expect(page.getByTestId("effort-off")).toBeVisible();
 		await page.getByTestId("effort-off").click();
-		await expect(page.getByTestId("effort-chip")).toContainText("off");
+		await expect(page.getByTestId("composer-summary-chip")).toContainText("off");
 		await page.keyboard.press("Escape");
-		await expect(page.getByTestId("model-popover")).toHaveCount(0);
+		await expect(page.getByTestId("composer-sheet")).toHaveCount(0);
 	});
 
 	test("covers workspaces, the support bundle, settings panes, sign-out, runs, gateways and onboarding", async ({

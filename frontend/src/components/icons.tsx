@@ -1,4 +1,4 @@
-import { EllipsisVertical, ScanSearch, Settings } from "lucide-react";
+import { EllipsisVertical, Paperclip, ScanSearch, Settings } from "lucide-react";
 
 export function ScanSearchIcon() {
 	return <ScanSearch className="mscan-icon" strokeWidth={2} aria-hidden="true" />;
@@ -10,4 +10,8 @@ export function KebabIcon() {
 
 export function SettingsIcon() {
 	return <Settings className="mscan-icon" strokeWidth={2} aria-hidden="true" />;
+}
+
+export function AttachIcon() {
+	return <Paperclip className="mscan-icon" strokeWidth={2} aria-hidden="true" />;
 }

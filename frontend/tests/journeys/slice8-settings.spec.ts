@@ -872,17 +872,25 @@ test("updates show gateway sentences for action errors", async ({ page }) => {
 	);
 });
 
-test("a pane shows loading, a preserved gateway error and retry", async ({ page }) => {
+test("a pane keeps the previous content while loading and shows an error with retry", async ({
+	page,
+}) => {
 	await openSettings(page, {
 		slice8: {
 			delayMs: { workspaceAgents: 300 },
 			errors: { workspaceAgents: "gateway: agents unavailable" },
 		},
 	});
+	const body = page.locator(".settings .pane-b");
+	const heightBefore = (await body.boundingBox())?.height ?? 0;
 	await openPane(page, "Agents");
-	await expect(page.getByTestId("agents-loading")).toBeVisible();
+	await expect(page.getByTestId("settings-progress")).toBeVisible();
+	await expect(page.getByText("Install defaults")).toBeVisible();
+	await expect(page.getByTestId("agents-loading")).toHaveCount(0);
 	await expect(page.getByTestId("agents-error")).toContainText("gateway: agents unavailable");
 	await expect(page.getByRole("button", { name: /Agents/ }).locator(".cnt")).toHaveCount(0);
+	const heightAfter = (await page.locator(".settings .pane-b").boundingBox())?.height ?? 0;
+	expect(heightAfter).toBeGreaterThanOrEqual(Math.min(heightBefore, 300));
 	await page.getByTestId("agents-retry").click();
 	await expect
 		.poll(

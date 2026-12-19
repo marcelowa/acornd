@@ -3,6 +3,7 @@ import { desktopBridge, errorSentence } from "../bridge";
 import type { AgentLayerTrace, AgentSummaryView, AgentsData } from "../bridge";
 import { Button, Tag } from "../components/primitives";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { loadAgents, settingsKeys } from "./loaders";
 import { formatTraceContributes } from "./settingsData";
 import { usePaneResource } from "./usePaneResource";
 
@@ -53,8 +54,8 @@ export function RealAgentsPane({
 	workspace: string;
 	onCount: (value: string | undefined) => void;
 }) {
-	const resource = usePaneResource<AgentsData>(`${gatewayId ?? ""}\u0000${workspace}`, () =>
-		desktopBridge().workspaceAgents(workspace),
+	const resource = usePaneResource<AgentsData>(settingsKeys.agents(gatewayId, workspace), () =>
+		loadAgents(workspace),
 	);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [reloading, setReloading] = useState(false);

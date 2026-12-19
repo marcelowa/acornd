@@ -70,7 +70,7 @@ export function useConsoleController({
 	const [model, setModel] = useState("sonnet-4.5");
 	const [effort, setEffort] = useState("medium");
 	const [text, setText] = useState("");
-	const [picker, setPicker] = useState<"model" | "agent" | null>(null);
+	const [picker, setPicker] = useState<"model" | "agent" | "all" | null>(null);
 	const [focusSignal, setFocusSignal] = useState(0);
 	const [createdSessions, setCreatedSessions] = useState<SessionRow[]>([]);
 	const nextSessionId = useRef(1);

@@ -4,9 +4,10 @@ import type { NavigationHost } from "../routes";
 import type { ConsoleController } from "../consoleController";
 import { Dot } from "../components/primitives";
 import { KebabIcon, SettingsIcon } from "../components/icons";
-import { activeGateway, gatewayStateLabel, switchGateway, useGatewayStore } from "../gateways";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
+import type { AnchorRect } from "../lib/anchor";
+import { AnchoredMenu } from "./AnchoredMenu";
 import { BottomSheet } from "./BottomSheet";
 import { SessionMenuSheet } from "./SessionMenuSheet";
 
@@ -20,14 +21,16 @@ export function CompactSessions({
 	navigation: NavigationHost;
 }) {
 	const { realMode, real, allSessions, selectedId, hiddenCount, commands, gateway } = controller;
-	const store = useGatewayStore();
-	const gatewayRow = activeGateway(store) ?? gateway;
-	const multiGateway = capabilities.multiGateway;
+	void capabilities;
+	const gatewayRow =
+		controller.gatewayStore.gateways.find(
+			(item) => item.id === controller.gatewayStore.activeId,
+		) ?? gateway;
 	const [query, setQuery] = useState("");
 	const [showHidden, setShowHidden] = useState(false);
 	const [workspaceSheet, setWorkspaceSheet] = useState(false);
-	const [gatewaySheet, setGatewaySheet] = useState(false);
-	const [menuId, setMenuId] = useState<string | undefined>(undefined);
+	const [menuAnchor, setMenuAnchor] = useState<AnchorRect | null>(null);
+	const [sessionMenu, setSessionMenu] = useState<{ id: string; anchor: AnchorRect } | null>(null);
 	const needle = query.trim().toLowerCase();
 
 	const workspaceTitle = realMode
@@ -67,13 +70,25 @@ export function CompactSessions({
 	const close = (): void => {
 		void navigation.back();
 	};
+	const openGateways = (): void => {
+		void navigation.open({ kind: "gateways" });
+	};
+	const gatewayTone =
+		gatewayRow?.state === "connected"
+			? "ok"
+			: gatewayRow?.state === "offline" || gatewayRow?.state === "unauthorized"
+				? "err"
+				: gatewayRow?.state === "connecting"
+					? "run"
+					: "idle";
+	const workspaceError = realMode ? real.workspaceError : null;
 
 	return (
 		<div className="compact-sessions-screen" data-testid="compact-sessions">
 			<header className="mhead compact-sessions-head">
 				<button
 					type="button"
-					className="mws"
+					className="mws compact-workspace-switcher"
 					aria-expanded={workspaceSheet}
 					onClick={() => setWorkspaceSheet(true)}
 					data-testid="compact-workspace-switcher"
@@ -81,29 +96,6 @@ export function CompactSessions({
 					<span className="mav">{workspaceInitial}</span>
 					<span>{workspaceTitle}</span>
 					<span className="tri" />
-				</button>
-				<span className="spacer" style={{ flex: 1 }} />
-				<button
-					type="button"
-					className="mchip compact-gateway-chip"
-					disabled={!multiGateway}
-					onClick={() => {
-						if (multiGateway) setGatewaySheet(true);
-					}}
-					data-testid="compact-gateway-chip"
-				>
-					<Dot
-						tone={
-							gatewayRow?.state === "connected"
-								? "ok"
-								: gatewayRow?.state === "offline" ||
-									  gatewayRow?.state === "unauthorized"
-									? "err"
-									: "idle"
-						}
-					/>
-					{gatewayRow?.name ?? "No gateway"}
-					{multiGateway ? <span className="tri" /> : null}
 				</button>
 				<button
 					type="button"
@@ -115,8 +107,25 @@ export function CompactSessions({
 				>
 					<SettingsIcon />
 				</button>
-				<button type="button" className="micon" aria-label="Close sessions" onClick={close}>
-					×
+				<button
+					type="button"
+					className="micon"
+					aria-label="Session menu"
+					title="Session menu"
+					aria-haspopup="menu"
+					aria-expanded={menuAnchor !== null}
+					onClick={(event) => {
+						const rect = event.currentTarget.getBoundingClientRect();
+						setMenuAnchor({
+							left: rect.left,
+							right: rect.right,
+							top: rect.top,
+							bottom: rect.bottom,
+						});
+					}}
+					data-testid="compact-sessions-menu"
+				>
+					<KebabIcon />
 				</button>
 			</header>
 			<div className="mpad">
@@ -141,7 +150,31 @@ export function CompactSessions({
 				</div>
 			</div>
 			<div className="mscroll plain compact-sessions-scroll">
-				{showHidden ? (
+				{workspaceError !== null ? (
+					<div className="mstrip err" role="alert" data-testid="sessions-error">
+						<Dot tone="err" />
+						<div className="txt">
+							<span dir="auto">{workspaceError}</span>
+						</div>
+						<button
+							type="button"
+							className="mbtn small"
+							onClick={real.retryWorkspace}
+							data-testid="sessions-retry"
+						>
+							Retry
+						</button>
+					</div>
+				) : realMode && real.loadingWorkspace ? (
+					<div className="compact-sessions-loading" data-testid="sessions-loading">
+						<div className="mempty">Loading sessions…</div>
+						{[0, 1, 2, 3].map((item) => (
+							<div className="msrow msrow-skeleton" key={item} aria-hidden="true">
+								<span className="skeleton-line" />
+							</div>
+						))}
+					</div>
+				) : showHidden ? (
 					<>
 						<div className="msec-h">Hidden</div>
 						{hiddenConversations.length === 0 ? (
@@ -258,7 +291,19 @@ export function CompactSessions({
 													className="msrow-more"
 													aria-label="Session actions"
 													title="Session actions"
-													onClick={() => setMenuId(id)}
+													onClick={(event) => {
+														const rect =
+															event.currentTarget.getBoundingClientRect();
+														setSessionMenu({
+															id,
+															anchor: {
+																left: rect.left,
+																right: rect.right,
+																top: rect.top,
+																bottom: rect.bottom,
+															},
+														});
+													}}
 													data-testid={`session-menu-${id}`}
 												>
 													<KebabIcon />
@@ -291,6 +336,26 @@ export function CompactSessions({
 					title="Workspaces"
 					onClose={() => setWorkspaceSheet(false)}
 					testId="workspace-sheet"
+					footer={
+						<div className="msheet-gateway-footer">
+							<span className="gw-current" data-testid="workspace-sheet-gateway">
+								<Dot tone={gatewayTone} />
+								{gatewayRow?.name ?? "No gateway"}
+							</span>
+							<span className="spacer" />
+							<button
+								type="button"
+								className="mbtn small"
+								onClick={() => {
+									setWorkspaceSheet(false);
+									openGateways();
+								}}
+								data-testid="workspace-switch-gateway"
+							>
+								Switch gateway…
+							</button>
+						</div>
+					}
 				>
 					<div className="msheet-list">
 						{workspaceOptions.map((workspace) => (
@@ -302,6 +367,7 @@ export function CompactSessions({
 									setWorkspaceSheet(false);
 									if (realMode) real.selectWorkspace(workspace.name);
 								}}
+								data-testid={`workspace-option-${workspace.name}`}
 							>
 								<span>{workspace.title}</span>
 								<span className="spacer" />
@@ -333,67 +399,52 @@ export function CompactSessions({
 					</div>
 				</BottomSheet>
 			) : null}
-			{gatewaySheet ? (
-				<BottomSheet
-					title="Gateways"
-					onClose={() => setGatewaySheet(false)}
-					testId="gateway-sheet"
+			{menuAnchor !== null ? (
+				<AnchoredMenu
+					anchor={menuAnchor}
+					label="Sessions actions"
+					testId="sessions-menu"
+					onClose={() => setMenuAnchor(null)}
 				>
-					<div className="msheet-list">
-						{store.gateways.map((row) => (
-							<button
-								type="button"
-								key={row.id}
-								className="msheet-row"
-								onClick={() => {
-									setGatewaySheet(false);
-									if (row.id !== store.activeId) switchGateway(row.id);
-								}}
-								data-testid={`gateway-option-${row.id}`}
-							>
-								<Dot
-									tone={
-										row.state === "connected"
-											? "ok"
-											: row.state === "offline" ||
-												  row.state === "unauthorized"
-												? "err"
-												: row.state === "connecting"
-													? "run"
-													: "idle"
-									}
-								/>
-								<span>{row.name}</span>
-								<span className="spacer" />
-								<span className="k">
-									{row.id === store.activeId
-										? gatewayStateLabel(row.state) || "active"
-										: gatewayStateLabel(row.state)}
-								</span>
-							</button>
-						))}
-						<button
-							type="button"
-							className="msheet-row"
-							onClick={() => {
-								setGatewaySheet(false);
-								void navigation.open({ kind: "gateways" });
-							}}
-							data-testid="gateway-manage-action"
-						>
-							<span>Manage gateways…</span>
-						</button>
-					</div>
-				</BottomSheet>
+					<button
+						type="button"
+						role="menuitem"
+						className="mcontext-row"
+						onClick={() => {
+							setMenuAnchor(null);
+							openGateways();
+						}}
+						data-testid="sessions-menu-gateways"
+					>
+						<span>Gateways…</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						className="mcontext-row"
+						onClick={() => {
+							setMenuAnchor(null);
+							close();
+						}}
+						data-testid="sessions-menu-close"
+					>
+						<span>Close sessions</span>
+					</button>
+				</AnchoredMenu>
 			) : null}
-			{menuId !== undefined ? (
+			{sessionMenu !== null ? (
 				<SessionMenuSheet
 					controller={controller}
-					conversationId={menuId}
-					onClose={() => setMenuId(undefined)}
+					conversationId={sessionMenu.id}
+					anchor={sessionMenu.anchor}
+					onClose={() => setSessionMenu(null)}
 					onSecrets={() => {
-						setMenuId(undefined);
+						setSessionMenu(null);
 						void navigation.open({ kind: "settings", pane: "secrets" });
+					}}
+					onGateways={() => {
+						setSessionMenu(null);
+						openGateways();
 					}}
 				/>
 			) : null}

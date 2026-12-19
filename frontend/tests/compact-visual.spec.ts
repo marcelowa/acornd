@@ -25,4 +25,11 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page.getByTestId("compact-sessions")).toBeVisible();
 		await expect(page).toHaveScreenshot(`compact-sessions-${theme}.png`);
 	});
+
+	test(`compact composer sheet, ${theme}`, async ({ page }) => {
+		await openCompact(page, theme);
+		await page.getByTestId("composer-summary-chip").click();
+		await expect(page.getByTestId("composer-sheet")).toBeVisible();
+		await expect(page).toHaveScreenshot(`compact-composer-sheet-${theme}.png`);
+	});
 }

@@ -222,9 +222,8 @@ test("compact sessions lists, searches, shows hidden, restores and starts a new 
 	await page.getByTestId("compact-sessions").click();
 	await page.getByTestId("compact-workspace-switcher").click();
 	await expect(page.getByTestId("workspace-sheet")).toBeVisible();
-	await page.keyboard.press("Escape");
-	await page.getByTestId("compact-gateway-chip").click();
-	await expect(page.getByTestId("gateway-sheet")).toBeVisible();
+	await expect(page.getByTestId("workspace-sheet-gateway")).toContainText("coding");
+	await expect(page.getByTestId("workspace-switch-gateway")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await page.getByTestId("new-session").click();
 	await expect.poll(async () => (await callsWith(page, "create_conversation")).length).toBe(1);
@@ -394,27 +393,31 @@ test("compact attachments upload, save draft and send", async ({ page }) => {
 	});
 });
 
-test("compact picker sheets change model, effort and agent", async ({ page }) => {
+test("compact combined picker sheet changes model, effort and agent", async ({ page }) => {
 	const first = conversation("c1", "Picker session");
 	await openCompact(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
 	});
-	await page.getByTestId("model-chip").click();
-	await expect(page.getByTestId("model-popover")).toBeVisible();
+	const chip = page.getByTestId("composer-summary-chip");
+	await expect(chip).toContainText("general · sonnet-4.5 · medium");
+	await chip.click();
+	await expect(page.getByTestId("composer-sheet")).toBeVisible();
+	await expect(page.getByTestId("composer-sheet")).toContainText("Agent");
+	await expect(page.getByTestId("composer-sheet")).toContainText("Model");
+	await expect(page.getByTestId("composer-sheet")).toContainText("Effort");
 	await page.getByTestId("model-option-opus-4.5").click();
 	await expect
 		.poll(async () => (await callsWith(page, "set_conversation_agent")).length)
 		.toBeGreaterThan(0);
-	await expect(page.getByTestId("model-chip")).toContainText("opus-4.5");
+	await expect(chip).toContainText("opus-4.5");
 	await page.getByTestId("effort-high").click();
-	await expect(page.getByTestId("effort-chip")).toContainText("high");
+	await expect(chip).toContainText("high");
 	await page.keyboard.press("Escape");
-	await expect(page.getByTestId("model-popover")).toHaveCount(0);
-	await page.getByTestId("agent-chip").click();
-	await expect(page.getByTestId("agent-popover")).toBeVisible();
+	await expect(page.getByTestId("composer-sheet")).toHaveCount(0);
+	await chip.click();
 	await page.getByTestId("agent-default").click();
-	await expect(page.getByTestId("agent-chip")).toBeVisible();
+	await expect(chip).toBeVisible();
 });
 
 test("compact settings list opens real panes with counts and actions", async ({ page }) => {

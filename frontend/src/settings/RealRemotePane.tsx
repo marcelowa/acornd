@@ -4,6 +4,7 @@ import type { DoorReport, RemotePreview, RemoteStatus, RemoteStep } from "../bri
 import { Button, Tag } from "../components/primitives";
 import { completeHostname, doorPublished, tunnelLine } from "../onboardingData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { loadRemote, settingsKeys } from "./loaders";
 import { usePaneResource } from "./usePaneResource";
 
 function stepLine(step: RemoteStep): string {
@@ -19,7 +20,7 @@ function mark(done: boolean, current: boolean): string {
 }
 
 export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined }) {
-	const resource = usePaneResource<RemoteStatus>(gatewayId, () => desktopBridge().remoteStatus());
+	const resource = usePaneResource<RemoteStatus>(settingsKeys.remote(gatewayId), loadRemote);
 	const [hostname, setHostname] = useState("");
 	const [zone, setZone] = useState("");
 	const [token, setToken] = useState("");

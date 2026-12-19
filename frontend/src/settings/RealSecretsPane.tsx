@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
-import type { SecretMeta, SecretWrite, SecretsAnswer } from "../bridge";
+import type { SecretMeta, SecretWrite } from "../bridge";
 import { Button, Tag } from "../components/primitives";
 import { SecretInput } from "../components/SecretInput";
+import { copyText } from "../lib/clipboard";
 import {
 	normaliseSecretNameInput,
 	secretCount,
@@ -11,12 +12,8 @@ import {
 	validSecretName,
 } from "./settingsData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { loadSecrets, settingsKeys, type SecretsResource } from "./loaders";
 import { usePaneResource } from "./usePaneResource";
-
-interface SecretsResource {
-	secrets: SecretsAnswer;
-	substitutes: boolean;
-}
 
 type Editor =
 	| { kind: "create"; scope: "workspace" | "global" }
@@ -29,6 +26,14 @@ function scopeLabelOf(secret: SecretMeta): string {
 	return "—";
 }
 
+function deliveryOf(secret: SecretMeta): "substitute" | "env" {
+	return secret.substitution?.headers === true ||
+		secret.substitution?.query === true ||
+		secret.substitution?.body === true
+		? "substitute"
+		: "env";
+}
+
 function detailOf(secret: SecretMeta): string {
 	const hosts =
 		(secret.hosts ?? []).length === 0
@@ -36,6 +41,11 @@ function detailOf(secret: SecretMeta): string {
 			: `for ${(secret.hosts ?? []).join(", ")}`;
 	const sandbox = secret.allowEnv ? "value may enter a container" : "kept out of containers";
 	return `${hosts} · ${sandbox}`;
+}
+
+function locationsOf(secret: SecretMeta): string {
+	const locations = secretLocations(secret.substitution);
+	return locations.length === 0 ? "env" : locations.join(", ");
 }
 
 function eventKey(secret: SecretMeta, fallbackScope: string): string {
@@ -46,28 +56,16 @@ export function RealSecretsPane({
 	gatewayId,
 	workspace,
 	onCount,
+	compact = false,
 }: {
 	gatewayId: string | undefined;
 	workspace: string;
 	onCount: (value: string | undefined) => void;
+	compact?: boolean | undefined;
 }) {
 	const resource = usePaneResource<SecretsResource>(
-		`${gatewayId ?? ""}\u0000${workspace}`,
-		async () => {
-			const [secrets, listing] = await Promise.all([
-				desktopBridge().listSecrets(workspace),
-				desktopBridge()
-					.workspaceListing()
-					.catch(() => null),
-			]);
-			const entry = listing?.workspaces.find((item) => item.name === workspace);
-			const engineName =
-				(entry?.engine ?? "").trim() ||
-				(listing?.engines.find((engine) => engine.default === true)?.name ?? "");
-			const substitutes =
-				listing?.engines.find((engine) => engine.name === engineName)?.substitutes === true;
-			return { secrets, substitutes };
-		},
+		settingsKeys.secrets(gatewayId, workspace),
+		() => loadSecrets(workspace),
 	);
 	const [editor, setEditor] = useState<Editor | undefined>(undefined);
 	const [confirming, setConfirming] = useState<string | undefined>(undefined);
@@ -139,6 +137,77 @@ export function RealSecretsPane({
 		secrets.own.filter((secret) => secret.overrides === true).map((secret) => secret.name),
 	);
 
+	const renderActions = (
+		secret: SecretMeta,
+		key: string,
+		actionScope: "workspace" | "global",
+		prefix: string,
+		showOverride: boolean,
+	) => {
+		if (confirming === key) {
+			return (
+				<div className="row secret-actions" style={{ gap: 5, flexWrap: "wrap" }}>
+					<span style={{ color: "var(--err)", fontSize: 12 }}>Forget {secret.name}?</span>
+					<Button
+						className="btn-sm"
+						disabled={busy !== null}
+						onClick={() => void remove(actionScope, secret.name)}
+						data-testid={`${prefix}-delete-confirm-${secret.name}`}
+					>
+						Forget
+					</Button>
+					<Button
+						className="btn-sm"
+						disabled={busy !== null}
+						onClick={() => setConfirming(undefined)}
+						data-testid={`${prefix}-delete-cancel-${secret.name}`}
+					>
+						Keep
+					</Button>
+				</div>
+			);
+		}
+		return (
+			<div className="row secret-actions" style={{ gap: 5, flexWrap: "wrap" }}>
+				{showOverride ? (
+					<Button
+						className="btn-sm"
+						disabled={busy !== null}
+						onClick={() => {
+							setEditor({ kind: "override", secret });
+							setConfirming(undefined);
+						}}
+						data-testid={`${prefix}-override-${secret.name}`}
+					>
+						Override here
+					</Button>
+				) : null}
+				<Button
+					className="btn-sm"
+					disabled={busy !== null}
+					onClick={() => {
+						setEditor({ kind: "rotate", scope: actionScope, secret });
+						setConfirming(undefined);
+					}}
+					data-testid={`${prefix}-rotate-${secret.name}`}
+				>
+					Replace value
+				</Button>
+				<Button
+					className="btn-sm"
+					disabled={busy !== null}
+					onClick={() => {
+						setConfirming(key);
+						setEditor(undefined);
+					}}
+					data-testid={`${prefix}-delete-${secret.name}`}
+				>
+					Forget
+				</Button>
+			</div>
+		);
+	};
+
 	const renderRow = (
 		secret: SecretMeta,
 		note: string,
@@ -151,6 +220,53 @@ export function RealSecretsPane({
 		const showOverride =
 			(rowScope === "workspace" && secret.source === "global") ||
 			(rowScope === "global" && !overriddenNames.has(secret.name));
+		const delivery = deliveryOf(secret);
+		if (compact) {
+			return (
+				<article
+					key={key}
+					className="mcard compact msecret-card"
+					data-testid={`${prefix}-row-${secret.name}`}
+					data-name={secret.name}
+				>
+					<div className="msecret-top">
+						<div className="info">
+							<div className="nm mono">{secret.name}</div>
+							{secret.description !== "" ? (
+								<div className="mperson-meta">{secret.description}</div>
+							) : null}
+						</div>
+						<Tag>{scopeLabelOf(secret)}</Tag>
+						<Tag tone={delivery === "substitute" ? "warn" : "mute"}>{delivery}</Tag>
+					</div>
+					<div className="msecret-meta">
+						<span>{detailOf(secret)}</span>
+						<span>· {note}</span>
+					</div>
+					<div className="msecret-facts">
+						<span className="mono msecret-mask" aria-label="Value hidden">
+							••••••••
+						</span>
+						<span className="mperson-meta">{locationsOf(secret)}</span>
+						<span className="mperson-meta">
+							{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}
+						</span>
+						<button
+							type="button"
+							className="mbtn small"
+							onClick={() => {
+								void copyText(secret.name);
+							}}
+							aria-label={`Copy ${secret.name}`}
+							data-testid={`${prefix}-copy-${secret.name}`}
+						>
+							Copy
+						</button>
+					</div>
+					{renderActions(secret, key, actionScope, prefix, showOverride)}
+				</article>
+			);
+		}
 		return (
 			<Fragment key={key}>
 				<tr data-testid={`${prefix}-row-${secret.name}`} data-name={secret.name}>
@@ -171,101 +287,57 @@ export function RealSecretsPane({
 						<Tag>{scopeLabelOf(secret)}</Tag>
 					</td>
 					<td>
-						<Tag
-							tone={
-								(secret.substitution?.headers === true ||
-								secret.substitution?.query === true ||
-								secret.substitution?.body === true
-									? "substitute"
-									: "env") === "substitute"
-									? "warn"
-									: "mute"
-							}
-						>
-							{secret.substitution?.headers === true ||
-							secret.substitution?.query === true ||
-							secret.substitution?.body === true
-								? "substitute"
-								: "env"}
-						</Tag>
+						<Tag tone={delivery === "substitute" ? "warn" : "mute"}>{delivery}</Tag>
 					</td>
 					<td className="mono">{(secret.hosts ?? []).join(", ") || "—"}</td>
 					<td className="mono">{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}</td>
-					<td>
-						{confirming === key ? (
-							<div
-								className="row"
-								style={{ gap: 5, justifyContent: "flex-end", flexWrap: "wrap" }}
-							>
-								<span style={{ color: "var(--err)", fontSize: 12 }}>
-									Forget {secret.name}?
-								</span>
-								<Button
-									className="btn-sm"
-									disabled={busy !== null}
-									onClick={() => void remove(actionScope, secret.name)}
-									data-testid={`${prefix}-delete-confirm-${secret.name}`}
-								>
-									Forget
-								</Button>
-								<Button
-									className="btn-sm"
-									disabled={busy !== null}
-									onClick={() => setConfirming(undefined)}
-									data-testid={`${prefix}-delete-cancel-${secret.name}`}
-								>
-									Keep
-								</Button>
-							</div>
-						) : (
-							<div
-								className="row"
-								style={{ gap: 5, justifyContent: "flex-end", flexWrap: "wrap" }}
-							>
-								{showOverride ? (
-									<Button
-										className="btn-sm"
-										disabled={busy !== null}
-										onClick={() => {
-											setEditor({ kind: "override", secret });
-											setConfirming(undefined);
-										}}
-										data-testid={`${prefix}-override-${secret.name}`}
-									>
-										Override here
-									</Button>
-								) : null}
-								<Button
-									className="btn-sm"
-									disabled={busy !== null}
-									onClick={() => {
-										setEditor({
-											kind: "rotate",
-											scope: actionScope,
-											secret,
-										});
-										setConfirming(undefined);
-									}}
-									data-testid={`${prefix}-rotate-${secret.name}`}
-								>
-									Replace value
-								</Button>
-								<Button
-									className="btn-sm"
-									disabled={busy !== null}
-									onClick={() => {
-										setConfirming(key);
-										setEditor(undefined);
-									}}
-									data-testid={`${prefix}-delete-${secret.name}`}
-								>
-									Forget
-								</Button>
-							</div>
-						)}
-					</td>
+					<td>{renderActions(secret, key, actionScope, prefix, showOverride)}</td>
 				</tr>
 			</Fragment>
+		);
+	};
+
+	const renderGroup = (
+		list: SecretMeta[],
+		noteFor: (secret: SecretMeta) => string,
+		scope: "workspace" | "global",
+	) => {
+		if (list.length === 0) {
+			return (
+				<div className="dim" style={{ fontSize: 13, marginBottom: 10 }}>
+					{scope === "workspace" ? "No secrets here yet." : "No global secrets."}
+				</div>
+			);
+		}
+		if (compact) {
+			return (
+				<div
+					className="msecret-list"
+					data-testid={scope === "workspace" ? "secrets-cards" : "secrets-global-cards"}
+				>
+					{list.map((secret) => renderRow(secret, noteFor(secret), scope))}
+				</div>
+			);
+		}
+		return (
+			<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
+				<table
+					className="mtbl"
+					data-testid={scope === "workspace" ? "secrets-table" : undefined}
+				>
+					<thead>
+						<tr>
+							<th>Name</th>
+							<th>Scope</th>
+							<th>Delivery</th>
+							<th>Hosts</th>
+							<th>Rotated</th>
+							<th style={{ width: 210 }} />
+						</tr>
+					</thead>
+					<tbody>{list.map((secret) => renderRow(secret, noteFor(secret), scope))}</tbody>
+				</table>
+			</div>
 		);
 	};
 
@@ -297,38 +369,15 @@ export function RealSecretsPane({
 					What {workspace}'s commands may use. A value set here replaces a global entry
 					with the same name.
 				</div>
-				{effective.length === 0 ? (
-					<div className="dim" style={{ fontSize: 13, marginBottom: 10 }}>
-						No secrets here yet.
-					</div>
-				) : (
-					<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
-						<table className="mtbl" data-testid="secrets-table">
-							<thead>
-								<tr>
-									<th>Name</th>
-									<th>Scope</th>
-									<th>Delivery</th>
-									<th>Hosts</th>
-									<th>Rotated</th>
-									<th style={{ width: 210 }} />
-								</tr>
-							</thead>
-							<tbody>
-								{effective.map((secret) =>
-									renderRow(
-										secret,
-										secret.source === "global"
-											? "inherited from global"
-											: secret.overrides === true
-												? "replaces the global value"
-												: "this workspace",
-										"workspace",
-									),
-								)}
-							</tbody>
-						</table>
-					</div>
+				{renderGroup(
+					effective,
+					(secret) =>
+						secret.source === "global"
+							? "inherited from global"
+							: secret.overrides === true
+								? "replaces the global value"
+								: "this workspace",
+					"workspace",
 				)}
 				<div style={{ marginBottom: 18 }}>
 					<Button
@@ -348,36 +397,11 @@ export function RealSecretsPane({
 				<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
 					Every workspace may use these. A workspace value with the same name wins there.
 				</div>
-				{global.length === 0 ? (
-					<div className="dim" style={{ fontSize: 13, marginBottom: 10 }}>
-						No global secrets.
-					</div>
-				) : (
-					<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
-						<table className="mtbl">
-							<thead>
-								<tr>
-									<th>Name</th>
-									<th>Scope</th>
-									<th>Delivery</th>
-									<th>Hosts</th>
-									<th>Rotated</th>
-									<th style={{ width: 210 }} />
-								</tr>
-							</thead>
-							<tbody>
-								{global.map((secret) =>
-									renderRow(
-										secret,
-										overriddenNames.has(secret.name)
-											? "replaced in this workspace"
-											: "global",
-										"global",
-									),
-								)}
-							</tbody>
-						</table>
-					</div>
+				{renderGroup(
+					global,
+					(secret) =>
+						overriddenNames.has(secret.name) ? "replaced in this workspace" : "global",
+					"global",
 				)}
 				<div>
 					<Button

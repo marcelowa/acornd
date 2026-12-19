@@ -31,6 +31,7 @@
 	--inspector-width: 284px;
 	--titlebar-height: 42px;
 	--statusbar-height: 28px;
+	--keyboard-inset: 0px;
 
 	/* Compatibility aliases for ported components that still name the old semantic tokens. */
 	--foreground: var(--fg);

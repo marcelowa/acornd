@@ -130,6 +130,43 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page).toHaveScreenshot(`parity2-compact-settings-${theme}.png`);
 	});
 
+	test(`compact settings list, ${theme}`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await installFakeGateway(page, {
+			kind: "tauri",
+			savedGateway,
+			layout: "compact",
+			host: "mobile",
+			workspaceStates: { personal: state() },
+			providerCatalog,
+			providerAllowlist: { anthropic: ["sonnet-4.5"] },
+		});
+		await openApp(page, `/?view=settings&layout=compact&host=mobile&theme=${theme}`);
+		await expect(page.getByTestId("settings-pane-secrets")).toBeVisible();
+		await expect(page.getByTestId("settings-gateways")).toBeVisible();
+		await ready(page);
+		await expect(page).toHaveScreenshot(`compact-settings-list-${theme}.png`);
+	});
+
+	test(`compact secrets cards, ${theme}`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await installFakeGateway(page, {
+			kind: "tauri",
+			savedGateway,
+			layout: "compact",
+			host: "mobile",
+			workspaceStates: { personal: state() },
+			providerCatalog,
+			providerAllowlist: { anthropic: ["sonnet-4.5"] },
+		});
+		await openApp(page, `/?view=settings&layout=compact&host=mobile&theme=${theme}`);
+		await page.getByTestId("settings-pane-secrets").click();
+		await expect(page.getByTestId("secrets-cards")).toBeVisible();
+		await expect(page.getByTestId("secret-row-NPM_TOKEN")).toBeVisible();
+		await ready(page);
+		await expect(page).toHaveScreenshot(`compact-secrets-${theme}.png`);
+	});
+
 	test(`compact release page, ${theme}`, async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await installFakeGateway(page, {

@@ -330,6 +330,7 @@ describe("command registry", () => {
 		await registry.run("composer.pick.model");
 		await registry.run("composer.pick.agent");
 		await registry.run("composer.pick.effort");
+		await registry.run("composer.pick.all");
 		await registry.run("composer.set.model", { provider: "anthropic", modelId: "sonnet-4.5" });
 		await registry.run("composer.set.effort", { thinkingLevel: "high" });
 		await registry.run("composer.set.agent", { definition: "reviewer" });
@@ -341,6 +342,7 @@ describe("command registry", () => {
 			"composer.pick:model",
 			"composer.pick:agent",
 			"composer.pick:model",
+			"composer.pick:all",
 			"composer.model:anthropic/sonnet-4.5",
 			"composer.effort:high",
 			"composer.agent:reviewer",

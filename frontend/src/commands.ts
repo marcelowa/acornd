@@ -51,6 +51,7 @@ export const COMMAND_IDS = [
 	"composer.pick.model",
 	"composer.pick.agent",
 	"composer.pick.effort",
+	"composer.pick.all",
 	"composer.close.picker",
 	"composer.set.model",
 	"composer.set.agent",
@@ -119,6 +120,11 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
 	"composer.pick.model": { label: "Choose model", section: "Composer", palette: false },
 	"composer.pick.agent": { label: "Choose agent", section: "Composer", palette: false },
 	"composer.pick.effort": { label: "Choose effort", section: "Composer", palette: false },
+	"composer.pick.all": {
+		label: "Choose agent, model and effort",
+		section: "Composer",
+		palette: false,
+	},
 	"composer.close.picker": { label: "Close picker", section: "Composer", palette: false },
 	"composer.set.model": { label: "Set model", section: "Composer", palette: false },
 	"composer.set.agent": { label: "Set agent", section: "Composer", palette: false },
@@ -282,7 +288,7 @@ export interface ComposerCommandEnv {
 	send(mode: QueuedMode | null): Promise<void> | void;
 	attach(): void;
 	upload(files: File[]): void;
-	togglePicker(picker: "model" | "agent"): void;
+	togglePicker(picker: "model" | "agent" | "all"): void;
 	closePicker(): void;
 	setModel(provider: string | undefined, modelId: string | undefined): void;
 	setAgent(definition: string | undefined): void;
@@ -538,6 +544,13 @@ export function createConsoleCommands(env: ConsoleCommandEnv): Record<CommandId,
 		"composer.pick.effort": {
 			enabled: () => !composerEffortDisabled(composer),
 			run: () => composer.togglePicker("model"),
+		},
+		"composer.pick.all": {
+			enabled: () =>
+				!composerModelDisabled(composer) ||
+				!composerAgentDisabled(composer) ||
+				!composerEffortDisabled(composer),
+			run: () => composer.togglePicker("all"),
 		},
 		"composer.close.picker": {
 			enabled: () => true,

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopBridge, errorSentence } from "./bridge";
 import type { DefaultsState, ProviderAuthPayload, ProviderAuthType, ProviderInfo } from "./bridge";
 import { parseDefaultsState } from "./slice8Data";
+import { loadProviders, settingsKeys, type ProviderBase } from "./settings/loaders";
+import { useSettingsResource } from "./settings/settingsCache";
 import {
 	authFlowAnswerFailed,
 	authFlowAnswered,
 	authFlowStarted,
 	foldAuthEvent,
-	parseInstallSettingsState,
 	parseProviderAllowlist,
-	parseProviderCatalog,
 	rememberAuthEvent,
 	takeAuthEvents,
 	type AuthFlow,
@@ -53,18 +53,38 @@ export function useProviderSettings(
 	gatewayId: string | undefined,
 	workspace: string,
 ): ProviderSettings {
-	const [providers, setProviders] = useState<ProviderInfo[]>([]);
-	const [allowlist, setAllowlistState] = useState<Record<string, string[]>>({});
-	const [state, setState] = useState<InstallSettingsState | null>(null);
-	const [defaultsState, setDefaultsState] = useState<DefaultsState | null>(null);
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const resource = useSettingsResource<ProviderBase>(
+		settingsKeys.providers(gatewayId, workspace),
+		() => loadProviders(workspace),
+	);
+	const data = resource.data;
+	const setResourceData = resource.setData;
+	const refreshResource = resource.refresh;
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [authFlow, setAuthFlow] = useState<AuthFlow | undefined>(undefined);
 	const [authError, setAuthError] = useState<string | null>(null);
 	const [authStreamError, setAuthStreamError] = useState<string | null>(null);
-	const requestRef = useRef(0);
 	const generationRef = useRef(0);
+	const providers = data?.providers ?? [];
+	const allowlist = data?.allowlist ?? {};
+	const state: InstallSettingsState | null = data?.state ?? null;
+	const defaultsState: DefaultsState | null = data?.defaultsState ?? null;
+	const loading = enabled && resource.loading;
+	const error = enabled ? resource.error : null;
+	const setAllowlistState = useCallback(
+		(value: Record<string, string[]>): void => {
+			if (data === null) return;
+			setResourceData({ ...data, allowlist: value });
+		},
+		[data, setResourceData],
+	);
+	const setDefaultsState = useCallback(
+		(value: DefaultsState): void => {
+			if (data === null) return;
+			setResourceData({ ...data, defaultsState: value });
+		},
+		[data, setResourceData],
+	);
 	const authIdRef = useRef<string | undefined>(undefined);
 	const authWaitingRef = useRef<AuthWaiting>(new Map());
 	const authReadyRef = useRef<Promise<void>>(Promise.resolve());
@@ -76,49 +96,24 @@ export function useProviderSettings(
 	const reloadAll = useCallback(
 		async (initial = false): Promise<void> => {
 			if (!enabled) return;
-			const request = ++requestRef.current;
-			if (initial) setLoading(true);
-			setError(null);
-			try {
-				const [catalogRaw, allowlistRaw, stateRaw] = await Promise.all([
-					desktopBridge().providerCatalog(workspace),
-					desktopBridge().providerAllowlist(),
-					desktopBridge().loadWorkspace(workspace),
-				]);
-				if (request !== requestRef.current) return;
-				setProviders(parseProviderCatalog(catalogRaw));
-				setAllowlistState(parseProviderAllowlist(allowlistRaw));
-				setState(parseInstallSettingsState(stateRaw));
-				setDefaultsState(parseDefaultsState(stateRaw));
-			} catch (caught) {
-				if (request !== requestRef.current) return;
-				setError(errorSentence(caught));
-			} finally {
-				if (initial && request === requestRef.current) setLoading(false);
-			}
+			await refreshResource(initial);
 		},
-		[enabled, workspace],
+		[enabled, refreshResource],
 	);
 	reloadRef.current = reloadAll;
 
 	useEffect(() => {
 		if (!enabled) return;
 		generationRef.current += 1;
-		setProviders([]);
-		setAllowlistState({});
-		setState(null);
-		setDefaultsState(null);
 		setActionError(null);
 		setAuthFlow(undefined);
 		setAuthError(null);
 		setAuthStreamError(null);
 		authIdRef.current = undefined;
-		void reloadAll(true);
 		return () => {
-			requestRef.current += 1;
 			generationRef.current += 1;
 		};
-	}, [enabled, gatewayId, workspace, reloadAll]);
+	}, [enabled, gatewayId, workspace]);
 
 	const receivePayload = useCallback(
 		(payload: ProviderAuthPayload) => {
@@ -300,7 +295,7 @@ export function useProviderSettings(
 			}
 			await reloadAll(false);
 		},
-		[reloadAll],
+		[reloadAll, setAllowlistState],
 	);
 
 	const setAllowlistMany = useCallback(
@@ -320,7 +315,7 @@ export function useProviderSettings(
 			}
 			await reloadAll(false);
 		},
-		[reloadAll],
+		[reloadAll, setAllowlistState],
 	);
 
 	const runDefaultCommand = useCallback(
@@ -371,7 +366,7 @@ export function useProviderSettings(
 				setActionError(errorSentence(caught));
 			}
 		},
-		[reloadAll],
+		[reloadAll, setDefaultsState],
 	);
 
 	const setWorkspaceDefaultModel = useCallback(
