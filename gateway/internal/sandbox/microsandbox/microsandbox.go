@@ -428,8 +428,10 @@ func (m *Microsandbox) nestingArgs(ctx context.Context, policy sandbox.Policy) [
 // what a naive `allow@public` does.
 //
 // So: the default is deny, public and DNS are allowed, and the private grant is the only thing
-// added for a workspace that has one. Egress off is the rendered `network: none`, which is a whole
-// policy on its own.
+// added for a workspace that has one. Since 0.8 the engine classifies the host's own interface
+// addresses as the host group rather than private, so the private grant adds both groups; a
+// workspace without the grant keeps both denied. Egress off is the rendered `network: none`,
+// which is a whole policy on its own.
 func networkArgs(policy sandbox.Policy) []string {
 	if !policy.Egress {
 		return nil
@@ -440,7 +442,7 @@ func networkArgs(policy sandbox.Policy) []string {
 		"--net-rule", "allow@dns",
 	}
 	if policy.PrivateEgress {
-		args = append(args, "--net-rule", "allow@private")
+		args = append(args, "--net-rule", "allow@private", "--net-rule", "allow@host")
 	}
 	return args
 }

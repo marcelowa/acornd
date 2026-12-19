@@ -34,16 +34,17 @@ func TestTheEgressPolicyIsWrittenForEveryCase(t *testing.T) {
 			why:    "egress on with no grant allows public and DNS, and the default is deny",
 			policy: sandbox.Policy{Workspace: "/w", Egress: true},
 			want:   []string{"--net-default", "deny", "--net-rule", "allow@public", "--net-rule", "allow@dns"},
-			absent: []string{"allow@private"},
+			absent: []string{"allow@private", "allow@host"},
 		},
 		{
-			why:    "egress on with the grant adds private and keeps the rest",
+			why:    "egress on with the grant adds private and host and keeps the rest",
 			policy: sandbox.Policy{Workspace: "/w", Egress: true, PrivateEgress: true},
 			want: []string{
 				"--net-default", "deny",
 				"--net-rule", "allow@public",
 				"--net-rule", "allow@dns",
 				"--net-rule", "allow@private",
+				"--net-rule", "allow@host",
 			},
 		},
 	}
@@ -100,7 +101,10 @@ func TestCreatePassesTheEgressPolicyToTheEngine(t *testing.T) {
 			t.Errorf("%s: %q is missing from %q", one.why, one.says, argv)
 		}
 		if one.priv != strings.Contains(argv, "allow@private") {
-			t.Errorf("%s: the grant is in the wrong state: %q", one.why, argv)
+			t.Errorf("%s: the private grant is in the wrong state: %q", one.why, argv)
+		}
+		if one.priv != strings.Contains(argv, "allow@host") {
+			t.Errorf("%s: the host grant is in the wrong state: %q", one.why, argv)
 		}
 	}
 }
