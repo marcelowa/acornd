@@ -30,6 +30,7 @@ func TestRunningRunsListsOnlyRunningConversationsAcrossStartedWorkspaces(t *test
 		Members: []Member{
 			{Email: "ana@example.com", Role: RoleOwner},
 			{Email: "bo@example.com", Role: RoleGuest},
+			{Email: "me@example.com", Role: RoleGuest},
 		},
 	}
 	beta := Workspace{
@@ -95,8 +96,14 @@ func TestRunningRunsListsOnlyRunningConversationsAcrossStartedWorkspaces(t *test
 	if got := workspaces.RunningRuns(Caller{}); len(got) != 0 {
 		t.Errorf("a caller with no address sees %+v, want nothing", got)
 	}
-	if got := workspaces.RunningRuns(Caller{Admin: true, Email: "me@example.com"}); len(got) != 4 {
-		t.Errorf("the admin sees %d runs, want every started workspace's four", len(got))
+	if got := workspaces.RunningRuns(Caller{Admin: true, Email: "me@example.com"}); len(got) != 2 {
+		t.Errorf("the admin sees %d runs, want only the two in a room they are a member of", len(got))
+	} else {
+		for _, run := range got {
+			if run.Workspace != "alpha" {
+				t.Errorf("the admin saw a run in %q, want only alpha", run.Workspace)
+			}
+		}
 	}
 }
 

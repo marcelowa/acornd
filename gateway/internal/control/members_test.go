@@ -45,8 +45,8 @@ func TestAMemberIsTheWholeOfWhatAWorkspaceAllows(t *testing.T) {
 	}
 }
 
-// A person's list is their own workspaces. The admin's is the install: a list of names, which is what
-// administering it means, and not a transcript from inside any of them.
+// A caller's list is only the rooms they are a member of, the install's admin included: owning the install
+// is not membership, and a list naming a room the API would refuse lies (ADR 0032 §4, ADR 0034 §1).
 func TestAListShowsAPersonOnlyTheirOwn(t *testing.T) {
 	workspaces := registry(t, []Workspace{
 		{Name: "personal", Path: "/w/personal", Kind: KindPersonal, Members: []Member{{Email: "me@example.com", Role: RoleOwner}}},
@@ -66,8 +66,8 @@ func TestAListShowsAPersonOnlyTheirOwn(t *testing.T) {
 		return out
 	}
 
-	if got := names(Caller{Admin: true, Email: "me@example.com"}); len(got) != 3 {
-		t.Errorf("the admin sees %v, want the install", got)
+	if got := names(Caller{Admin: true, Email: "me@example.com"}); !slices.Equal(got, []string{"house", "personal"}) {
+		t.Errorf("the admin sees %v, want only the rooms they are in", got)
 	}
 	if got := names(Caller{Email: "ana@example.com"}); !slices.Equal(got, []string{"ana", "house"}) {
 		t.Errorf("a person sees %v, want only their own", got)
