@@ -1,16 +1,18 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 )
 
-// One file may be 10 MB; the transport allows the multipart framing on top.
+// One file may be 100 MB; the transport allows 4 MB of multipart framing on top.
 // The worker rechecks the bytes themselves, so a lying size still refuses.
-const maxUploadBytes = 12 << 20
-const maxAttachmentBytes = 10 << 20
+const maxAttachmentBytes = 100 << 20
+const maxUploadBytes = maxAttachmentBytes + (4 << 20)
 
 // attachments stages one file: the bytes land in the workspace's hidden
 // folder, answered with the id messages carry. One file per call, so a big
@@ -24,6 +26,11 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "a multipart file field carries the bytes", http.StatusBadRequest)
 		return
 	}
@@ -48,7 +55,7 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if written > maxAttachmentBytes {
-		http.Error(w, "one file carries 10 MB at most", http.StatusRequestEntityTooLarge)
+		http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
 		return
 	}
 	attached, err := ctl.UploadAttachment(r.Context(), stagedPath, header.Filename, mimeOf(stagedPath, header), written)

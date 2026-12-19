@@ -977,6 +977,78 @@ func (w *Workspaces) RunningSummary() []RunningWorkspace {
 	return summary
 }
 
+// RunningRun is one running conversation in a started workspace, as the Runs window reads it.
+// Every field is stored on the conversation; nothing here invents a command, start time, or
+// duration the gateway does not know.
+type RunningRun struct {
+	Workspace      string  `json:"workspace"`
+	ConversationID string  `json:"conversationId"`
+	Title          string  `json:"title"`
+	Running        bool    `json:"running"`
+	UpdatedAt      int64   `json:"updatedAt"`
+	Tokens         float64 `json:"tokens"`
+	Cost           float64 `json:"cost"`
+	Model          string  `json:"model"`
+	Thinking       string  `json:"thinking"`
+	Parent         string  `json:"parent"`
+}
+
+// RunningRuns lists running conversations across the started workspaces a caller may access.
+// It only reads controls that are already started, never starts one, and copies the started
+// controls under the registry lock before asking any control for its conversations, keeping
+// the lock order registry-before-control. The order is newest activity first, then workspace
+// and conversation id, so the answer is deterministic. Hidden and subagent conversations are
+// included: a subagent with a run is still a run.
+func (w *Workspaces) RunningRuns(caller Caller) []RunningRun {
+	type started struct {
+		name      string
+		workspace Workspace
+		control   *Control
+	}
+	w.mu.RLock()
+	controls := make([]started, 0, len(w.controls))
+	for name, control := range w.controls {
+		workspace, known := w.registry[name]
+		if !known {
+			continue
+		}
+		controls = append(controls, started{name: name, workspace: workspace, control: control})
+	}
+	w.mu.RUnlock()
+	runs := make([]RunningRun, 0)
+	for _, item := range controls {
+		// The admin sees every started workspace, like GET /api/workspaces; a member sees only
+		// the rooms they belong to.
+		if !caller.Admin && !item.workspace.Allows(caller) {
+			continue
+		}
+		for _, conversation := range item.control.runningConversations() {
+			runs = append(runs, RunningRun{
+				Workspace:      item.name,
+				ConversationID: conversation.ID,
+				Title:          conversation.Title,
+				Running:        true,
+				UpdatedAt:      conversation.UpdatedAt,
+				Tokens:         conversation.Tokens,
+				Cost:           conversation.Cost,
+				Model:          conversation.Model,
+				Thinking:       conversation.Thinking,
+				Parent:         conversation.Parent,
+			})
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool {
+		if runs[i].UpdatedAt != runs[j].UpdatedAt {
+			return runs[i].UpdatedAt > runs[j].UpdatedAt
+		}
+		if runs[i].Workspace != runs[j].Workspace {
+			return runs[i].Workspace < runs[j].Workspace
+		}
+		return runs[i].ConversationID < runs[j].ConversationID
+	})
+	return runs
+}
+
 // noneOffer reports whether no started workspace offers this model. With none started there
 // is nothing to check against, and refusing would make the first thing anyone does fail.
 func (w *Workspaces) noneOffer(provider, modelID string) bool {

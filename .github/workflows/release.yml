@@ -46,7 +46,12 @@ jobs:
       # The worker ships as sources, not a binary: its sandbox SDK is a
       # native module no bundler inlines. The gateway ensures a pinned bun
       # and installs dependencies under the install folder on first boot.
-      - run: cd ui && bun install && bun run build
+      - run: cd frontend && npm ci && npm run build
+      - run: |
+          mkdir -p gateway/web/dist
+          find gateway/web/dist -mindepth 1 ! -name .gitkeep -delete
+          cp -R frontend/dist/. gateway/web/dist/
+          touch gateway/web/dist/.gitkeep
       - run: >
           cd gateway &&
           CGO_ENABLED=0 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
@@ -58,6 +63,10 @@ jobs:
         with:
           name: acornd-${{ matrix.goos }}-${{ matrix.goarch }}
           path: acornd-${{ matrix.goos }}-${{ matrix.goarch }}
+          # Only until the publish job folds it into the release. If the run fails,
+          # the file stays this long for a retry or a look. The cleanup job deletes
+          # it as soon as the release is published.
+          retention-days: 1
 
   worker-sources:
     # Platform-independent: one tarball for every leg. Sources only, never
@@ -71,9 +80,12 @@ jobs:
         with:
           name: worker-sources
           path: worker.tar.gz
+          retention-days: 1
 
   publish:
-    needs: binaries
+    # Both producers: the checksum file covers the worker tarball too, and a publish
+    # that starts before it lands ships a release with no worker.tar.gz.
+    needs: [binaries, worker-sources]
     runs-on: ubuntu-26.04
     steps:
       # The tag message is read from the repository, so the job needs the tag:
@@ -103,3 +115,23 @@ jobs:
           files: dist/*
           body_path: release-notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  cleanup:
+    # The release owns the files now. Delete the handoff artifacts immediately
+    # instead of waiting for the 1-day retention to expire. A failed run skips this
+    # job, so its artifacts remain briefly for debugging or a publish retry.
+    needs: publish
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+    steps:
+      - name: Delete this run's artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id' | while read -r id; do
+            gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id"
+          done

@@ -145,6 +145,7 @@
 		"value": {
 			"entries": []
 		},
+		"pages": true,
 		"acornd": {
 			"senders": {
 				"8": {

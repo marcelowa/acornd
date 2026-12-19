@@ -31,8 +31,8 @@ updates:
     # alone is red on purpose: scripts/check-house-rules.mjs fails on the drift, and the two
     # move together in the commit that lands it.
 
-  - package-ecosystem: bun
-    directory: /ui
+  - package-ecosystem: npm
+    directory: /frontend
     schedule:
       interval: weekly
     groups:

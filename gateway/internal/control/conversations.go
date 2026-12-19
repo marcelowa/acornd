@@ -6,9 +6,12 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -278,6 +281,59 @@ func (c *Control) conversationInfo(conversationID string) (protocol.Conversation
 	return protocol.ConversationInfo{}, false
 }
 
+// EntryPage is one page of a conversation's transcript, oldest entry first, in the same
+// wire shape as a view's entries. Next is the entry id to pass as Before for the next older
+// page; it is absent when HasMore is false. See ADR 0042.
+type EntryPage struct {
+	Entries []json.RawMessage `json:"entries"`
+	Next    string            `json:"next,omitempty"`
+	HasMore bool              `json:"hasMore"`
+}
+
+const (
+	entryPageDefault = 50
+	entryPageMax     = 100
+)
+
+// Entries reads one page of a conversation before a cursor, through the worker that owns the
+// durable history. Limit defaults to 50 and caps at 100; Before is optional, and absent means
+// the newest page. No caller gets the whole transcript through this path.
+func (c *Control) Entries(ctx context.Context, conversationID, before string, limit int) (EntryPage, error) {
+	if strings.TrimSpace(conversationID) == "" {
+		return EntryPage{}, errors.New("conversation id is required")
+	}
+	if limit < 1 {
+		limit = entryPageDefault
+	}
+	if limit > entryPageMax {
+		limit = entryPageMax
+	}
+	before = strings.TrimSpace(before)
+	if before != "" {
+		id, err := strconv.ParseUint(before, 10, 64)
+		if err != nil || id < 1 {
+			return EntryPage{}, fmt.Errorf("before must be an entry id, got %q", before)
+		}
+	}
+	worker, err := c.currentWorker()
+	if err != nil {
+		return EntryPage{}, err
+	}
+	var page EntryPage
+	if err := worker.CallInto(ctx, protocol.Command{
+		Type:           "entries",
+		ConversationID: conversationID,
+		Before:         before,
+		Limit:          limit,
+	}, &page); err != nil {
+		return EntryPage{}, err
+	}
+	if page.Entries == nil {
+		page.Entries = []json.RawMessage{}
+	}
+	return page, nil
+}
+
 // RefreshConversations re-reads the list on demand, for callers that are not holding
 // an event stream open.
 func (c *Control) RefreshConversations(ctx context.Context) error {
@@ -454,6 +510,22 @@ func (c *Control) RunningIDs() []string {
 		}
 	}
 	return ids
+}
+
+// runningConversations snapshots the rows that are running now, under one read lock. It uses the
+// same busy rule as the state, so a prompt or builtin inside its grace is included and a quiet
+// run the worker still marks live stays included.
+func (c *Control) runningConversations() []Conversation {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	rows := c.toConversations(c.conversations)
+	running := make([]Conversation, 0, len(rows))
+	for _, row := range rows {
+		if row.Running {
+			running = append(running, row)
+		}
+	}
+	return running
 }
 
 // toConversations renders the rows the interface reads. It must be called with c.mu held for

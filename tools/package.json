@@ -1,9 +1,0 @@
-{
-  "name": "@acornd/tools",
-  "private": true,
-  "type": "module",
-  "description": "Development checks that need a browser.",
-  "devDependencies": {
-    "puppeteer-core": "^25.17.0"
-  }
-}

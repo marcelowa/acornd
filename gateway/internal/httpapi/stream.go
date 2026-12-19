@@ -30,7 +30,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	// conversations without agreeing on an active one — and every state it is sent is its
 	// caller's, because the landing and the draft are per person (ADR 0034 §7).
 	caller := callerOf(r)
-	subscription, err := ctl.Subscribe(r.Context(), caller, r.URL.Query().Get("conversation"))
+	// pages=1 asks for the lazy newest-window stream (ADR 0042). Absent or any other
+	// value keeps the legacy whole-transcript frames old browser clients read.
+	pages := r.URL.Query().Get("pages") == "1"
+	subscription, err := ctl.Subscribe(r.Context(), caller, r.URL.Query().Get("conversation"), pages)
 	if err != nil {
 		// The stream is already open, so a status line here would be a second header that no
 		// client reads. Say it on the stream and close: the client reconnects, which is what
@@ -124,7 +127,7 @@ func (s *Server) forwardOnce(
 	case <-subscription.State:
 		return s.sendState(w, flusher, ctl, caller, subscription.Conversation)
 	case <-subscription.View:
-		return sendView(w, flusher, ctl, subscription.Conversation)
+		return sendView(w, flusher, ctl, subscription.Conversation, subscription.Pages)
 	}
 }
 
@@ -148,8 +151,9 @@ func sendView(
 	flusher http.Flusher,
 	ctl *control.Control,
 	conversationID string,
+	pages bool,
 ) bool {
-	frame, found := ctl.CachedView(conversationID)
+	frame, found := ctl.CachedView(conversationID, pages)
 	return !found || sendEvent(w, flusher, "frame", frame)
 }
 

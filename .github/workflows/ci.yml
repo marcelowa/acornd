@@ -73,9 +73,9 @@ jobs:
       - run: make test-suite COVER=1
 
   worker:
-    # The harness suite and the interface's unit tests: seconds each, and they need the bundle
-    # built. The Go unit tests are not here — they are in the `go` job's single instrumented run,
-    # and running them twice was most of what made this pipeline slow.
+    # The harness suite and the frontend's unit tests: seconds each. The Go unit tests are not
+    # here — they are in the `go` job's single instrumented run, and running them twice was most
+    # of what made this pipeline slow.
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -83,25 +83,15 @@ jobs:
       - run: make js-test
 
   browser:
-    # The behaviours a curl cannot see, against a real gateway and a real browser. The gateway is
-    # started by the check itself on the host engine: a runner has no hypervisor for the engine
-    # tiers, and this suite is about the console rather than the sandbox.
+    # The behaviours a curl cannot see: the frontend journeys and visual snapshots in Chromium.
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - name: Check the browser
-        # The image ships Google Chrome; Ubuntu's chromium package is a snap, and on a runner it
-        # intermittently misses puppeteer's thirty-second window to print its endpoint — three of
-        # five runs on 2026-10-28 failed there with nothing changed in the code under test. Chrome
-        # is already here, so the suite runs in it rather than installing a browser that may not
-        # start under confinement.
-        run: |
-          command -v google-chrome
-          google-chrome --version
-      - run: make ui-check
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
+      - name: Install Chromium for Playwright
+        run: cd frontend && npx playwright install --with-deps chromium
+      - run: cd frontend && npm run test:journeys
+      - run: cd frontend && npx playwright test --project=chromium
 
   verify:
     # The name branch protection requires. It runs nothing itself: it is the fan-in, so a job added

@@ -48,8 +48,17 @@ export type Command =
 			author?: Author;
 	  }
 	| { id: string; type: "open"; conversationId: string; agent: ModelBinding }
-	| { id: string; type: "attach"; conversationId: string }
-	| { id: string; type: "detach"; conversationId: string }
+	| { id: string; type: "attach"; conversationId: string; pages?: boolean }
+	| { id: string; type: "detach"; conversationId: string; pages?: boolean }
+	| {
+			id: string;
+			type: "entries";
+			conversationId: string;
+			/** Read the page strictly older than this entry id; absent means the newest page. */
+			before?: string;
+			/** Page size, default 50 and capped at 100. */
+			limit?: number;
+	  }
 	| {
 			id: string;
 			type: "prompt";
@@ -76,6 +85,13 @@ export type Command =
 			conversationId: string;
 			/** Who stopped the run: the note it lands as names them, because a run has no author of its own. */
 			author?: Author;
+	  }
+	| {
+			id: string;
+			type: "withdraw";
+			conversationId: string;
+			/** The queued submission to withdraw: an inbox item's id, stringified. */
+			submissionId: string;
 	  }
 	| { id: string; type: "agents" }
 	| { id: string; type: "commands" }
@@ -238,6 +254,8 @@ export type Frame =
 			conversationId: string;
 			seq: number;
 			value: unknown;
+			/** This frame is the newest window only, not the legacy whole transcript. */
+			pages?: boolean;
 			/** Our own annotation: the view mounts only durable's documents. */
 			acornd?: {
 				senders: Record<string, { conversationId: string; name?: string; kind: string }>;

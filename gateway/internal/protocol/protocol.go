@@ -42,13 +42,15 @@ type Author struct {
 
 // Command is a request from control to the worker.
 type Command struct {
-	ID             string        `json:"id"`
-	Type           string        `json:"type"`
-	ConversationID string        `json:"conversationId,omitempty"`
-	Agent          *ModelBinding `json:"agent,omitempty"`
-	Text           string        `json:"text,omitempty"`
-	WhenBusy       WhenBusy      `json:"whenBusy,omitempty"`
-	Title          string        `json:"title,omitempty"`
+	ID             string `json:"id"`
+	Type           string `json:"type"`
+	ConversationID string `json:"conversationId,omitempty"`
+	// SubmissionID is the queued submission a withdraw command cancels, stringified as on the wire.
+	SubmissionID string        `json:"submissionId,omitempty"`
+	Agent        *ModelBinding `json:"agent,omitempty"`
+	Text         string        `json:"text,omitempty"`
+	WhenBusy     WhenBusy      `json:"whenBusy,omitempty"`
+	Title        string        `json:"title,omitempty"`
 	// Author rides a prompt, a builtin's record, and an abort. Absent when nobody can be named: an install
 	// with no admin claimed has no address to attribute words to, and an agent speaks for itself.
 	Author *Author `json:"author,omitempty"`
@@ -84,6 +86,13 @@ type Command struct {
 	FileName string `json:"name,omitempty"`
 	MIME     string `json:"mime,omitempty"`
 	FileSize int64  `json:"size,omitempty"`
+	// Pages selects the newest-window view on attach/detach (ADR 0042). Absent is
+	// the legacy whole transcript the old browser interface reads.
+	Pages bool `json:"pages,omitempty"`
+	// Entries reads one page before an entry id: Before is the exclusive cursor,
+	// Limit defaults to 50 and caps at 100.
+	Before string `json:"before,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
 func (c Command) Marshal() ([]byte, error) { return json.Marshal(c) }
@@ -158,8 +167,11 @@ type Frame struct {
 	ConversationID string          `json:"conversationId,omitempty"`
 	Seq            int64           `json:"seq,omitempty"`
 	Value          json.RawMessage `json:"value,omitempty"`
-	SubmissionID   string          `json:"submissionId,omitempty"`
-	Status         string          `json:"status,omitempty"`
+	// Pages marks a view frame as the newest window only (ADR 0042). Legacy
+	// whole-transcript frames omit it.
+	Pages        bool   `json:"pages,omitempty"`
+	SubmissionID string `json:"submissionId,omitempty"`
+	Status       string `json:"status,omitempty"`
 	// Our own annotation on a view frame: the worker's documents are not mounted in
 	// durable's view, so anything of ours travels beside the value.
 	Acornd json.RawMessage `json:"acornd,omitempty"`
