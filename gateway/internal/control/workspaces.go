@@ -444,8 +444,9 @@ func (w *Workspaces) CreatePersonal(email string) (Workspace, error) {
 	return workspace, nil
 }
 
-// freeName is the first name that is not taken: ana, then ana-2, then ana-3. A cap rather than a loop that
-// might not end, because a registry with a thousand Anas is a problem to look at rather than to keep trying.
+// freeName is the first name that is not taken by a record, a state folder, or a workspace folder:
+// ana, then ana-2, then ana-3. A cap rather than a loop that might not end, because a registry with a
+// thousand Anas is a problem to look at rather than to keep trying.
 func (w *Workspaces) freeName(base string) (string, error) {
 	// A range rather than a counter, and that is not a style choice: mutation testing turns `++` into
 	// `--`, the counter then falls away from the cap instead of towards it, and the loop ends only when
@@ -459,9 +460,16 @@ func (w *Workspaces) freeName(base string) (string, error) {
 		if attempt > 0 {
 			name = fmt.Sprintf("%s-%d", base, attempt+1)
 		}
-		if _, taken := w.Get(name); !taken {
-			return name, nil
+		if _, taken := w.Get(name); taken {
+			continue
 		}
+		if _, err := os.Stat(layout.State(w.opts.DataDir, name)); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(w.Dir(), name)); err == nil {
+			continue
+		}
+		return name, nil
 	}
 	return "", fmt.Errorf("no free workspace name for %q after 100 tries", base)
 }
@@ -515,16 +523,30 @@ func (w *Workspaces) Create(name, creator string) (Workspace, error) {
 	if strings.ContainsAny(name, "/\\ ") {
 		return Workspace{}, fmt.Errorf("a workspace name cannot contain a slash or a space: %q", name)
 	}
-	// Before the folder: a name whose state is still there would open somebody else's history, and a room that
-	// looks empty and answers with a forgotten conversation is the worst of both.
-	if err := w.stateRefusal(name); err != nil {
+	title := name
+	caller := Caller{Email: strings.ToLower(strings.TrimSpace(creator))}
+	// An install with nobody claimed yet is the machine talking to itself, not a person hiding a room from
+	// another person, so its existing rooms are all visible to it.
+	caller.Admin = caller.Email == ""
+	if w.unavailable(name, caller) {
+		// Refusing would make creating a room an oracle for hidden names and leftover state (ADR 0032 §4);
+		// give the caller their own room under an internal name, keeping the title they typed and never
+		// touching the hidden room or its state.
+		internal, err := w.freeName(name)
+		if err != nil {
+			return Workspace{}, err
+		}
+		name = internal
+	} else if err := w.stateRefusal(name); err != nil {
+		// Before the folder: a name whose state is still there would open somebody else's history, and a room that
+		// looks empty and answers with a forgotten conversation is the worst of both.
 		return Workspace{}, err
 	}
 	path := filepath.Join(w.Dir(), name)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return Workspace{}, err
 	}
-	workspace := Workspace{Name: name, Path: path, Title: name, Kind: KindRoom}
+	workspace := Workspace{Name: name, Path: path, Title: title, Kind: KindRoom}
 	if address := strings.ToLower(strings.TrimSpace(creator)); address != "" {
 		workspace.Members = []Member{{Email: address, Role: RoleOwner}}
 	}
@@ -532,6 +554,17 @@ func (w *Workspaces) Create(name, creator string) (Workspace, error) {
 		return Workspace{}, err
 	}
 	return workspace, nil
+}
+
+// unavailable reports whether a name belongs to a room this caller cannot see, or to leftover
+// state of a forgotten room with no record behind it. Both take the internal-name path instead of
+// a refusal, so creating a room cannot be used to probe either (ADR 0032 §4).
+func (w *Workspaces) unavailable(name string, caller Caller) bool {
+	if existing, taken := w.Get(name); taken {
+		return !existing.Allows(caller)
+	}
+	_, err := os.Stat(layout.State(w.opts.DataDir, name))
+	return err == nil
 }
 
 // Add registers a workspace at a folder of the caller's choosing. The API does not use it;

@@ -52,6 +52,79 @@ func TestARoomIsBornWithItsOwner(t *testing.T) {
 	}
 }
 
+// A hidden room's name cannot be an oracle: creating over it gives the caller their own room under
+// an internal name and keeps the title they typed, while the hidden room, its folder, and its state
+// stay exactly as they were. A duplicate of the caller's own visible room is still refused as before.
+func TestACreateOverAHiddenNameGetsItsOwnInternalName(t *testing.T) {
+	dataDir := t.TempDir()
+	hiddenPath := filepath.Join(t.TempDir(), "secret")
+	workspaces := registryIn(t, dataDir, "me@example.com", []Workspace{
+		{Name: "secret", Path: hiddenPath, Kind: KindPersonal,
+			Members: []Member{{Email: "ana@example.com", Role: RoleOwner}}},
+	})
+	dir := workspaces.Dir()
+	// The hidden room's own state exists, and generated suffixes face a leftover state and folder:
+	// the new room must skip all three without exposing or reusing any of them.
+	if err := os.MkdirAll(layout.State(dataDir, "secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(layout.State(dataDir, "secret-2"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "secret-3"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := workspaces.Create("secret", "Bo@Example.com")
+	if err != nil {
+		t.Fatalf("create over a hidden name: %v", err)
+	}
+	if created.Name != "secret-4" || created.Title != "secret" {
+		t.Errorf("created name/title = %q/%q, want the internal secret-4 with the typed title", created.Name, created.Title)
+	}
+	if created.Path != filepath.Join(dir, "secret-4") || created.Owner() != "bo@example.com" {
+		t.Errorf("created path/owner = %q/%q, want the caller's own folder and ownership", created.Path, created.Owner())
+	}
+	if info, err := os.Stat(created.Path); err != nil || !info.IsDir() {
+		t.Errorf("the created room has no folder: %v", err)
+	}
+
+	stored := workspaces.registry["secret"]
+	if stored.Path != hiddenPath || stored.Owner() != "ana@example.com" {
+		t.Errorf("the hidden room changed: %+v", stored)
+	}
+	for _, workspace := range workspaces.ListFor(Caller{Email: "bo@example.com"}) {
+		if workspace.Name == "secret" {
+			t.Errorf("the caller sees the hidden room: %+v", workspace)
+		}
+	}
+	found := false
+	for _, workspace := range workspaces.ListFor(Caller{Email: "ana@example.com"}) {
+		if workspace.Name == "secret" {
+			found = true
+			if workspace.Path != hiddenPath {
+				t.Errorf("the owner's hidden room moved to %q", workspace.Path)
+			}
+		}
+	}
+	if !found {
+		t.Error("the hidden room's owner lost their room")
+	}
+	// The unclaimed install is the machine talking to itself: its existing room is visible, so
+	// it still gets the duplicate refusal rather than an internal-name sibling.
+	if _, err := workspaces.Create("secret", ""); err == nil {
+		t.Error("the unclaimed machine created a sibling of its visible room")
+	}
+
+	// The caller's own visible room still collides with the normal refusal.
+	if _, err := workspaces.Create("mine", "ana@example.com"); err != nil {
+		t.Fatalf("create own room: %v", err)
+	}
+	if _, err := workspaces.Create("mine", "ana@example.com"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("duplicate of a visible room = %v, want the existing refusal", err)
+	}
+}
+
 // Exactly one owner per room, at load and on every write (ADR 0034 §3). Two owners is not a room with a spare:
 // it is a question nobody can answer, because nothing says which of the two the room is.
 func TestARoomHasExactlyOneOwner(t *testing.T) {
@@ -347,8 +420,9 @@ func captureLog(run func()) string {
 }
 
 // A room made over the state of one that was forgotten would open its storage, its settings and its drafts: a
-// room that looks new and answers with somebody else's history. The state is not the record, so the record cannot
-// answer for it — the name is refused, before a folder is made, and the sentence says what deletes it (ADR 0034 §6).
+// room that looks new and answers with somebody else's history. The state is not the record, so a create under
+// that name gets its own internal name and never inherits the old history, while direct registration is still
+// refused with the purge sentence (ADR 0034 §6). A forgotten room's leftover state is then not an oracle either.
 func TestANewRoomCannotInheritAForgottenOne(t *testing.T) {
 	dataDir := t.TempDir()
 	workspaces := registryIn(t, dataDir, "", nil)
@@ -360,24 +434,31 @@ func TestANewRoomCannotInheritAForgottenOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := workspaces.Create("team", "ana@example.com")
-	if err == nil {
-		t.Fatal("a room was made over the state of a forgotten one")
+	created, err := workspaces.Create("team", "ana@example.com")
+	if err != nil {
+		t.Fatalf("create with leftover state: %v", err)
 	}
-	if !strings.Contains(err.Error(), "acornd workspace purge team") || !strings.Contains(err.Error(), left) {
-		t.Errorf("the refusal should name the command and the folder, got %q", err)
+	if created.Name != "team-2" || created.Title != "team" {
+		t.Errorf("created name/title = %q/%q, want an internal team-2 with the typed title", created.Name, created.Title)
 	}
-	// Refused before anything was created: no record, and no folder for the next Create to adopt either.
+	if created.Path != filepath.Join(workspaces.Dir(), "team-2") {
+		t.Errorf("created path = %q, want its own folder", created.Path)
+	}
 	if _, found := workspaces.Get("team"); found {
-		t.Error("the refused room was recorded")
+		t.Error("a room was recorded under the forgotten room's name")
 	}
 	if _, err := os.Stat(filepath.Join(workspaces.Dir(), "team")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a folder was made for a name that was refused: %v", err)
+		t.Errorf("a folder was made for the forgotten room's name: %v", err)
+	}
+	if _, err := os.Stat(left); err != nil {
+		t.Errorf("the forgotten room's state was touched: %v", err)
 	}
 
-	// The same rule for a record registered another way, and the way out: with the state gone the name is free.
+	// The same refusal for a record registered another way, and the way out: with the state gone the name is free.
 	if err := workspaces.Add(Workspace{Name: "team", Path: filepath.Join(workspaces.Dir(), "team"), Kind: KindRoom}); err == nil {
 		t.Error("Add registered a room over a forgotten room's state")
+	} else if !strings.Contains(err.Error(), "acornd workspace purge team") || !strings.Contains(err.Error(), left) {
+		t.Errorf("the refusal should name the command and the folder, got %q", err)
 	}
 	if err := os.RemoveAll(left); err != nil {
 		t.Fatal(err)
