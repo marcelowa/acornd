@@ -926,8 +926,8 @@ Status: in progress (2026-12-19). The policy is in `docs/engineering/builds.md`.
 platform target, creates the draft PR or version release, writes `sha256sums.txt` and runs the
 cleanup job; `.github/workflows/pr-close.yml` removes a closed PR's release, tag and caches.
 `release.yml` is retired and folded into the build workflow. `build.yml` is green on PR #102
-and the PR channel is live, with CI green on PR #102. Open items: version tag path untested,
-`pr-close.yml` untested, signing secrets. Owner decision (2026-12-19): there is no Apple Developer Program account, so
+and the PR channel is live, with CI green on PR #102. Open items: Android signing done; version tag path still to be exercised with the next tag;
+`pr-close.yml` untested; remaining signing secrets. Owner decision (2026-12-19): there is no Apple Developer Program account, so
 macOS builds stay unsigned/ad-hoc and iOS stays an unsigned simulator `.zip`; signing secrets
 for other platforms are still collected one at a time.
 
@@ -1000,7 +1000,8 @@ is generated and the Android debug APK builds; `gen/apple` still needs a Mac. P7
 skipped with nothing implemented and no stub code (push ownership is only needed if the owner
 resumes it). P9 Windows/Linux desktop and packaging are later per the owner; release signing
 and iOS/Mac builds remain open. P10 `build.yml` is green on PR #102 and the PR channel is live; CI is green on PR #102.
-version tag path, `pr-close.yml` and signing secrets remain open. Tablet/landscape layouts are
+Android signing is done; the version tag path, `pr-close.yml` and other signing secrets remain
+open. Tablet/landscape layouts are
 later. The three transcript
 follow-up tasks (turn grouping, "Latest" jump pill, virtualization) are required, not yet done,
 and sequenced one at a time in the order: "Latest" jump pill, turn grouping, virtualization
