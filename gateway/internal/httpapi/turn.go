@@ -110,6 +110,22 @@ func (s *Server) abort(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "aborted"})
 }
 
+// withdrawSubmission cancels one queued input submission in a conversation's inbox. It takes no
+// body, and answers with the harness's status word: aborted, already_placed, settled or not_found.
+// The route resolves the caller's workspace and membership like abort and messages, with no admin bypass.
+func (s *Server) withdrawSubmission(w http.ResponseWriter, r *http.Request) {
+	ctl, ok := s.withControl(w, r)
+	if !ok {
+		return
+	}
+	status, err := ctl.WithdrawSubmission(r.Context(), r.PathValue("id"), r.PathValue("submissionId"))
+	if err != nil {
+		http.Error(w, err.Error(), statusFor(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
 func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 	ctl, err := s.controlFor(r)
 	if err != nil {

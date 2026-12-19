@@ -22,13 +22,22 @@ func TestEveryPageAddressAnswersWithTheClient(t *testing.T) {
 	addresses := []string{
 		"/",
 		"/w/personal",
+		"/c",
+		"/c/personal",
 		"/c/general/" + created.ID,
 		"/c/" + created.ID,
 		"/settings",
 		"/settings/",
 		"/workspaces",
+		"/runs",
+		"/gateways",
 		"/update",
 		"/update/v1.2.3",
+		"/setup",
+		"/setup/code",
+		"/sessions",
+		"/inspector",
+		"/some/client/route",
 	}
 	for _, address := range addresses {
 		response, err := c.http.Get(c.base + address)
@@ -59,22 +68,29 @@ func TestEveryPageAddressAnswersWithTheClient(t *testing.T) {
 	}
 }
 
-// An address the interface does not have is a 404, and that is the truth about it: every URL the
-// client routes is registered on the server — the whole /settings subtree, one page per
-// conversation and per workspace, and the release pages — so a path outside them is not a page
-// somebody mistyped, it is a path that does not exist.
-func TestAnAddressTheInterfaceDoesNotHaveIsA404(t *testing.T) {
+// A missing asset is a 404 rather than the document: answering 200 for a stale bundle URL
+// turns a failed download into an app that silently fails to load.
+func TestAMissingAssetIsA404NotTheDocument(t *testing.T) {
 	t.Parallel()
 	s := start(t)
 	c := s.client()
 	clientBuilt(t, c)
-	response, err := c.http.Get(c.base + "/nothing/here")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusNotFound {
-		t.Errorf("status %d, want 404", response.StatusCode)
+	for _, path := range []string{"/assets/missing.js", "/styles.css"} {
+		response, err := c.http.Get(c.base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, response.StatusCode)
+		}
+		if strings.Contains(string(body), "<!doctype html>") {
+			t.Errorf("GET %s answered the document", path)
+		}
 	}
 }
 

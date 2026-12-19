@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Mobile 1 — console and sessions</title>
+		<link rel="stylesheet" href="app.css" />
+		<link rel="stylesheet" href="mobile.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="mdesk">
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody">
+					<header class="mhead">
+						<button class="micon" aria-label="Sessions"><span class="hamb"><i></i><i></i><i></i></span></button>
+						<div class="mtitle-wrap">
+							<div class="mtitle">Refactor the SSE hub</div>
+							<div class="msub"><span class="dot run"></span> acornd</div>
+						</div>
+						<button class="micon" aria-label="Inspector"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></button>
+						<button class="micon" aria-label="Session menu"><span class="dots3"><i></i><i></i><i></i></span></button>
+					</header>
+					<div class="mscroll">
+							<div class="mturn">
+								<div class="mmsg">Two clients on one workspace see different transcripts after a reconnect.</div>
+								<div class="mprose"><p>That is the queue again, one level up: each client keeps its own cursor, and a reconnect starts from the last frame that client saw.</p></div>
+							</div>
+							<div class="mturn">
+								<div class="mmsg">The hub drops the newest view when a client is slow. Make the queue coalesce, and add a regression test.</div>
+								<div class="mprose"><p>Read <code>hub.go</code>. The queue appends every event and <code>wake</code> is one buffered channel, so a slow client reads stale frames first — and the newest view, the one that says the run ended, is the frame that gets dropped.</p></div>
+								<div class="mtool">
+									<div class="mtool-head"><span class="cmd">rg</span><span>-n "updateHub|coalesce" gateway/internal/control</span><span class="meta">14 results</span></div>
+									<div class="mtool-foot">10 more lines <span class="tri"></span></div>
+								</div>
+								<div class="mthink"><div class="mthink-h">Thinking</div>A reconnect is safe, so the queue only has to be right about the newest frame. Test it with the fake writer that stalls for 200ms.</div>
+							</div>
+</div>
+					<div class="mcomposer-wrap">
+						<div class="mcomposer focus">
+							<div class="minput">Ask for a change, or paste a path&hellip;<span class="mcursor"></span></div>
+							<div class="mbar">
+								<span class="mattach">+</span>
+								<div class="mchip">general <span class="tri"></span></div>
+								<div class="mchip mono">sonnet-4.5 <span class="tri"></span></div>
+								<div class="mchip">medium <span class="tri"></span></div>
+								<span class="spacer"></span>
+								<div class="msend">&#8593;</div>
+							</div>
+						</div>
+					</div>
+				</div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody">
+					<header class="mhead">
+						<button class="micon" aria-label="Sessions"><span class="hamb"><i></i><i></i><i></i></span></button>
+						<div class="mtitle-wrap">
+							<div class="mtitle">Refactor the SSE hub</div>
+							<div class="msub"><span class="dot run"></span> acornd</div>
+						</div>
+						<button class="micon" aria-label="Inspector"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></button>
+						<button class="micon" aria-label="Session menu"><span class="dots3"><i></i><i></i><i></i></span></button>
+					</header>
+					<div class="mscroll" style="gap:12px">
+						<div class="mturn">
+							<div class="mmsg">The hub drops the newest view when a client is slow. Make the queue coalesce, and add a regression test.</div>
+							<div class="mtool live">
+								<div class="mtool-head"><span class="dot run"></span><span class="cmd">go test</span><span>./internal/control</span><span class="meta">1m 02s</span></div>
+								<div class="mtool-body">
+									<div>=== RUN   TestHubCoalesce</div>
+									<div>--- PASS: TestHubCoalesce (0.31s)</div>
+									<div>ok  	acornd/internal/control	0.4s</div>
+								</div>
+							</div>
+						</div>
+						<div class="mturn">
+							<div class="mthink"><div class="mthink-h">Thinking</div>The queue has one pending signal per kind now. Check the empty queue path before steering the race test.</div>
+						</div>
+					</div>
+					<div class="mcomposer-wrap">
+						<div class="mqueued">
+							<span class="qtag">queued</span>
+							<span class="qtext">also add a test for an empty queue</span>
+							<span class="qcancel" aria-label="Cancel queued message">&times;</span>
+						</div>
+						<div class="mcomposer focus">
+							<div class="minput">also run the race test<span class="mcursor"></span></div>
+							<div class="mchips-line">
+								<span class="mattach">+</span>
+								<div class="mchip">general <span class="tri"></span></div>
+								<div class="mchip mono">sonnet-4.5 <span class="tri"></span></div>
+								<div class="mchip">medium <span class="tri"></span></div>
+							</div>
+							<div class="mbar">
+								<button class="mbtn small">Stop</button>
+								<span class="spacer"></span>
+								<button class="mbtn small">Queue</button>
+								<button class="mbtn small primary">Steer</button>
+							</div>
+						</div>
+					</div>
+				</div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody">
+					<header class="mhead">
+						<button class="mws"><span class="mav">A</span> acornd <span class="tri"></span></button>
+						<span class="spacer" style="flex:1"></span>
+						<div class="mchip" style="height:32px"><span class="dot ok"></span> coding <span class="tri"></span></div>
+						<button class="micon" aria-label="Close sessions">&times;</button>
+					</header>
+					<div class="mpad">
+						<div style="display:flex;gap:8px;align-items:center">
+							<div class="msearch" style="flex:1"><span>Search sessions</span></div>
+							<div class="mchip" style="height:32px">Hidden 2</div>
+						</div>
+					</div>
+					<div class="mscroll plain">
+						<div class="msec-h" style="padding-top:6px">Today</div>
+						<div style="padding:0 6px">
+							<div class="msrow sel">
+								<div class="st"><div class="nm">Refactor the SSE hub</div><div class="sub"><span class="dot run"></span> 2m</div></div>
+								<span class="rt">$0.42</span>
+							</div>
+							<div class="msrow child">
+								<div class="st"><div class="nm">stream audit</div><div class="sub"><span class="dot run"></span> 1m</div></div>
+								<span class="rt">$0.09</span>
+							</div>
+							<div class="msrow child">
+								<div class="st"><div class="nm">hub tests</div><div class="sub"><span class="dot idle"></span> 3m</div></div>
+								<span class="rt">$0.14</span>
+							</div>
+							<div class="msrow">
+								<div class="st"><div class="nm">Budget page: images</div><div class="sub"><span class="dot run"></span> 4m</div></div>
+								<span class="rt">$0.19</span>
+							</div>
+							<div class="msrow">
+								<div class="st"><div class="nm">Fixture drift in wire tests</div><div class="sub"><span class="dot ok"></span> 1h 12m</div></div>
+								<span class="rt">$1.18</span>
+							</div>
+							<div class="msrow">
+								<div class="st"><div class="nm">ADR 0041 review</div><div class="sub"><span class="dot warn"></span> 3h</div></div>
+								<span class="rt">$2.71</span>
+							</div>
+						</div>
+						<div class="msec-h">Yesterday</div>
+						<div style="padding:0 6px">
+							<div class="msrow">
+								<div class="st"><div class="nm">Sandbox wake hang</div><div class="sub"><span class="dot err"></span> 18:11</div></div>
+								<span class="rt">$0.63</span>
+							</div>
+							<div class="msrow">
+								<div class="st"><div class="nm">Vault rotation notes</div><div class="sub"><span class="dot idle"></span> 15:40</div></div>
+								<span class="rt">$0.03</span>
+							</div>
+						</div>
+					</div>
+					<footer class="mfooter">
+						<button class="mbtn primary wide">+ New session</button>
+					</footer>
+				</div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+		</div>
+	
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn disabled" data-nav-prev  aria-disabled="true" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 1 of 31">1/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-console-states.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = '', next = 'mob-console-states.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

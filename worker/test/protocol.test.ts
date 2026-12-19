@@ -17,7 +17,13 @@ const workerDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 type Frame =
 	| { type: "response"; id: string; ok: true; data?: unknown }
 	| { type: "response"; id: string; ok: false; error: string }
-	| { type: "view"; conversationId: string; seq: number; value: { entries: Entry[] } }
+	| {
+			type: "view";
+			conversationId: string;
+			seq: number;
+			pages?: boolean;
+			value: { entries: Entry[]; before?: number; docs?: Record<string, unknown> };
+	  }
 	| { type: "submission"; conversationId: string; submissionId: string; status: string }
 	| { type: "auth"; authId: string; event: unknown };
 
@@ -323,12 +329,58 @@ describe("the worker protocol", () => {
 		expect(moved?.updatedAt).toBeGreaterThan(Date.now() - 60_000);
 	});
 
-	test("a long talk arrives whole, not as the window the view holds", async () => {
-		// A view is a window over the transcript: the newest 50 entries, dropping its oldest
-		// past 100. The interface draws one frame as the whole talk, and a conversation is
-		// opened on a later day with all of it already written, so what the worker sends is
-		// the transcript and not the window. Forty turns are more entries than the window
-		// holds, which is what makes the difference visible.
+	test("withdraw cancels a queued follow-up through the wire", async () => {
+		const created = await worker.call<{ conversationId: string }>({ type: "create" });
+		await worker.call({
+			type: "open",
+			conversationId: created.conversationId,
+			agent: { provider: "faux", modelId: "faux-1" },
+		});
+		await worker.call({ type: "attach", conversationId: created.conversationId });
+		const running = await worker.call<{ submissionId: string }>({
+			type: "prompt",
+			conversationId: created.conversationId,
+			text: "keep going",
+		});
+		const queued = await worker.call<{ submissionId: string }>({
+			type: "prompt",
+			conversationId: created.conversationId,
+			text: "then this",
+			whenBusy: "followUp",
+		});
+		await worker.wait((frame) => {
+			if (frame.type !== "view" || frame.conversationId !== created.conversationId)
+				return false;
+			const inbox = frame.value.docs?.["pi.inbox"] as
+				| { items?: { id?: unknown; mode?: unknown }[] }
+				| undefined;
+			return (inbox?.items ?? []).some(
+				(item) => String(item.id) === queued.submissionId && item.mode === "followUp",
+			);
+		});
+		expect(
+			await worker.call<{ status: string }>({
+				type: "withdraw",
+				conversationId: created.conversationId,
+				submissionId: queued.submissionId,
+			}),
+		).toEqual({ status: "aborted" });
+		await worker.wait(
+			(frame) =>
+				frame.type === "submission" &&
+				frame.submissionId === queued.submissionId &&
+				frame.status === "unanswered",
+		);
+		await worker.call({ type: "abort", conversationId: created.conversationId });
+		await worker.wait(
+			(frame) => frame.type === "submission" && frame.submissionId === running.submissionId,
+		);
+	});
+
+	test("a long talk pages on demand while legacy attach still arrives whole", async () => {
+		// Forty turns are more entries than one view window holds. The legacy attach keeps the
+		// old browser interface working by preloading the whole talk; the paged attach sends only
+		// the newest window and gets older pages one at a time from `entries`.
 		const created = await worker.call<{ conversationId: string }>({ type: "create" });
 		await worker.call({
 			type: "open",
@@ -348,14 +400,152 @@ describe("the worker protocol", () => {
 			);
 		}
 
-		// Attached only now: the first frame is the one a fresh client sees.
+		// Legacy mode: absent pages is the old whole-transcript frame.
 		await worker.call({ type: "attach", conversationId: created.conversationId });
-		const entries = await worker.entriesOf(created.conversationId, () => true);
-		expect(entries.length).toBeGreaterThan(50);
-		const transcript = JSON.stringify(entries);
+		const legacy = await worker.entriesOf(created.conversationId, () => true);
+		expect(legacy.length).toBeGreaterThan(50);
+		const whole = JSON.stringify(legacy);
 		for (let i = 0; i < turns; i++) {
-			expect(transcript).toContain(`hello ${i}`);
+			expect(whole).toContain(`hello ${i}`);
 		}
+		await worker.call({ type: "detach", conversationId: created.conversationId });
+
+		// Paged mode: the initial frame is only the newest window, with its before cursor.
+		await worker.call({
+			type: "attach",
+			conversationId: created.conversationId,
+			pages: true,
+		});
+		const pagedFrame = await worker.wait(
+			(candidate) =>
+				candidate.type === "view" &&
+				candidate.conversationId === created.conversationId &&
+				candidate.pages === true,
+		);
+		if (pagedFrame.type !== "view") throw new Error("expected a view frame");
+		expect(pagedFrame.value.entries.length).toBeGreaterThan(0);
+		expect(pagedFrame.value.entries.length).toBeLessThanOrEqual(50);
+		expect(pagedFrame.value.entries.length).toBeLessThan(legacy.length);
+		expect(typeof pagedFrame.value.before).toBe("number");
+		const newestWindow = pagedFrame.value.entries;
+		const newestIds = new Set(newestWindow.map((entry) => entry.id));
+		expect(newestIds.size).toBe(newestWindow.length);
+
+		// One page at a time, oldest to newest in the answer, with a stable before cursor.
+		const firstPage = await worker.call<{
+			entries: Entry[];
+			next?: string;
+			hasMore: boolean;
+		}>({ type: "entries", conversationId: created.conversationId });
+		expect(firstPage.hasMore).toBe(true);
+		expect(firstPage.entries.length).toBeGreaterThan(0);
+		expect(firstPage.entries.length).toBeLessThanOrEqual(50);
+		expect(firstPage.next).toBe(String(firstPage.entries[0]?.id));
+		for (let index = 1; index < firstPage.entries.length; index++) {
+			expect(firstPage.entries[index]!.id).toBeGreaterThan(firstPage.entries[index - 1]!.id);
+		}
+		const firstNext = firstPage.next!;
+
+		// The limit caps at 100, and asking again with the same cursor returns the same page
+		// even after the conversation grows.
+		const capped = await worker.call<{ entries: Entry[]; next?: string; hasMore: boolean }>({
+			type: "entries",
+			conversationId: created.conversationId,
+			limit: 1000,
+		});
+		expect(capped.entries.length).toBeLessThanOrEqual(100);
+		const secondPage = await worker.call<{ entries: Entry[]; next?: string; hasMore: boolean }>(
+			{
+				type: "entries",
+				conversationId: created.conversationId,
+				before: firstNext,
+				limit: 20,
+			},
+		);
+		expect(secondPage.entries.length).toBeGreaterThan(0);
+		expect(secondPage.entries.every((entry) => entry.id < Number(firstNext))).toBe(true);
+		expect(secondPage.next === undefined || Number(secondPage.next) < Number(firstNext)).toBe(
+			true,
+		);
+		const extra = await worker.call<{ submissionId: string }>({
+			type: "prompt",
+			conversationId: created.conversationId,
+			text: "hello after cursor",
+		});
+		await worker.wait(
+			(frame) => frame.type === "submission" && frame.submissionId === extra.submissionId,
+			60_000,
+		);
+		const repeated = await worker.call<{ entries: Entry[]; next?: string; hasMore: boolean }>({
+			type: "entries",
+			conversationId: created.conversationId,
+			before: firstNext,
+			limit: 20,
+		});
+		expect(repeated.entries.map((entry) => entry.id)).toEqual(
+			secondPage.entries.map((entry) => entry.id),
+		);
+		expect(repeated.next).toBe(secondPage.next);
+		expect(repeated.hasMore).toBe(secondPage.hasMore);
+
+		// Walking every page covers the whole transcript without duplicates, one page at a time.
+		const seen = new Set<number>();
+		let before: string | undefined;
+		let pages = 0;
+		for (;;) {
+			const page: { entries: Entry[]; next?: string; hasMore: boolean } = await worker.call({
+				type: "entries",
+				conversationId: created.conversationId,
+				...(before === undefined ? {} : { before }),
+				limit: 50,
+			});
+			pages++;
+			expect(page.entries.length).toBeLessThanOrEqual(50);
+			for (const entry of page.entries) {
+				expect(seen.has(entry.id)).toBe(false);
+				seen.add(entry.id);
+			}
+			if (!page.hasMore) {
+				expect(page.next).toBeUndefined();
+				break;
+			}
+			expect(page.next).toBe(String(page.entries[0]?.id));
+			before = page.next;
+			if (pages > 20) throw new Error("paging did not end");
+		}
+		expect(pages).toBeGreaterThan(1);
+		expect(pages).toBeGreaterThanOrEqual(2);
+		expect(seen.size).toBeGreaterThanOrEqual(legacy.length);
+		let badCursor = "";
+		try {
+			await worker.call({
+				type: "entries",
+				conversationId: created.conversationId,
+				before: "not-an-id",
+			});
+		} catch (error) {
+			badCursor = (error as Error).message;
+		}
+		expect(badCursor).toContain("before must be an entry id");
+
+		// Reconnect is the same newest window again, not the whole talk.
+		await worker.call({ type: "detach", conversationId: created.conversationId, pages: true });
+		await worker.call({
+			type: "attach",
+			conversationId: created.conversationId,
+			pages: true,
+		});
+		const reconnected = await worker.wait(
+			(candidate) =>
+				candidate.type === "view" &&
+				candidate.conversationId === created.conversationId &&
+				candidate.pages === true &&
+				candidate.value.before !== pagedFrame.value.before,
+		);
+		if (reconnected.type !== "view") throw new Error("expected a view frame");
+		expect(reconnected.value.entries.length).toBeLessThanOrEqual(50);
+		expect(reconnected.value.entries.length).toBeLessThan(legacy.length);
+		expect(typeof reconnected.value.before).toBe("number");
 	}, 120_000);
 
 	test("expand rewrites a command into what the model will see", async () => {

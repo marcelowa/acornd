@@ -37,7 +37,7 @@ func TestAViewOnlyReachesTheClientWatchingThatConversation(t *testing.T) {
 	default:
 	}
 	// And the cache holds the newest view, which is what the wakeup is for.
-	if got := c.hub.views["room-1"].seq; got != 7 {
+	if got := c.hub.views[viewKey{conversation: "room-1"}].seq; got != 7 {
 		t.Errorf("cached seq = %d, want 7", got)
 	}
 	if frame, found := c.CachedView("room-1"); !found || frame.Seq != 7 {

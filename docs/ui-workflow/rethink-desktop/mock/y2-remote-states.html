@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Onboarding — remote access states</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="display: grid; grid-template-columns: 620px 620px; gap: 26px" data-crop>
+			<div class="col">
+				<div class="cap"><b>A</b>the door is made, waiting for the restart</div>
+				<div class="frame">
+					<div class="ob" style="width: 100%">
+						<div class="steps">
+							<div class="step done">
+								<div class="sh"><span class="num">&#10003;</span>Make the door</div>
+								<div class="steplist">
+									<div class="sl"><b>tunnel</b> acornd &middot; created</div>
+									<div class="sl"><b>ingress</b> console.acornd.app &middot; created</div>
+									<div class="sl"><b>dns</b> console.acornd.app &middot; created</div>
+									<div class="sl"><b>team domain</b> acornd.cloudflareaccess.com</div>
+									<div class="sl"><b>application</b> console.acornd.app &middot; created</div>
+									<div class="sl"><b>group</b> admitted &middot; created</div>
+								</div>
+							</div>
+							<div class="step">
+								<div class="sh"><span class="num">4</span>Open it</div>
+								<div class="meta-line" style="line-height: 1.55">This address stops answering when the console restarts; it comes back at <span class="mono">https://console.acornd.app</span>.</div>
+								<div class="btn primary" style="margin-top: 9px">Open the door</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>B</b>door open</div>
+				<div class="frame">
+					<div class="ob" style="width: 100%">
+						<div style="display: flex; align-items: center; gap: 8px">
+							<div style="font-size: 13.5px; font-weight: 600">Remote access</div>
+							<span class="tag ok">connected</span>
+							<div class="spacer" style="flex: 1"></div>
+							<div class="btn" style="height: 23px; padding: 0 8px; font-size: 11px">Check</div>
+						</div>
+						<div style="display: flex; flex-direction: column; gap: 7px">
+							<div class="kv"><span class="k">hostname</span><span class="v mono">console.acornd.app</span></div>
+							<div class="kv"><span class="k">team domain</span><span class="v mono">acornd.cloudflareaccess.com</span></div>
+							<div class="kv"><span class="k">audience</span><span class="v mono">6f2c…9a41</span></div>
+							<div class="kv"><span class="k">tunnel</span><span class="v">connected</span></div>
+							<div class="kv"><span class="k">API token</span><span class="v">stored on this machine, 0600 &mdash; the door follows People</span></div>
+						</div>
+						<div class="ob-foot">
+							<span class="meta-line">https://console.acornd.app</span>
+							<div class="spacer"></div>
+							<div class="btn primary">Done</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="y-remote.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 30 of 40">30 / 40</span>
+<a class="wnav-btn" data-nav-next href="w-provider.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'y-remote.html', next = 'w-provider.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

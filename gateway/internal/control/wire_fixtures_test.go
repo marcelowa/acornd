@@ -10,7 +10,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 )
 
-// The wire is written by hand in three places: here, worker/src/protocol.ts and ui/src/app/wire.ts.
+// The wire is written by hand in three places: here, worker/src/protocol.ts and frontend/src/wire.ts.
 // Nothing compared them, so a field renamed in Go passed every test until something failed at run time.
 // These tests write what Go actually sends into fixtures/wire, and the worker's and the interface's tests
 // read the same files. A rename or a removal here changes a fixture, and the other two languages fail on it.
@@ -41,7 +41,7 @@ func checkFixture(t *testing.T, name string, value any) {
 		t.Fatalf("%v\nrun UPDATE_FIXTURES=1 go test ./internal/control to write it", err)
 	}
 	if !bytes.Equal(want, out.Bytes()) {
-		t.Errorf("%s differs from what Go sends now.\nIf the wire changed on purpose, run UPDATE_FIXTURES=1 go test ./internal/control, then update worker/src/protocol.ts and ui/src/app/wire.ts in the same commit (S6).", name)
+		t.Errorf("%s differs from what Go sends now.\nIf the wire changed on purpose, run UPDATE_FIXTURES=1 go test ./internal/control, then update worker/src/protocol.ts and frontend/src/wire.ts in the same commit (S6).", name)
 	}
 }
 
@@ -67,9 +67,16 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 	for _, kind := range []string{"describe", "conversations", "create", "agents", "commands", "reload", "usage", "shutdown"} {
 		commands[kind] = c(kind)
 	}
-	for _, kind := range []string{"compact", "compact_preview", "reset", "attach", "detach", "policy", "messages"} {
+	for _, kind := range []string{"compact", "compact_preview", "reset", "policy", "messages"} {
 		commands[kind] = with(kind, conv)
 	}
+	commands["attach"] = with("attach", func(x *protocol.Command) { conv(x); x.Pages = true })
+	commands["detach"] = with("detach", func(x *protocol.Command) { conv(x); x.Pages = true })
+	commands["entries"] = with("entries", func(x *protocol.Command) {
+		conv(x)
+		x.Before = "12"
+		x.Limit = 50
+	})
 	commands["rename"] = with("rename", func(x *protocol.Command) { conv(x); x.Title = "A title" })
 	commands["hide"] = with("hide", func(x *protocol.Command) { conv(x); x.Hidden = true })
 	commands["fork"] = with("fork", func(x *protocol.Command) { conv(x); x.At = "12" })
@@ -94,6 +101,7 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 		x.TempPath = "/tmp/acornd-upload-1"
 	})
 	commands["abort"] = with("abort", func(x *protocol.Command) { conv(x); x.Author = author })
+	commands["withdraw"] = with("withdraw", func(x *protocol.Command) { conv(x); x.SubmissionID = "9" })
 	commands["expand"] = with("expand", func(x *protocol.Command) { x.Text = "/review" })
 	commands["login"] = with("login", func(x *protocol.Command) {
 		x.AuthID = "l1"
@@ -145,7 +153,7 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 		"response_ok":    {Type: "response", ID: "c1", OK: true, Data: raw(`{"provider":"pi"}`)},
 		"response_error": {Type: "response", ID: "c1", Error: "no such conversation"},
 		"view": {
-			Type: "view", ConversationID: "7", Seq: 3, Value: raw(`{"entries":[]}`),
+			Type: "view", ConversationID: "7", Seq: 3, Value: raw(`{"entries":[]}`), Pages: true,
 			Acornd: raw(`{"senders":{"8":{"conversationId":"8","name":"helper","kind":"ask"}}}`),
 		},
 		"submission":     {Type: "submission", ConversationID: "7", SubmissionID: "u1", Status: "accepted"},

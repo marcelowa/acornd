@@ -1,0 +1,52 @@
+/* Tailwind v4 + shadcn (base-nova / Base UI) utilities mapped onto the desktop tokens. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+	--font-sans: var(--font-ui);
+	--font-mono: var(--font-code);
+
+	--color-background: var(--bg);
+	--color-foreground: var(--fg);
+	--color-card: var(--panel);
+	--color-card-foreground: var(--fg);
+	--color-popover: var(--chrome);
+	--color-popover-foreground: var(--fg);
+	--color-primary: var(--accent);
+	--color-primary-foreground: var(--accent-fg);
+	--color-secondary: var(--raised);
+	--color-secondary-foreground: var(--fg);
+	--color-muted: var(--raised);
+	--color-muted-foreground: var(--fg-dim);
+	--color-accent: var(--accent-soft);
+	--color-accent-foreground: var(--fg);
+	--color-destructive: var(--err);
+	--color-destructive-foreground: var(--fg);
+	--color-border: var(--line);
+	--color-input: var(--line);
+	--color-ring: var(--accent);
+	--color-chart-1: var(--accent);
+	--color-chart-2: var(--info);
+	--color-chart-3: var(--ok);
+	--color-chart-4: var(--warn);
+	--color-chart-5: var(--err);
+	--color-sidebar: var(--rail);
+	--color-sidebar-foreground: var(--fg);
+	--color-sidebar-primary: var(--accent);
+	--color-sidebar-primary-foreground: var(--accent-fg);
+	--color-sidebar-accent: var(--accent-soft);
+	--color-sidebar-accent-foreground: var(--fg);
+	--color-sidebar-border: var(--line-soft);
+	--color-sidebar-ring: var(--accent);
+
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 9px;
+	--radius-xl: 11px;
+	--radius-2xl: 14px;
+	--radius-3xl: 18px;
+	--radius-4xl: 22px;
+}

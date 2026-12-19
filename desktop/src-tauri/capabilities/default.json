@@ -1,0 +1,24 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "Capabilities for the desktop console windows",
+	"platforms": [
+		"macOS",
+		"windows",
+		"linux"
+	],
+	"windows": [
+		"main",
+		"settings",
+		"workspaces",
+		"runs",
+		"gateways",
+		"onboarding"
+	],
+	"permissions": [
+		"core:default",
+		"notification:default",
+		"core:window:allow-close",
+		"allow-desktop-commands"
+	]
+}

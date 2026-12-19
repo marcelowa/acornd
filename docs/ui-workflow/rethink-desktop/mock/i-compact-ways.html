@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Compact — three ways</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="gap: 24px" data-crop>
+			
+			<div class="col">
+				<div class="cap"><b>A</b>session menu</div>
+				<div class="frame">
+					<div style="padding: 10px 6px 16px; width: 380px">
+						<div class="grp">Today</div>
+						<div class="row">
+							<div class="t">Fixture drift in wire tests</div>
+							<div class="m"><span class="l"><span class="dot ok"></span>1h 12m</span><span>$1.18</span></div>
+						</div>
+						<div class="row">
+							<div class="t">Budget page: images</div>
+							<div class="m"><span class="l"><span class="dot run"></span>4m</span><span class="kebab" style="color: var(--fg-dim)"><i></i><i></i><i></i></span></div>
+						</div>
+						<div class="menu" style="position: relative; margin: 8px 0 0 12px; width: 240px">
+							<div class="mhead">Budget page: images</div>
+							<div class="mitem on"><span>Rename&hellip;</span><span class="k">&#8984;R</span></div>
+							<div class="mitem"><span>Compact&hellip;</span><span class="k">41 entries</span></div>
+							<div class="mitem" style="color: var(--fg-dim)"><span>Hide</span><span class="k">&#8679;&#8984;H</span></div>
+							<div class="msep"></div>
+							<div class="mitem"><span class="dot run"></span>Stop run<span class="k">&#8984;.</span></div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>B</b>the more beside Inspector</div>
+				<div class="frame">
+					<div style="padding-bottom: 16px">
+						<div class="conv-head" style="border-bottom: 1px solid var(--line-soft); height: 44px">
+							<div class="ct">Refactor the SSE hub</div>
+							<div class="spacer"></div>
+							<div class="chip">Inspector</div>
+							<div class="kebab" style="color: var(--fg-dim); border: 1px solid var(--line); border-radius: 5px; width: 22px; height: 22px"><i></i><i></i><i></i></div>
+						</div>
+						<div class="menu" style="position: relative; margin: 10px 12px 0 auto; width: 236px">
+							<div class="mitem on"><span>Rename&hellip;</span><span class="k">&#8984;R</span></div>
+							<div class="mitem"><span>Compact&hellip;</span><span class="k">41 entries</span></div>
+							<div class="mitem" style="color: var(--fg-dim)"><span>Hide</span><span class="k">&#8679;&#8984;H</span></div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>C</b>the slash command</div>
+				<div class="frame">
+					<div style="padding: 14px 16px">
+						<div class="slash" style="margin-bottom: 10px">
+							<div class="sh"><span>Commands</span><span>up/down move &middot; enter pick</span></div>
+							<div class="si on"><span class="nm">/compact</span><span class="ds">Compact the context now</span></div>
+							<div class="si"><span class="nm">/clear</span><span class="ds">Start a fresh context</span></div>
+						</div>
+						<div class="composer focus">
+							<div class="composer-in" style="color: var(--fg)">/comp<span class="cursor"></span></div>
+							<div class="composer-bar">
+								<div class="chip mono">sonnet-4.5</div>
+								<div class="spacer"></div>
+								<div class="send">&uarr;</div>
+							</div>
+						</div>
+						<div class="dlg" style="position: relative; left: 0; top: 0; transform: none; width: 100%; margin-top: 14px">
+							<div class="dlg-h" style="font-size: 13px">Clear this context?</div>
+							<div class="dlg-b" style="padding-bottom: 12px">
+								<div class="dlg-p"><code>/clear</code> starts a fresh context. The transcript stays.</div>
+							</div>
+							<div class="dlg-f" style="padding: 8px 12px">
+								<div class="btn" style="height: 26px">Cancel</div>
+								<div class="btn" style="height: 26px; border-color: color-mix(in srgb, var(--err) 45%, transparent); color: var(--err)">Clear context</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="h-compact.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 15 of 40">15 / 40</span>
+<a class="wnav-btn" data-nav-next href="j-settings.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'h-compact.html', next = 'j-settings.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

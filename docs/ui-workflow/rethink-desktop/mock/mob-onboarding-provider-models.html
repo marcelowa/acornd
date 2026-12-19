@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — onboarding: provider prompts and models</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">API key error</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob"><div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div><div class="ob-head"><h1>Connect a provider</h1><span class="mtag mute">optional</span></div><div class="mprovider"><div class="info"><div class="nm">Anthropic</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div>
+<div class="mprovider"><div class="info"><div class="nm">OpenAI</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div>
+<div class="mprovider"><div class="info"><div class="nm">Google</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div><div class="grow"></div><div class="ob-foot"><button class="mbtn ghost">Skip</button><span class="spacer"></span><button class="mbtn primary">Continue</button></div></div></div><div class="msheet-scrim"></div><div class="msheet" style="padding-bottom:0">
+<div class="mgrabber"></div>
+<div class="msheet-h"><span class="msheet-title">Connect OpenAI</span><span class="mtag">API key</span><button class="micon small" aria-label="Close">&times;</button></div>
+<div class="msheet-form">
+<div class="msheet-field"><label>OpenAI API key</label><div class="msheet-input mono focus masked">sk-••••••••••••••••••</div><div class="merr">invalid API key</div></div>
+</div>
+<div class="msheet-actions"><span class="spacer"></span><button class="mbtn small">Cancel</button><button class="mbtn small primary">Answer</button></div>
+<div class="mhome"><i></i></div></div></div></div></div><div class="mcol"><div class="mlabel">Device code waiting</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob"><div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div><div class="ob-head"><h1>Connect a provider</h1><span class="mtag mute">optional</span></div><div class="mprovider"><div class="info"><div class="nm">Anthropic</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div>
+<div class="mprovider"><div class="info"><div class="nm">OpenAI</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div>
+<div class="mprovider"><div class="info"><div class="nm">Google</div><div class="st">not connected</div></div><div class="acts"><button class="mbtn small">Connect</button></div></div><div class="grow"></div><div class="ob-foot"><button class="mbtn ghost">Skip</button><span class="spacer"></span><button class="mbtn primary">Continue</button></div></div></div><div class="msheet-scrim"></div><div class="msheet" style="padding-bottom:0">
+<div class="mgrabber"></div>
+<div class="msheet-h"><span class="msheet-title">Connect Anthropic</span><span class="mtag accent">Sign in</span><button class="micon small" aria-label="Close">&times;</button></div>
+<div class="msheet-form">
+<div class="mcode-box"><div class="k">CODE</div><div class="v">ABCD-1234</div></div>
+<div class="msheet-field"><label>URL</label><div class="msheet-input mono">https://github.com/login/device</div></div>
+<div class="mstrip" style="border-radius:10px;border:1px solid var(--line-soft)"><span class="dot run"></span><span>Waiting for approval&hellip;</span></div>
+</div>
+<div class="msheet-actions"><button class="mbtn small">Cancel sign-in</button><span class="spacer"></span><button class="mbtn small">Open</button></div>
+<div class="mhome"><i></i></div></div></div></div></div><div class="mcol"><div class="mlabel">Allow models and default</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<div class="ob-head"><h1>Allow models</h1><span class="mtag mute">optional</span><span class="spacer"></span><button class="mbtn small">Allow all</button></div>
+<div class="ob-model-group">
+<div class="ob-model-h">Anthropic</div>
+<div class="ob-model"><span class="nm">sonnet-4.5</span><span class="mswitch on"><i></i></span></div>
+<div class="ob-model"><span class="nm">haiku-4.5</span><span class="mswitch"><i></i></span></div>
+<div class="ob-model"><span class="nm">opus-4.5</span><span class="mswitch"><i></i></span></div>
+</div>
+<div class="ob-model-group">
+<div class="ob-model-h">OpenAI</div>
+<div class="ob-model"><span class="nm">gpt-5.2</span><span class="mswitch on"><i></i></span></div>
+<div class="ob-model"><span class="nm">gpt-5.2-mini</span><span class="mswitch"><i></i></span></div>
+</div>
+<div class="ob-model-group">
+<div class="ob-model-h">Google</div>
+<div class="ob-model"><span class="nm">gemini-2.5-pro</span><span class="mswitch"><i></i></span></div>
+</div>
+<div class="ob-models-field"><label>Default model</label><div class="ob-select">anthropic / sonnet-4.5 <span class="tri"></span></div></div>
+<div class="grow"></div>
+<div class="ob-foot"><button class="mbtn ghost">Skip</button><span class="spacer"></span><button class="mbtn primary">Done</button></div>
+</div></div><div class="mhome"><i></i></div></div></div></div>
+</div>
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn" data-nav-prev href="mob-onboarding-remote.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 27 of 31">27/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-onboarding-errors.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'mob-onboarding-remote.html', next = 'mob-onboarding-errors.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

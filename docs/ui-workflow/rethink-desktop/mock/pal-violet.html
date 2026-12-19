@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>pal-violet</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	</head>
+	<body>
+		<div class="cmp fit t-dark" style="display: grid; grid-template-columns: 620px 620px; gap: 26px" data-crop>
+			<div class="col">
+				<div class="cap"><b>D</b>dark</div>
+				<div class="frame" style="padding: 12px">
+					<div class="pc t-dark p-violet">
+						<aside class="pc-rail">
+							<div class="pc-ws"><span class="av">A</span><span class="nm">acornd</span><span class="tri"></span></div>
+							<div class="pc-search"><span>Search sessions</span><span class="kbd">⌘F</span></div>
+							<div class="pc-grp">Today</div>
+							<div class="pc-row on"><span class="dot run"></span><span class="t">Refactor the SSE hub</span><span class="age">2m</span></div>
+							<div class="pc-row"><span class="dot ok"></span><span class="t">Fixture drift in wire tests</span><span class="age">1h 12m</span></div>
+							<div class="pc-row"><span class="dot idle"></span><span class="t">Vault rotation notes</span><span class="age">15:40</span></div>
+							<div class="pc-foot"><span class="cross"></span><span>New session</span></div>
+						</aside>
+						<div class="pc-main">
+							<div class="pc-head"><span class="ct">Refactor the SSE hub</span><span class="chip">Inspector</span><span class="chip mono">go 1.25</span></div>
+							<div class="pc-tr">
+								<div class="pc-user">The hub drops the newest view when a client is slow.</div>
+								<div class="pc-prose">The queue appends every event and <code>wake</code> is one buffered channel, so a slow client reads stale frames first.</div>
+								<div class="pc-tool">
+									<div class="th"><span class="dot ok"></span><span class="cmd">rg</span><span class="args">-n "updateHub|coalesce" gateway/internal/control</span><span class="meta">0.08s</span></div>
+									<div class="tb"><span class="del">- c.queue = append(c.queue, ev)</span><br/><span class="add">+ c.pending[ev.kind] = ev</span></div>
+								</div>
+							</div>
+							<div class="pc-comp">
+								<div class="pc-in">Ask for a change, or paste a path…</div>
+								<div class="pc-bar"><span class="chip">general <span class="tri"></span></span><span class="chip mono">sonnet-4.5 <span class="tri"></span></span><span class="chip">medium <span class="tri"></span></span><span class="sp"></span><span class="send">↑</span></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="col">
+				<div class="cap"><b>L</b>light</div>
+				<div class="frame" style="padding: 12px">
+					<div class="pc t-light p-violet">
+						<aside class="pc-rail">
+							<div class="pc-ws"><span class="av">A</span><span class="nm">acornd</span><span class="tri"></span></div>
+							<div class="pc-search"><span>Search sessions</span><span class="kbd">⌘F</span></div>
+							<div class="pc-grp">Today</div>
+							<div class="pc-row on"><span class="dot run"></span><span class="t">Refactor the SSE hub</span><span class="age">2m</span></div>
+							<div class="pc-row"><span class="dot ok"></span><span class="t">Fixture drift in wire tests</span><span class="age">1h 12m</span></div>
+							<div class="pc-row"><span class="dot idle"></span><span class="t">Vault rotation notes</span><span class="age">15:40</span></div>
+							<div class="pc-foot"><span class="cross"></span><span>New session</span></div>
+						</aside>
+						<div class="pc-main">
+							<div class="pc-head"><span class="ct">Refactor the SSE hub</span><span class="chip">Inspector</span><span class="chip mono">go 1.25</span></div>
+							<div class="pc-tr">
+								<div class="pc-user">The hub drops the newest view when a client is slow.</div>
+								<div class="pc-prose">The queue appends every event and <code>wake</code> is one buffered channel, so a slow client reads stale frames first.</div>
+								<div class="pc-tool">
+									<div class="th"><span class="dot ok"></span><span class="cmd">rg</span><span class="args">-n "updateHub|coalesce" gateway/internal/control</span><span class="meta">0.08s</span></div>
+									<div class="tb"><span class="del">- c.queue = append(c.queue, ev)</span><br/><span class="add">+ c.pending[ev.kind] = ev</span></div>
+								</div>
+							</div>
+							<div class="pc-comp">
+								<div class="pc-in">Ask for a change, or paste a path…</div>
+								<div class="pc-bar"><span class="chip">general <span class="tri"></span></span><span class="chip mono">sonnet-4.5 <span class="tri"></span></span><span class="chip">medium <span class="tri"></span></span><span class="sp"></span><span class="send">↑</span></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</body>
+</html>

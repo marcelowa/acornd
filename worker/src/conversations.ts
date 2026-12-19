@@ -29,6 +29,8 @@ const CONTEXT = BACKGROUND_CONTEXT;
 
 const TITLE_SCAN_LIMIT = 20;
 const TITLE_MAX = 64;
+const ENTRY_PAGE_DEFAULT = 50;
+const ENTRY_PAGE_MAX = 100;
 
 /** Live handles by conversation id; created on first use. */
 export interface Conversations {
@@ -255,11 +257,49 @@ async function applyAgent(
 	return { resolved, model: { provider, modelId } };
 }
 
+function entryLimit(limit: number | undefined): number {
+	if (limit === undefined || !Number.isSafeInteger(limit) || limit < 1) return ENTRY_PAGE_DEFAULT;
+	return Math.min(limit, ENTRY_PAGE_MAX);
+}
+
+function beforeEntryId(before: string | undefined): EntryId | undefined {
+	const trimmed = before?.trim() ?? "";
+	if (trimmed === "") return undefined;
+	if (!/^\d+$/.test(trimmed)) {
+		throw new Error(`before must be an entry id, got ${JSON.stringify(before)}`);
+	}
+	const value = Number(trimmed);
+	if (!Number.isSafeInteger(value) || value < 1) {
+		throw new Error(`before must be an entry id, got ${JSON.stringify(before)}`);
+	}
+	return value as EntryId;
+}
+
 export function conversationCommands(
 	context: WorkerContext,
-): Pick<CommandTable, "conversations" | "create" | "open" | "rename" | "hide" | "fork"> {
+): Pick<
+	CommandTable,
+	"conversations" | "create" | "open" | "rename" | "hide" | "fork" | "entries"
+> {
 	const { harness, conversations } = context;
 	return {
+		entries: async (command) => {
+			const conversation = await conversations.get(command.conversationId);
+			const limit = entryLimit(command.limit);
+			const before = beforeEntryId(command.before);
+			const query =
+				before === undefined
+					? { order: "descending" as const }
+					: { maxEntryId: (before - 1) as EntryId, order: "descending" as const };
+			const page = await conversation.entries(query, limit, undefined, CONTEXT);
+			const hasMore = page.next !== undefined;
+			const entries = [...page.items].reverse();
+			return {
+				entries,
+				hasMore,
+				...(hasMore && entries[0] !== undefined ? { next: String(entries[0].id) } : {}),
+			};
+		},
 		conversations: async () => ({ conversations: await listConversations(context) }),
 		create: async () => {
 			const created = await harness.createConversation(

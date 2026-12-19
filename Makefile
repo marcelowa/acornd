@@ -5,9 +5,8 @@ DATA ?= $(HOME)/.acornd
 # HOST=127.0.0.1 for a loopback-only run.
 HOST ?= 0.0.0.0
 PORT ?= 7777
-URL ?= http://127.0.0.1:7777
 
-.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui ui-build run dev fmt clean release release-branch sast security
+.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui-build run dev fmt clean release release-branch build-check sast security desktop-install desktop-check desktop-gallery
 
 # The linters, installed into the Go and bun toolchains rather than vendored. `make lint` runs
 # whichever are present and names the ones that are not, so a missing tool is a message and
@@ -48,10 +47,9 @@ GO_TOOLCHAIN := go$(if $(filter 2,$(words $(subst ., ,$(GO_VERSION)))),$(GO_VERS
 help:
 	@grep -E '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
 
-deps: ## install worker, interface, and tool dependencies
+deps: ## install worker and frontend dependencies
 	cd worker && bun install
-	cd ui && bun install
-	cd tools && bun install
+	cd frontend && npm install
 
 build: ui-build ## build the gateway binary, with the interface embedded
 	# CGO off, so the binary is static: it runs as a sandbox's first process, and an image may
@@ -62,8 +60,13 @@ build: ui-build ## build the gateway binary, with the interface embedded
 	# release failed on exactly that.
 	cd gateway && GOOS=darwin GOARCH=arm64 go build ./...
 
-ui-build: ## build the interface into the embed directory the gateway serves
-	cd ui && bun run build
+ui-build: ## build the frontend into the directory the gateway embeds
+	@mkdir -p frontend/dist
+	@find frontend/dist -mindepth 1 ! -name .gitkeep -delete
+	cd frontend && npm run build
+	@mkdir -p gateway/web/dist
+	@find gateway/web/dist -mindepth 1 ! -name .gitkeep -delete
+	cp -R frontend/dist/. gateway/web/dist/
 	@touch gateway/web/dist/.gitkeep
 
 # Idempotent on purpose. `go install pkg@latest` recompiles whether or not the binary is already
@@ -86,7 +89,7 @@ tools: ## install the linters used by `make lint` and `make analyze`, if they ar
 
 typecheck: ## the compiler's opinion, without running anything
 	cd worker && bun run typecheck
-	cd ui && bun run typecheck
+	cd frontend && npm run typecheck
 
 lint: ui-build typecheck ## the static rules; fails on the first one broken
 	@out=$$(gofmt -l gateway); if [ -n "$$out" ]; then echo "$$out"; echo "gofmt: not formatted"; exit 1; fi; echo "gofmt: clean"
@@ -105,11 +108,8 @@ lint: ui-build typecheck ## the static rules; fails on the first one broken
 	bun scripts/check-house-rules.mjs
 	cd worker && bun run format:check
 	cd worker && bun run lint
-	# The interface's rules no compiler owns: token-backed classes only, no arbitrary values,
-	# and no class on a screen.
-	cd ui && bun run lint
-	cd ui && bun run check:system
-	cd ui && bun run format:check
+	cd frontend && npm run lint
+	cd frontend && npm run format:check
 	# Complexity, duplication, dead code and error shape. In the gate because a report nobody runs
 	# drifted three findings away from the number standards.md promised — and because it costs
 	# seconds, which is the only reason to ever leave a check out of a gate.
@@ -284,9 +284,9 @@ BASE ?= origin/main
 # pure report, which is what a checkout that has not been brought to the bar yet wants.
 FLOOR ?= 95
 
-js-test: ## the worker's and the interface's unit tests
+js-test: ## the worker's and the frontend's unit tests
 	cd worker && bun test
-	cd ui && bun test
+	cd frontend && npm test
 
 check: ui-build typecheck js-test ## fast: the compiler, the bundle, and the unit tests, no processes
 	# -count=1 because the suite's inputs include worker/src and the built interface, which
@@ -386,36 +386,6 @@ run: build ## run against the current directory
 dev: build ## run with the scripted dev provider (no api key needed)
 	cd worker && ACORND_DEV_PROVIDER=1 ACORND_MODEL=faux/faux-1 ACORND_WORKER=$(CURDIR)/worker ../$(BIN) start --host $(HOST) --port $(PORT) --data-dir $(DATA)
 
-ui: ## check the interface in a real browser (needs a running gateway)
-	cd tools && bun run check-ui.mjs $(URL)
-
-UI_CHECK_PORT ?= 7791
-UI_CHECK_DIR ?= .ui-check
-ui-check: build ## the browser suite, with a gateway started for it and stopped after
-	@# `make ui` needs somebody to have started a gateway with a workspace and a browser beside it,
-	@# which is why it was never in CI: the suite is the valuable half, the setup is what made it
-	@# somebody's afternoon. This is the setup, once.
-	rm -rf $(UI_CHECK_DIR) && mkdir -p $(UI_CHECK_DIR)
-	@ACORND_TEST_HOST=1 ACORND_SANDBOX_ENGINE=host ACORND_DEV_PROVIDER=1 ACORND_MODEL=faux/faux-1 \
-		ACORND_WORKER=$(CURDIR)/worker \
-		$(CURDIR)/$(BIN) start --data-dir $(UI_CHECK_DIR) \
-		--workspaces-dir $(UI_CHECK_DIR)/workspaces --host 127.0.0.1 --port $(UI_CHECK_PORT) \
-		> $(UI_CHECK_DIR)/gateway.log 2>&1 & echo $$! > $(UI_CHECK_DIR)/pid
-	@echo "waiting for the gateway on $(UI_CHECK_PORT)"
-	@for attempt in $$(seq 1 60); do \
-		if curl -sf -o /dev/null http://127.0.0.1:$(UI_CHECK_PORT)/healthz; then break; fi; \
-		if [ $$attempt -eq 60 ]; then echo "the gateway did not come up:"; tail -20 $(CURDIR)/$(UI_CHECK_DIR)/gateway.log; exit 1; fi; \
-		sleep 1; \
-	done
-	@printf '%s' '{"providerModels":{"faux":["faux-1"]}}' > $(CURDIR)/$(UI_CHECK_DIR)/settings.json
-	@cd tools && ACORND_UI_DIR=$(CURDIR)/$(UI_CHECK_DIR) CHROME_PATH=$${CHROME_PATH:-/usr/bin/chromium} bun run check-ui.mjs http://127.0.0.1:$(UI_CHECK_PORT) \
-		|| { status=$$?; kill $$(cat $(CURDIR)/$(UI_CHECK_DIR)/pid) 2>/dev/null; \
-			echo "gateway log:"; tail -30 $(CURDIR)/$(UI_CHECK_DIR)/gateway.log; exit $$status; }
-	@kill $$(cat $(UI_CHECK_DIR)/pid) 2>/dev/null || true
-
-ui-dev: ## serve the interface from source with vite, proxying /api to the gateway
-	cd ui && VITE_GATEWAY=$(URL) bun run dev
-
 fmt: ## format Go sources
 	cd gateway && gofmt -w .
 
@@ -455,6 +425,36 @@ release-branch: ## tag origin/<BRANCH> as V (V must carry a -suffix; NOTES=relea
 	git tag -a $(V) origin/$(BRANCH) -m "$${NOTES:-Release $(V).}"
 	@test "$$(git rev-parse '$(V)^{commit}')" = "$$(git rev-parse origin/$(BRANCH))" || (echo "tag missed origin/$(BRANCH)"; exit 2)
 	git push origin $(V)
+
+build-check: ## validate build workflows, release scripts and version helpers
+	@if command -v actionlint >/dev/null 2>&1; then actionlint .github/workflows/*.yml; \
+	else echo "actionlint: not installed"; fi
+	@for script in .github/scripts/*.sh; do bash -n "$$script" || exit 1; done
+	@EVENT_NAME=pull_request PR_NUMBER=1 SHA=0123456789abcdef REF_NAME=refs/pull/1/merge REF_TYPE=branch \
+		bash .github/scripts/version.sh >/dev/null
+	@EVENT_NAME=push REF_NAME=v0.1.0 REF_TYPE=tag SHA=0123456789abcdef \
+		bash .github/scripts/version.sh >/dev/null
+	@echo "build-check: workflows and scripts are valid"
+
+# Desktop spike: Tauri v2 shell (Rust) and TypeScript view.
+.PHONY: desktop-install desktop-check desktop-gallery
+
+desktop-install: ## install desktop dependencies and build the view
+	cd desktop && npm install
+	cd frontend && npm install && npm run build
+
+desktop-check: ## desktop: frontend build, lint/format, vitest, journeys, snapshots, core cargo tests
+	cd frontend && npm run build
+	cd frontend && npm run lint
+	cd frontend && npm run format:check
+	cd frontend && npm test
+	cd frontend && npm run test:journeys
+	cd frontend && npx playwright test --project=$(if $(filter Darwin,$(shell uname -s)),webkit,chromium)
+	cargo test --manifest-path desktop/Cargo.toml -p acornd-core
+
+desktop-gallery: ## desktop: build and run the visual snapshot suite
+	cd frontend && npm run build
+	cd frontend && npx playwright test --project=$(if $(filter Darwin,$(shell uname -s)),webkit,chromium) tests/visual.spec.ts
 
 clean:
 	rm -rf bin

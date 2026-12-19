@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>acornd — archive — Round 9 — gateways</title>
+		<script type="module" src="../mock/fonts.js"></script>
+		<link rel="stylesheet" href="../gallery.css" />
+	</head>
+	<body>
+		<div class="wrap">
+			<div class="eyebrow">Archive</div>
+			<h1>acornd — archive</h1>
+			<div class="sub">Round 9 — gateways</div>
+<nav class="topnav"><a href="../index.html#wide">Wide</a><a href="../index.html#compact">Compact</a><a href="../index.html#side-by-side">Side by side</a><a class="on" href="../rounds.html">Archive</a></nav>
+			<div class="bar"><span class="axes">wide · mouse/keyboard · desktop host</span><span>Historical round mock, kept for the record; old notes preserved.</span></div>
+<h2>Round 9 — gateways</h2>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">EE</span>
+					<span class="name">Gateway switcher</span>
+					<span class="idea">the status bar is the current gateway; click it to switch, connect or manage</span>
+				</div>
+				<a class="shot" href="../shots/ee-gateway-switch.png"><img src="../shots/ee-gateway-switch.png" alt="gateway switcher" /></a>
+				<div class="meta"><span><b>where</b> status bar left: dot, gateway name, state, caret</span><span><b>list</b> saved gateways with name, address, state; check marks the active one</span><span><b>foot</b> Connect gateway… opens the window on the form; Manage gateways… opens the list</span><span><b>scope</b> client-side list; token in the Mac Keychain; one active SSE connection</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">EE2</span>
+					<span class="name">Gateways window</span>
+					<span class="idea">saved gateways on the left, one gateway's details on the right</span>
+				</div>
+				<a class="shot" href="../shots/ee2-gateways.png"><img src="../shots/ee2-gateways.png" alt="gateways window" /></a>
+				<div class="meta"><span><b>route</b> Check and Switch call GET /api/session; setup true opens the claim flow for that gateway</span><span><b>fields</b> name, address, token stored in Keychain (Replace token…), signed-in email from the gateway</span><span><b>forget</b> removes the address and token from this Mac; the gateway keeps its data</span><span><b>windows</b> Settings, Workspaces and Runs follow the active gateway and show its name in the title bar</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">EE3</span>
+					<span class="name">Connect and switch states</span>
+					<span class="idea">connect form, wrong token, no answer, switching, and offline after switching</span>
+				</div>
+				<a class="shot" href="../shots/ee3-gateway-states.png"><img src="../shots/ee3-gateway-states.png" alt="gateway connect and switch states" /></a>
+				<div class="meta"><span><b>token error</b> the 401 sentence from POST /api/session stays as written</span><span><b>no answer</b> the client could not reach the address</span><span><b>switching</b> app-wide; old sessions are cleared while GET /api/session answers</span><span><b>offline</b> strip with Retry and Gateways…; the active gateway stays selected with state offline</span></div>
+			</div>
+			<div class="footnav">
+				<a href="../index.html#wide">Wide</a>
+				<a href="../index.html#compact">Compact</a>
+				<a href="../index.html#side-by-side">Side by side</a>
+				<a href="../rounds.html">Archive</a>
+			</div>
+		</div>
+	</body>
+</html>

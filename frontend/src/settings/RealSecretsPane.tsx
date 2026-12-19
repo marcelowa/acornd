@@ -1,0 +1,764 @@
+import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { desktopBridge, errorSentence } from "../bridge";
+import type { SecretMeta, SecretWrite, SecretsAnswer } from "../bridge";
+import { Button, Tag } from "../components/primitives";
+import { SecretInput } from "../components/SecretInput";
+import {
+	normaliseSecretNameInput,
+	secretCount,
+	secretLocations,
+	splitSecretHosts,
+	validSecretName,
+} from "./settingsData";
+import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { usePaneResource } from "./usePaneResource";
+
+interface SecretsResource {
+	secrets: SecretsAnswer;
+	substitutes: boolean;
+}
+
+type Editor =
+	| { kind: "create"; scope: "workspace" | "global" }
+	| { kind: "override"; secret: SecretMeta }
+	| { kind: "rotate"; scope: "global" | "workspace"; secret: SecretMeta };
+
+function scopeLabelOf(secret: SecretMeta): string {
+	if (secret.scope !== "") return secret.scope;
+	if (secret.source !== undefined && secret.source !== "") return secret.source;
+	return "—";
+}
+
+function detailOf(secret: SecretMeta): string {
+	const hosts =
+		(secret.hosts ?? []).length === 0
+			? "no allowed hosts"
+			: `for ${(secret.hosts ?? []).join(", ")}`;
+	const sandbox = secret.allowEnv ? "value may enter a container" : "kept out of containers";
+	return `${hosts} · ${sandbox}`;
+}
+
+function eventKey(secret: SecretMeta, fallbackScope: string): string {
+	return `${secret.source ?? secret.scope ?? fallbackScope}:${secret.name}`;
+}
+
+export function RealSecretsPane({
+	gatewayId,
+	workspace,
+	onCount,
+}: {
+	gatewayId: string | undefined;
+	workspace: string;
+	onCount: (value: string | undefined) => void;
+}) {
+	const resource = usePaneResource<SecretsResource>(
+		`${gatewayId ?? ""}\u0000${workspace}`,
+		async () => {
+			const [secrets, listing] = await Promise.all([
+				desktopBridge().listSecrets(workspace),
+				desktopBridge()
+					.workspaceListing()
+					.catch(() => null),
+			]);
+			const entry = listing?.workspaces.find((item) => item.name === workspace);
+			const engineName =
+				(entry?.engine ?? "").trim() ||
+				(listing?.engines.find((engine) => engine.default === true)?.name ?? "");
+			const substitutes =
+				listing?.engines.find((engine) => engine.name === engineName)?.substitutes === true;
+			return { secrets, substitutes };
+		},
+	);
+	const [editor, setEditor] = useState<Editor | undefined>(undefined);
+	const [confirming, setConfirming] = useState<string | undefined>(undefined);
+	const [busy, setBusy] = useState<string | null>(null);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const data = resource.data;
+	const substitutes = data?.substitutes === true;
+
+	useEffect(() => {
+		if (data === null) return;
+		onCount(String(secretCount(data.secrets)));
+	}, [data, onCount]);
+
+	const remove = async (scope: string, name: string): Promise<void> => {
+		if (busy !== null) return;
+		setBusy(`delete:${name}`);
+		setActionError(null);
+		const generation = resource.currentGeneration();
+		try {
+			await desktopBridge().deleteSecret(
+				workspace,
+				scope === "global" || scope === "install" ? "global" : "workspace",
+				name,
+			);
+			if (!resource.isCurrent(generation)) return;
+			await resource.refresh(false);
+			if (!resource.isCurrent(generation)) return;
+			setConfirming(undefined);
+		} catch (caught) {
+			if (!resource.isCurrent(generation)) return;
+			setActionError(errorSentence(caught));
+		} finally {
+			if (resource.isCurrent(generation)) setBusy(null);
+		}
+	};
+
+	const done = async (generation: number): Promise<void> => {
+		if (!resource.isCurrent(generation)) return;
+		await resource.refresh(false);
+		if (!resource.isCurrent(generation)) return;
+		setEditor(undefined);
+	};
+
+	if (data === null) {
+		return (
+			<>
+				<div className="pane-h">
+					<div className="h">Secrets</div>
+				</div>
+				<div className="pane-b">
+					{resource.error !== null ? (
+						<PaneErrorStrip
+							testId="secrets-error"
+							message={resource.error}
+							retryTestId="secrets-retry"
+							onRetry={() => void resource.refresh(true)}
+						/>
+					) : null}
+					{resource.loading ? <PaneLoading testId="secrets-loading" /> : null}
+				</div>
+			</>
+		);
+	}
+
+	const secrets = data.secrets;
+	const effective = secrets.effective;
+	const global = secrets.global;
+	const overriddenNames = new Set(
+		secrets.own.filter((secret) => secret.overrides === true).map((secret) => secret.name),
+	);
+
+	const renderRow = (
+		secret: SecretMeta,
+		note: string,
+		rowScope: "workspace" | "global",
+	): React.ReactNode => {
+		const key = eventKey(secret, rowScope);
+		const actionScope =
+			rowScope === "global" ? "global" : secret.source === "global" ? "global" : "workspace";
+		const prefix = rowScope === "global" ? "secret-global" : "secret";
+		const showOverride =
+			(rowScope === "workspace" && secret.source === "global") ||
+			(rowScope === "global" && !overriddenNames.has(secret.name));
+		return (
+			<Fragment key={key}>
+				<tr data-testid={`${prefix}-row-${secret.name}`} data-name={secret.name}>
+					<td>
+						<div className="mono" style={{ color: "var(--fg)" }}>
+							{secret.name}
+						</div>
+						{secret.description !== "" ? (
+							<div className="dim" style={{ fontSize: 11 }}>
+								{secret.description}
+							</div>
+						) : null}
+						<div className="dim" style={{ fontSize: 11 }}>
+							{detailOf(secret)} · {note}
+						</div>
+					</td>
+					<td>
+						<Tag>{scopeLabelOf(secret)}</Tag>
+					</td>
+					<td>
+						<Tag
+							tone={
+								(secret.substitution?.headers === true ||
+								secret.substitution?.query === true ||
+								secret.substitution?.body === true
+									? "substitute"
+									: "env") === "substitute"
+									? "warn"
+									: "mute"
+							}
+						>
+							{secret.substitution?.headers === true ||
+							secret.substitution?.query === true ||
+							secret.substitution?.body === true
+								? "substitute"
+								: "env"}
+						</Tag>
+					</td>
+					<td className="mono">{(secret.hosts ?? []).join(", ") || "—"}</td>
+					<td className="mono">{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}</td>
+					<td>
+						{confirming === key ? (
+							<div
+								className="row"
+								style={{ gap: 5, justifyContent: "flex-end", flexWrap: "wrap" }}
+							>
+								<span style={{ color: "var(--err)", fontSize: 12 }}>
+									Forget {secret.name}?
+								</span>
+								<Button
+									className="btn-sm"
+									disabled={busy !== null}
+									onClick={() => void remove(actionScope, secret.name)}
+									data-testid={`${prefix}-delete-confirm-${secret.name}`}
+								>
+									Forget
+								</Button>
+								<Button
+									className="btn-sm"
+									disabled={busy !== null}
+									onClick={() => setConfirming(undefined)}
+									data-testid={`${prefix}-delete-cancel-${secret.name}`}
+								>
+									Keep
+								</Button>
+							</div>
+						) : (
+							<div
+								className="row"
+								style={{ gap: 5, justifyContent: "flex-end", flexWrap: "wrap" }}
+							>
+								{showOverride ? (
+									<Button
+										className="btn-sm"
+										disabled={busy !== null}
+										onClick={() => {
+											setEditor({ kind: "override", secret });
+											setConfirming(undefined);
+										}}
+										data-testid={`${prefix}-override-${secret.name}`}
+									>
+										Override here
+									</Button>
+								) : null}
+								<Button
+									className="btn-sm"
+									disabled={busy !== null}
+									onClick={() => {
+										setEditor({
+											kind: "rotate",
+											scope: actionScope,
+											secret,
+										});
+										setConfirming(undefined);
+									}}
+									data-testid={`${prefix}-rotate-${secret.name}`}
+								>
+									Replace value
+								</Button>
+								<Button
+									className="btn-sm"
+									disabled={busy !== null}
+									onClick={() => {
+										setConfirming(key);
+										setEditor(undefined);
+									}}
+									data-testid={`${prefix}-delete-${secret.name}`}
+								>
+									Forget
+								</Button>
+							</div>
+						)}
+					</td>
+				</tr>
+			</Fragment>
+		);
+	};
+
+	return (
+		<>
+			<div className="pane-h">
+				<div className="h">Secrets</div>
+			</div>
+			<div className="pane-b">
+				{resource.error !== null ? (
+					<PaneErrorStrip
+						testId="secrets-error"
+						message={resource.error}
+						retryTestId="secrets-retry"
+						onRetry={() => void resource.refresh(true)}
+					/>
+				) : null}
+				{actionError !== null ? (
+					<PaneErrorStrip
+						testId="secrets-action-error"
+						message={actionError}
+						dismissTestId="secrets-action-dismiss"
+						onDismiss={() => setActionError(null)}
+					/>
+				) : null}
+
+				<h3 className="card-h">This workspace</h3>
+				<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
+					What {workspace}'s commands may use. A value set here replaces a global entry
+					with the same name.
+				</div>
+				{effective.length === 0 ? (
+					<div className="dim" style={{ fontSize: 13, marginBottom: 10 }}>
+						No secrets here yet.
+					</div>
+				) : (
+					<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
+						<table className="mtbl" data-testid="secrets-table">
+							<thead>
+								<tr>
+									<th>Name</th>
+									<th>Scope</th>
+									<th>Delivery</th>
+									<th>Hosts</th>
+									<th>Rotated</th>
+									<th style={{ width: 210 }} />
+								</tr>
+							</thead>
+							<tbody>
+								{effective.map((secret) =>
+									renderRow(
+										secret,
+										secret.source === "global"
+											? "inherited from global"
+											: secret.overrides === true
+												? "replaces the global value"
+												: "this workspace",
+										"workspace",
+									),
+								)}
+							</tbody>
+						</table>
+					</div>
+				)}
+				<div style={{ marginBottom: 18 }}>
+					<Button
+						className="btn-sm"
+						disabled={busy !== null}
+						onClick={() => {
+							setEditor({ kind: "create", scope: "workspace" });
+							setConfirming(undefined);
+						}}
+						data-testid="secret-add"
+					>
+						Add to this workspace
+					</Button>
+				</div>
+
+				<h3 className="card-h">Global</h3>
+				<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
+					Every workspace may use these. A workspace value with the same name wins there.
+				</div>
+				{global.length === 0 ? (
+					<div className="dim" style={{ fontSize: 13, marginBottom: 10 }}>
+						No global secrets.
+					</div>
+				) : (
+					<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
+						<table className="mtbl">
+							<thead>
+								<tr>
+									<th>Name</th>
+									<th>Scope</th>
+									<th>Delivery</th>
+									<th>Hosts</th>
+									<th>Rotated</th>
+									<th style={{ width: 210 }} />
+								</tr>
+							</thead>
+							<tbody>
+								{global.map((secret) =>
+									renderRow(
+										secret,
+										overriddenNames.has(secret.name)
+											? "replaced in this workspace"
+											: "global",
+										"global",
+									),
+								)}
+							</tbody>
+						</table>
+					</div>
+				)}
+				<div>
+					<Button
+						className="btn-sm"
+						disabled={busy !== null}
+						onClick={() => {
+							setEditor({ kind: "create", scope: "global" });
+							setConfirming(undefined);
+						}}
+						data-testid="secret-add-global"
+					>
+						Add global secret
+					</Button>
+				</div>
+
+				{editor !== undefined ? (
+					<SecretEditor
+						key={
+							editor.kind === "create"
+								? `create:${editor.scope}`
+								: editor.kind === "override"
+									? `override:${editor.secret.name}`
+									: `rotate:${editor.scope}:${editor.secret.name}`
+						}
+						editor={editor}
+						workspace={workspace}
+						substitutes={substitutes}
+						busy={busy !== null}
+						failure={actionError}
+						onCancel={() => {
+							setEditor(undefined);
+							setActionError(null);
+						}}
+						onSubmit={async (run) => {
+							if (busy !== null) return;
+							setBusy("save");
+							setActionError(null);
+							const generation = resource.currentGeneration();
+							try {
+								await run();
+								await done(generation);
+							} catch (caught) {
+								if (!resource.isCurrent(generation)) return;
+								setActionError(errorSentence(caught));
+							} finally {
+								if (resource.isCurrent(generation)) setBusy(null);
+							}
+						}}
+					/>
+				) : null}
+			</div>
+		</>
+	);
+}
+
+interface EditorInitial {
+	name: string;
+	description: string;
+	hosts: string;
+	substitution: { headers: boolean; query: boolean; body: boolean };
+	allowEnv: boolean;
+}
+
+function initialFor(editor: Editor): EditorInitial {
+	if (editor.kind === "override" || editor.kind === "rotate") {
+		const secret = editor.secret;
+		return {
+			name: secret.name,
+			description: secret.description,
+			hosts: (secret.hosts ?? []).join(", "),
+			substitution: {
+				headers: secret.substitution?.headers === true,
+				query: secret.substitution?.query === true,
+				body: secret.substitution?.body === true,
+			},
+			allowEnv: secret.allowEnv,
+		};
+	}
+	return {
+		name: "",
+		description: "",
+		hosts: "",
+		substitution: { headers: true, query: false, body: false },
+		allowEnv: true,
+	};
+}
+
+function SecretEditor({
+	editor,
+	workspace,
+	substitutes,
+	busy,
+	failure,
+	onCancel,
+	onSubmit,
+}: {
+	editor: Editor;
+	workspace: string;
+	substitutes: boolean;
+	busy: boolean;
+	failure: string | null;
+	onCancel: () => void;
+	onSubmit: (run: () => Promise<void>) => Promise<void>;
+}) {
+	const rotating = editor.kind === "rotate";
+	const overriding = editor.kind === "override";
+	const source = editor.kind === "override" ? "workspace" : editor.scope;
+	const initial = initialFor(editor);
+	const [name, setName] = useState(initial.name);
+	const [description, setDescription] = useState(initial.description);
+	const [value, setValue] = useState("");
+	const [hosts, setHosts] = useState(initial.hosts);
+	const [substitution, setSubstitution] = useState(initial.substitution);
+	const [allowEnv, setAllowEnv] = useState(initial.allowEnv);
+
+	const locations = secretLocations(substitution);
+	const validName = rotating || overriding || validSecretName(name);
+	const hostsList = splitSecretHosts(hosts);
+	const valid =
+		value !== "" &&
+		(rotating ||
+			(description.trim() !== "" &&
+				validName &&
+				locations.length > 0 &&
+				(!substitutes || hostsList.length > 0)));
+
+	const submit = (event: FormEvent): void => {
+		event.preventDefault();
+		if (!valid || busy) return;
+		const scope =
+			editor.kind === "rotate" ? editor.scope : source === "global" ? "global" : "workspace";
+		if (editor.kind === "rotate") {
+			void onSubmit(async () => {
+				await desktopBridge().rotateSecret(workspace, scope, editor.secret.name, value);
+			});
+			return;
+		}
+		const body: SecretWrite = {
+			name: overriding ? editor.secret.name : name,
+			description: description.trim(),
+			value,
+			hosts: hostsList,
+			substitution,
+			allowEnv,
+		};
+		void onSubmit(async () => {
+			await desktopBridge().putSecret(workspace, scope, body);
+		});
+	};
+
+	const title = rotating
+		? `Replace ${editor.secret.name}`
+		: overriding
+			? `Override ${editor.secret.name} here`
+			: editor.kind === "create" && editor.scope === "global"
+				? "Add a global secret"
+				: "Add a secret to this workspace";
+	const intro = rotating
+		? "The name, description, hosts, and scope stay; only the value changes."
+		: overriding
+			? `This value replaces the global ${editor.secret.name} for ${workspace} only.`
+			: editor.kind === "create" && editor.scope === "global"
+				? "Every workspace may use it. Keep it specific: a global value is available everywhere."
+				: `Only ${workspace} may use it.`;
+	const delivery = substitutes
+		? "The value stays on the host and is substituted only for the hosts you name. A secret with no hosts cannot be delivered on this engine."
+		: "This engine puts the value in the sandbox environment, where a command can read it.";
+
+	return (
+		<form
+			className="card"
+			style={{ marginTop: 16 }}
+			onSubmit={submit}
+			noValidate
+			data-testid={rotating ? `secret-rotate-form-${editor.secret.name}` : "secret-form"}
+		>
+			<h3 className="card-h">{title}</h3>
+			<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
+				{intro}
+			</div>
+			{rotating ? null : (
+				<>
+					<div className="frow">
+						<label className="field-label" htmlFor="secret-name-input">
+							name
+						</label>
+						<div style={{ flex: 1 }}>
+							<input
+								id="secret-name-input"
+								className="gw-input mono"
+								value={name}
+								disabled={busy || overriding}
+								placeholder="GITHUB_TOKEN"
+								autoComplete="off"
+								autoCapitalize="off"
+								autoCorrect="off"
+								spellCheck={false}
+								data-1p-ignore="true"
+								data-bwignore="true"
+								data-lpignore="true"
+								data-form-type="other"
+								aria-label="Secret name"
+								onChange={(event) =>
+									setName(normaliseSecretNameInput(event.target.value))
+								}
+								data-testid="secret-name"
+							/>
+							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+								The environment variable a command uses. Uppercase letters, digits,
+								and underscores.
+							</div>
+						</div>
+					</div>
+					<div className="frow">
+						<label className="field-label" htmlFor="secret-description-input">
+							description
+						</label>
+						<input
+							id="secret-description-input"
+							className="gw-input"
+							value={description}
+							placeholder="What is it for?"
+							autoComplete="off"
+							aria-label="Secret description"
+							onChange={(event) => setDescription(event.target.value)}
+							disabled={busy || overriding}
+							data-testid="secret-description"
+						/>
+					</div>
+				</>
+			)}
+			<div className="frow">
+				<label className="field-label" htmlFor="secret-value-input">
+					{rotating ? "new value" : "value"}
+				</label>
+				<SecretInput
+					id="secret-value-input"
+					inputSize="sm"
+					dir="ltr"
+					value={value}
+					placeholder="the value is never shown again"
+					aria-label="Secret value"
+					onChange={(event) => setValue(event.target.value)}
+					disabled={busy}
+					data-testid={rotating ? "secret-rotate-input" : "secret-value"}
+				/>
+			</div>
+			{rotating ? null : (
+				<>
+					<div className="frow">
+						<label className="field-label" htmlFor="secret-hosts-input">
+							{substitutes ? "allowed hosts (required)" : "allowed hosts"}
+						</label>
+						<div style={{ flex: 1 }}>
+							<input
+								id="secret-hosts-input"
+								className="gw-input mono"
+								value={hosts}
+								placeholder="api.github.com, *.example.org"
+								autoComplete="off"
+								autoCapitalize="off"
+								autoCorrect="off"
+								spellCheck={false}
+								aria-label="Allowed hosts"
+								onChange={(event) => setHosts(event.target.value)}
+								disabled={busy}
+								data-testid="secret-hosts"
+							/>
+							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+								Comma-separated. No scheme or path; a leading * is a wildcard.
+								{substitutes && hostsList.length === 0
+									? " This engine needs at least one host to deliver the value."
+									: ""}
+							</div>
+						</div>
+					</div>
+					<div className="frow">
+						<span className="field-label">substitute in</span>
+						<div
+							className="row"
+							style={{ gap: 12 }}
+							role="group"
+							aria-label="Substitution locations"
+						>
+							{(["headers", "query", "body"] as const).map((location) => (
+								<label key={location} className="row" style={{ gap: 5 }}>
+									<input
+										type="checkbox"
+										checked={substitution[location]}
+										onChange={(event) =>
+											setSubstitution((current) => ({
+												...current,
+												[location]: event.target.checked,
+											}))
+										}
+										disabled={busy}
+										data-testid={`secret-sub-${location}`}
+									/>
+									<span>{location}</span>
+								</label>
+							))}
+						</div>
+					</div>
+					<div className="frow">
+						<span className="field-label">sandbox value</span>
+						<div style={{ flex: 1 }}>
+							<div
+								className="seg"
+								role="group"
+								aria-label="Value in a container sandbox"
+							>
+								<button
+									type="button"
+									className={allowEnv ? "on" : ""}
+									aria-pressed={allowEnv}
+									onClick={() => setAllowEnv(true)}
+									disabled={busy}
+									data-testid="secret-allow-env"
+								>
+									may enter
+								</button>
+								<button
+									type="button"
+									className={!allowEnv ? "on" : ""}
+									aria-pressed={!allowEnv}
+									onClick={() => setAllowEnv(false)}
+									disabled={busy}
+									data-testid="secret-keep-env"
+								>
+									keep out
+								</button>
+							</div>
+							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+								Only matters on an engine that puts the value in the sandbox; a
+								proxy never puts the value in the sandbox.
+							</div>
+						</div>
+					</div>
+				</>
+			)}
+			<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
+				{delivery}
+			</div>
+			{failure !== null ? (
+				<div
+					role="alert"
+					style={{ color: "var(--err)", fontSize: 12, marginTop: 8 }}
+					data-testid="secret-editor-error"
+				>
+					{failure}
+				</div>
+			) : null}
+			<div className="row" style={{ marginTop: 12 }}>
+				<Button
+					variant="primary"
+					className="btn-sm"
+					type="submit"
+					disabled={!valid || busy}
+					data-testid={
+						rotating ? `secret-rotate-save-${editor.secret.name}` : "secret-save"
+					}
+				>
+					{busy
+						? "Saving…"
+						: rotating
+							? "Rotate value"
+							: overriding
+								? "Override here"
+								: "Save secret"}
+				</Button>
+				<Button
+					className="btn-sm"
+					onClick={onCancel}
+					disabled={busy}
+					data-testid={
+						rotating ? `secret-rotate-cancel-${editor.secret.name}` : "secret-cancel"
+					}
+				>
+					Cancel
+				</Button>
+			</div>
+		</form>
+	);
+}

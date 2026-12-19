@@ -1,5 +1,8 @@
 # Diagrams in the transcript
 
+> Historical investigation (2026-10-13). Paths below refer to the retired old `ui/`; the shipped
+> renderer is in `frontend/src/transcript/` with tests in `frontend/src/tests/`.
+
 An investigation, not a decision. Written 2026-10-13 for the owner, who reads model output in the
 console and sees ` ```mermaid ` as a code block. It answers one question — which library or
 libraries should draw that diagram — with numbers from this machine rather than from a datasheet.

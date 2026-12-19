@@ -166,19 +166,19 @@ func TestHubCountsWatchersPerConversation(t *testing.T) {
 		t.Errorf("watched = %v, want a and b", got)
 	}
 
-	if left, empty := hub.unsubscribe(one.ID); left != "a" || empty {
-		t.Errorf("first release = %q empty=%v, want a with a watcher left", left, empty)
+	if key, watched, empty := hub.release(one.ID); !watched || key.conversation != "a" || empty {
+		t.Errorf("first release = %+v watched=%v empty=%v, want a with a watcher left", key, watched, empty)
 	}
-	if left, empty := hub.unsubscribe(two.ID); left != "a" || !empty {
-		t.Errorf("last release = %q empty=%v, want a and empty", left, empty)
+	if key, watched, empty := hub.release(two.ID); !watched || key.conversation != "a" || !empty {
+		t.Errorf("last release = %+v watched=%v empty=%v, want a and empty", key, watched, empty)
 	}
-	if left, empty := hub.unsubscribe(two.ID); left != "" || empty {
-		t.Errorf("a second release of one id = %q empty=%v, want nothing", left, empty)
+	if key, watched, empty := hub.release(two.ID); watched || key != (viewKey{}) || empty {
+		t.Errorf("a second release of one id = %+v watched=%v empty=%v, want nothing", key, watched, empty)
 	}
 	if got := hub.watched(); len(got) != 1 || got[0] != "b" {
 		t.Errorf("watched after release = %v, want only b", got)
 	}
-	hub.unsubscribe(none.ID)
+	hub.release(none.ID)
 	if hub.attached() {
 		t.Error("attached with nobody subscribed")
 	}
@@ -221,12 +221,100 @@ func TestHubPublishNeverBlocksOnAStalledClient(t *testing.T) {
 				hub.publish(viewFrame("a", int64(worker+index%2)))
 				hub.announce("s")
 				extra, _ := hub.subscribe("a")
-				hub.unsubscribe(extra.ID)
+				hub.release(extra.ID)
 			}
 		})
 	}
 	group.Wait()
 	if len(stalled.Frames) != subscriberQueue || !signalled(stalled.State) || !signalled(stalled.View) {
 		t.Errorf("the stalled client holds %d frames; its signals should be up", len(stalled.Frames))
+	}
+}
+
+// A lazy desktop client and an old browser tab can watch the same conversation together:
+// each mode has its own cache, wakeup and watcher count, and one mode's view never replaces
+// the other's.
+func TestHubSeparatesPagedAndLegacyViews(t *testing.T) {
+	hub := newTestHub()
+	legacy := protocol.Frame{Type: "view", ConversationID: "a", Seq: 1, Value: []byte(`{"entries":[1,2]}`)}
+	paged := protocol.Frame{Type: "view", ConversationID: "a", Seq: 2, Pages: true, Value: []byte(`{"entries":[2],"before":1}`)}
+	hub.publish(legacy)
+	hub.publish(paged)
+
+	old, firstOld := hub.subscribe("a")
+	if !firstOld || old.Initial == nil || old.Initial.Seq != 1 || string(old.Initial.Value) != `{"entries":[1,2]}` {
+		t.Fatalf("legacy subscriber initial = %+v first=%v, want seq 1 legacy view", old.Initial, firstOld)
+	}
+	lazy, firstLazy := hub.subscribe("a", true)
+	if !firstLazy || lazy.Initial == nil || lazy.Initial.Seq != 2 || lazy.Initial.Pages != true || string(lazy.Initial.Value) != `{"entries":[2],"before":1}` {
+		t.Fatalf("paged subscriber initial = %+v first=%v, want seq 2 paged view", lazy.Initial, firstLazy)
+	}
+	if !lazy.Pages || old.Pages {
+		t.Fatalf("subscription modes = legacy %v paged %v", old.Pages, lazy.Pages)
+	}
+	if _, found := hub.cachedView("a"); !found {
+		t.Fatal("legacy cached view went missing")
+	}
+	if got, found := hub.cachedView("a", true); !found || got.Seq != 2 {
+		t.Fatalf("paged cached view = %+v found=%v, want seq 2", got, found)
+	}
+	if got := hub.seq("a"); got != 2 {
+		t.Errorf("seq = %d, want the higher of both modes (2)", got)
+	}
+
+	// A later paged view wakes only the lazy watcher; a later legacy view wakes only the old one.
+	hub.publish(protocol.Frame{Type: "view", ConversationID: "a", Seq: 3, Pages: true, Value: []byte(`{"entries":[3]}`)})
+	if signalled(old.View) {
+		t.Error("a paged view woke the legacy watcher")
+	}
+	if !signalled(lazy.View) {
+		t.Error("a paged view did not wake the paged watcher")
+	}
+	hub.publish(protocol.Frame{Type: "view", ConversationID: "a", Seq: 4, Value: []byte(`{"entries":[1,3]}`)})
+	if !signalled(old.View) {
+		t.Error("a legacy view did not wake the legacy watcher")
+	}
+	if signalled(lazy.View) {
+		t.Error("a legacy view woke the paged watcher")
+	}
+}
+
+// The last watcher of one mode detaches that mode's worker attachment; another mode still
+// watching keeps the conversation attached, and its own attachment count is independent.
+func TestHubCountsWatchersPerMode(t *testing.T) {
+	hub := newTestHub()
+	legacy, first := hub.subscribe("a")
+	if !first {
+		t.Fatal("first legacy watcher was not first")
+	}
+	paged, first := hub.subscribe("a", true)
+	if !first {
+		t.Fatal("the first paged watcher was not first even though only legacy was watching")
+	}
+	secondPaged, first := hub.subscribe("a", true)
+	if first {
+		t.Fatal("a second paged watcher was reported as first")
+	}
+
+	key, watched, empty := hub.release(paged.ID)
+	if !watched || key.conversation != "a" || !key.pages || empty {
+		t.Fatalf("first paged release = %+v watched=%v empty=%v, want a paged watcher left", key, watched, empty)
+	}
+	if !hub.watching("a") || !hub.attached() {
+		t.Error("the conversation should still be watched by legacy and the other paged client")
+	}
+	key, watched, empty = hub.release(secondPaged.ID)
+	if !watched || key.conversation != "a" || !key.pages || !empty {
+		t.Fatalf("last paged release = %+v watched=%v empty=%v, want paged empty", key, watched, empty)
+	}
+	if !hub.watching("a") {
+		t.Error("releasing paged watchers detached the legacy watcher too")
+	}
+	key, watched, empty = hub.release(legacy.ID)
+	if !watched || key.conversation != "a" || key.pages || !empty {
+		t.Fatalf("legacy release = %+v watched=%v empty=%v, want legacy empty", key, watched, empty)
+	}
+	if hub.watching("a") || hub.attached() {
+		t.Error("after both modes left, the conversation is still watched")
 	}
 }

@@ -1,6 +1,7 @@
 /**
- * View frames: the whole committed view of each attached conversation, sent whole and numbered.
- * See docs/adr/0002-layers-and-protocol.md, "Attachment and resume".
+ * View frames: each attached conversation's committed view, sent whole and numbered.
+ * See docs/adr/0002-layers-and-protocol.md, "Attachment and resume", and
+ * docs/adr/0042-transcript-pages-on-demand.md for the paged mode.
  */
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
@@ -18,10 +19,15 @@ const CONTEXT = BACKGROUND_CONTEXT;
 
 export interface Views {
 	/** Watch a conversation and send its view, now and on every change. */
-	attach(conversationId: string): Promise<void>;
-	detach(conversationId: string): void;
-	/** The last sequence number sent for a conversation, 0 before the first. */
-	seq(conversationId: string): number;
+	attach(conversationId: string, pages?: boolean): Promise<void>;
+	detach(conversationId: string, pages?: boolean): void;
+	/** The last sequence number sent for a conversation and mode, 0 before the first. */
+	seq(conversationId: string, pages?: boolean): number;
+}
+
+/** One live view per conversation and mode: legacy whole transcript, or paged newest window. */
+function viewKey(conversationId: string, pages: boolean): string {
+	return `${conversationId}\u001f${pages ? "pages" : "all"}`;
 }
 
 export function createViews({
@@ -36,28 +42,33 @@ export function createViews({
 	const subscriptions = new Map<string, { dispose: () => void }>();
 	const seqs = new Map<string, number>();
 
-	function nextSeq(conversationId: string): number {
-		const next = (seqs.get(conversationId) ?? 0) + 1;
-		seqs.set(conversationId, next);
+	function nextSeq(key: string): number {
+		const next = (seqs.get(key) ?? 0) + 1;
+		seqs.set(key, next);
 		return next;
 	}
 
 	/**
-	 * View frames, serialized per conversation and carrying our own annotation.
+	 * View frames, serialized per conversation and mode, carrying our own annotation.
 	 *
 	 * The view mounts only durable's documents, so anything of ours the interface needs —
 	 * here, which user-visible entries were sent by another conversation — travels beside
 	 * the value. The chain keeps sequence numbers in order when a frame's annotation has to
 	 * be read asynchronously.
+	 *
+	 * The paged key and the legacy key are separate caches and separate frame streams: an
+	 * old browser tab and a lazy desktop client can watch the same conversation together,
+	 * and neither frame shape replaces the other in the gateway.
 	 */
 	const viewChains = new Map<string, Promise<void>>();
-	// The last view per conversation, so a change to our own documents can be announced
-	// without re-reading the view or waiting for durable to commit something it mounts.
+	// The last view per conversation and mode, so a change to our own documents can be
+	// announced without re-reading the view or waiting for durable to commit something it mounts.
 	const lastViewValue = new Map<string, unknown>();
 
-	function enqueueView(conversationId: string, value: unknown): void {
-		lastViewValue.set(conversationId, value);
-		const previous = viewChains.get(conversationId) ?? Promise.resolve();
+	function enqueueView(conversationId: string, pages: boolean, value: unknown): void {
+		const key = viewKey(conversationId, pages);
+		lastViewValue.set(key, value);
+		const previous = viewChains.get(key) ?? Promise.resolve();
 		const next = previous.then(async () => {
 			const messages = await harness
 				.snapshot(MessagesDoc, conversationIdOf(conversationId), CONTEXT)
@@ -71,40 +82,47 @@ export function createViews({
 			write({
 				type: "view",
 				conversationId,
-				seq: nextSeq(conversationId),
+				seq: nextSeq(key),
 				value,
+				...(pages ? { pages: true } : {}),
 				...(Object.keys(senders).length === 0 ? {} : { acornd: { senders } }),
 			});
 		});
-		viewChains.set(conversationId, next);
+		viewChains.set(key, next);
 	}
 
-	async function attach(conversationId: string): Promise<void> {
+	async function attach(conversationId: string, pages = false): Promise<void> {
 		const conversation = await conversations.get(conversationId);
-		subscriptions.get(conversationId)?.dispose();
+		const key = viewKey(conversationId, pages);
+		subscriptions.get(key)?.dispose();
 
-		// The view is a window over the transcript, not the transcript: it starts at the newest 50
-		// entries and drops its oldest in one splice past 100, so a long talk would reach the
-		// interface with its beginning missing. `ConversationTranscript` is the client for that —
-		// it merges each window and pages what it skipped with the conversation's own entries —
-		// and what this worker sends stays the shape the gateway and the interface already read.
-		const transcript = new ConversationTranscript((query, limit, context) =>
-			conversation.entries(query, limit, undefined, context),
-		);
-		// One publish at a time, in the order the frames arrived: paging the history in is a
-		// round trip, and a later window finishing first would hand the gateway an older value
+		// The paged path forwards durable's window untouched: it starts at the newest 50 entries
+		// and drops its oldest in one splice past 100, carrying `before` as the page cursor. It
+		// never preloads older pages and never sends the whole transcript.
+		//
+		// The legacy path stays for the old browser interface, which reads a whole transcript in
+		// one frame. It is the only place that pages the history in; nothing else does, and the
+		// paged path never calls the entries loader here.
+		const transcript = pages
+			? undefined
+			: new ConversationTranscript((query, limit, context) =>
+					conversation.entries(query, limit, undefined, context),
+				);
+		// One publish at a time, in the order the frames arrived: paging the legacy history in is
+		// a round trip, and a later window finishing first would hand the gateway an older value
 		// with a newer sequence number.
 		let publishing: Promise<void> = Promise.resolve();
 		const publish = (value: ConversationView, context: Context): Promise<void> => {
 			publishing = publishing.then(async () => {
-				let merged = transcript.merge(value);
-				// The first window of a long talk starts at its newest entries. `earlier` is the
-				// marker saying the transcript goes on above it, so the page is loaded before
-				// publishing: an interface that opens on a default install shows the whole talk.
-				while (merged.items[0]?.kind === "earlier") {
-					merged = await transcript.loadEarlier(context);
+				if (pages) {
+					enqueueView(conversationId, true, value);
+					return;
 				}
-				enqueueView(conversationId, {
+				let merged = transcript!.merge(value);
+				while (merged.items[0]?.kind === "earlier") {
+					merged = await transcript!.loadEarlier(context);
+				}
+				enqueueView(conversationId, false, {
 					conversation: merged.conversation,
 					docs: merged.docs,
 					entries: merged.items.flatMap((item) =>
@@ -118,7 +136,7 @@ export function createViews({
 			return publishing;
 		};
 
-		const view = await conversation.watch(CONTEXT, transcript.resume);
+		const view = await conversation.watch(CONTEXT, transcript?.resume);
 		await publish(view.value, CONTEXT);
 		view.start(async (call, context) => {
 			// A failure the source recovers from does not end the watch: the next value arrives as
@@ -140,11 +158,11 @@ export function createViews({
 			CONTEXT,
 		);
 		messages?.start(async () => {
-			const current = lastViewValue.get(conversationId);
-			if (current !== undefined) enqueueView(conversationId, current);
+			const current = lastViewValue.get(key);
+			if (current !== undefined) enqueueView(conversationId, pages, current);
 		});
 
-		subscriptions.set(conversationId, {
+		subscriptions.set(key, {
 			dispose: () => {
 				void view.stop();
 				void messages?.stop();
@@ -154,25 +172,27 @@ export function createViews({
 
 	return {
 		attach,
-		detach(conversationId) {
-			subscriptions.get(conversationId)?.dispose();
-			subscriptions.delete(conversationId);
+		detach(conversationId, pages = false) {
+			const key = viewKey(conversationId, pages);
+			subscriptions.get(key)?.dispose();
+			subscriptions.delete(key);
 		},
-		seq: (conversationId) => seqs.get(conversationId) ?? 0,
+		seq: (conversationId, pages = false) => seqs.get(viewKey(conversationId, pages)) ?? 0,
 	};
 }
 
 export function viewCommands({ views }: WorkerContext): Pick<CommandTable, "attach" | "detach"> {
 	return {
 		attach: async (command) => {
-			await views.attach(command.conversationId);
+			const pages = command.pages === true;
+			await views.attach(command.conversationId, pages);
 			return {
 				conversationId: command.conversationId,
-				seq: views.seq(command.conversationId),
+				seq: views.seq(command.conversationId, pages),
 			};
 		},
 		detach: async (command) => {
-			views.detach(command.conversationId);
+			views.detach(command.conversationId, command.pages === true);
 			return undefined;
 		},
 	};

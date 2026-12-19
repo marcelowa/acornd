@@ -4,14 +4,22 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+	attachmentCommands,
+	attachmentFiles,
 	attachmentLine,
 	formatAttachmentSize,
+	INLINE_TEXT_MAX_BYTES,
 	kindName,
+	MAX_ATTACHMENT_BYTES,
+	MAX_ATTACHMENTS_PER_MESSAGE,
+	MAX_ATTACHMENTS_TOTAL_BYTES,
 	partMime,
 	shapeFor,
 	safeName,
 	storedName,
 } from "../src/attachments.ts";
+import { refusedSandbox, type SandboxClient } from "../src/sandbox.ts";
+import type { WorkerContext } from "../src/worker.ts";
 
 describe("safeName", () => {
 	test("cuts folders", () => {
@@ -91,5 +99,60 @@ describe("kindName", () => {
 		expect(kindName("application/zip")).toBe("ZIP archive");
 		expect(kindName("text/csv")).toBe("text file");
 		expect(kindName("application/octet-stream")).toBe("file");
+	});
+});
+
+describe("attachment caps", () => {
+	test("carries 100 MB per file, 20 files and 500 MB per message", () => {
+		expect(MAX_ATTACHMENT_BYTES).toBe(100 * 1024 * 1024);
+		expect(MAX_ATTACHMENTS_PER_MESSAGE).toBe(20);
+		expect(MAX_ATTACHMENTS_TOTAL_BYTES).toBe(500 * 1024 * 1024);
+		expect(INLINE_TEXT_MAX_BYTES).toBe(100 * 1024);
+	});
+
+	test("refuses a claimed file over 100 MB without reading it", async () => {
+		const commands = attachmentCommands({
+			sandbox: refusedSandbox("the size check should refuse before the sandbox"),
+			workspace: "/workspace",
+		} as WorkerContext);
+		expect(
+			commands.attachment({
+				id: "c1",
+				type: "attachment",
+				name: "big.bin",
+				mime: "application/octet-stream",
+				size: MAX_ATTACHMENT_BYTES + 1,
+				tempPath: "/tmp/never-read",
+			}),
+		).rejects.toThrow("one file carries 100 MB at most");
+	});
+
+	test("refuses a message over 500 MB of stored files", async () => {
+		const id = (index: number): string =>
+			`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+		const bytes = (size: number): Uint8Array => {
+			const buffer = new Uint8Array(0);
+			Object.defineProperty(buffer, "byteLength", { value: size });
+			return buffer;
+		};
+		const sandbox: SandboxClient = {
+			...refusedSandbox("unused"),
+			read: async (path) => {
+				const name = path.slice(path.lastIndexOf("/") + 1);
+				return JSON.stringify({
+					id: name.replace(/\.json$/, ""),
+					name: "file.bin",
+					size: 0,
+					mime: "application/octet-stream",
+				});
+			},
+			readBytes: async () => bytes(100 * 1024 * 1024),
+		};
+		const atCap = [id(1), id(2), id(3), id(4), id(5)];
+		expect(await attachmentFiles(sandbox, "/workspace", atCap)).toHaveLength(5);
+		const overCap = [id(1), id(2), id(3), id(4), id(5), id(6)];
+		expect(attachmentFiles(sandbox, "/workspace", overCap)).rejects.toThrow(
+			"one message carries 500 MB of files at most",
+		);
 	});
 });

@@ -381,11 +381,45 @@ func (c *client) uploadStatus(workspace, name, mime string, content []byte) (int
 	if err := form.Close(); err != nil {
 		c.t.Fatal(err)
 	}
-	request, err := http.NewRequest(http.MethodPost, c.base+"/api/workspaces/"+workspace+"/attachments", &body)
+	return c.uploadRequest(workspace, &body, form.FormDataContentType())
+}
+
+// uploadStatusSized streams a multipart file of size bytes without holding it in memory, so
+// the 100 MB cap can be tested at its boundary cheaply.
+func (c *client) uploadStatusSized(workspace, name, mime string, size int64) (int, []byte) {
+	c.t.Helper()
+	body, pipe := io.Pipe()
+	form := multipart.NewWriter(pipe)
+	contentType := form.FormDataContentType()
+	go func() {
+		part, err := form.CreatePart(textproto.MIMEHeader{
+			"Content-Disposition": []string{`form-data; name="file"; filename="` + name + `"`},
+			"Content-Type":        []string{mime},
+		})
+		if err != nil {
+			_ = pipe.CloseWithError(err)
+			return
+		}
+		if _, err := io.CopyN(part, zeroReader{}, size); err != nil {
+			_ = pipe.CloseWithError(err)
+			return
+		}
+		if err := form.Close(); err != nil {
+			_ = pipe.CloseWithError(err)
+			return
+		}
+		_ = pipe.Close()
+	}()
+	return c.uploadRequest(workspace, body, contentType)
+}
+
+func (c *client) uploadRequest(workspace string, body io.Reader, contentType string) (int, []byte) {
+	c.t.Helper()
+	request, err := http.NewRequest(http.MethodPost, c.base+"/api/workspaces/"+workspace+"/attachments", body)
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	request.Header.Set("content-type", form.FormDataContentType())
+	request.Header.Set("content-type", contentType)
 	response, err := c.http.Do(request)
 	if err != nil {
 		c.t.Fatal(err)
@@ -396,6 +430,13 @@ func (c *client) uploadStatus(workspace, name, mime string, content []byte) (int
 		c.t.Fatal(err)
 	}
 	return response.StatusCode, payload
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }
 
 // Files ride with a message: an upload stages bytes under the workspace's hidden
@@ -427,16 +468,20 @@ func TestAttachmentsRideAlong(t *testing.T) {
 	}
 }
 
-// The caps refuse fast: an 11 MB file never reaches the worker.
+// The cap refuses fast: a file just over 100 MB returns 413 with the sentence and never
+// reaches the worker.
 func TestAttachmentsRefuseOversize(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
-	status, payload := c.uploadStatus("personal", "big.bin", "application/octet-stream", make([]byte, 11<<20))
+	status, payload := c.uploadStatusSized("personal", "big.bin", "application/octet-stream", (100<<20)+1)
 	if status != http.StatusRequestEntityTooLarge {
-		t.Errorf("an 11 MB file should refuse with 413, got %d %s", status, truncate(payload, 200))
+		t.Errorf("a file over 100 MB should refuse with 413, got %d %s", status, truncate(payload, 200))
+	}
+	if !strings.Contains(string(payload), "one file carries 100 MB at most") {
+		t.Errorf("the refusal should say the cap, got %s", truncate(payload, 200))
 	}
 }
 

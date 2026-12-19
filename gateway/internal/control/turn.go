@@ -180,6 +180,37 @@ func (c *Control) stopRun(ctx context.Context, author *protocol.Author, conversa
 	}, nil)
 }
 
+// WithdrawSubmission withdraws one queued input submission from a conversation's inbox. It
+// returns the harness's status word: aborted, already_placed, settled or not_found. Only queued
+// user input is withdrawn; a placed, running or settled submission is left alone and reported.
+func (c *Control) WithdrawSubmission(ctx context.Context, conversationID, submissionID string) (string, error) {
+	if strings.TrimSpace(conversationID) == "" {
+		return "", errors.New("conversation id is required")
+	}
+	submissionID = strings.TrimSpace(submissionID)
+	if submissionID == "" {
+		return "", errors.New("submission id is required")
+	}
+	worker, err := c.currentWorker()
+	if err != nil {
+		return "", err
+	}
+	var response struct {
+		Status string `json:"status"`
+	}
+	if err := worker.CallInto(ctx, protocol.Command{
+		Type:           "withdraw",
+		ConversationID: conversationID,
+		SubmissionID:   submissionID,
+	}, &response); err != nil {
+		return "", err
+	}
+	if response.Status == "" {
+		return "", errors.New("worker returned no withdraw status")
+	}
+	return response.Status, nil
+}
+
 func (c *Control) Usage(ctx context.Context) (json.RawMessage, error) {
 	worker, err := c.currentWorker()
 	if err != nil {
@@ -228,10 +259,12 @@ type Subscription struct {
 	// ID releases the attachment with Unsubscribe.
 	ID           int
 	Conversation string
-	Frames       <-chan protocol.Frame
-	State        <-chan struct{}
-	View         <-chan struct{}
-	Initial      *protocol.Frame
+	// Pages is true for the lazy newest-window stream, false for the legacy whole transcript.
+	Pages   bool
+	Frames  <-chan protocol.Frame
+	State   <-chan struct{}
+	View    <-chan struct{}
+	Initial *protocol.Frame
 }
 
 // Subscribe attaches one client to one conversation. The initial view is that conversation's,
@@ -240,16 +273,18 @@ type Subscription struct {
 //
 // Watching a conversation does not move where anybody lands: that is Select's, and it is per person
 // (ADR 0034 §7). Two people watching two conversations is the normal case now, not a conflict.
-func (c *Control) Subscribe(ctx context.Context, caller Caller, conversationID string) (Subscription, error) {
+func (c *Control) Subscribe(ctx context.Context, caller Caller, conversationID string, pagesFlag ...bool) (Subscription, error) {
+	pages := len(pagesFlag) > 0 && pagesFlag[0]
 	// Read before the lock: landingFor takes it, and the two orders would be a deadlock (G4).
 	if conversationID == "" {
 		conversationID = c.landingFor(caller)
 	}
-	subscription, first := c.hub.subscribe(conversationID)
+	subscription, first := c.hub.subscribe(conversationID, pages)
 
-	// The worker subscribes per conversation, so the first watcher is what asks for it.
+	// The worker subscribes per conversation and mode, so the first watcher in a mode is what
+	// asks for it. Old and lazy clients can watch the same conversation together.
 	if first && conversationID != "" {
-		if _, err := c.worker.Call(ctx, protocol.Command{Type: "attach", ConversationID: conversationID}); err != nil {
+		if _, err := c.worker.Call(ctx, protocol.Command{Type: "attach", ConversationID: conversationID, Pages: pages}); err != nil {
 			c.Unsubscribe(subscription.ID)
 			return Subscription{}, err
 		}
@@ -268,8 +303,9 @@ func (c *Control) Subscribe(ctx context.Context, caller Caller, conversationID s
 // CachedView is the newest complete view of one conversation, copied, for a client that missed
 // frames and has to resynchronize. False means nothing has been published yet, so there is
 // nothing to send.
-func (c *Control) CachedView(conversationID string) (protocol.Frame, bool) {
-	return c.hub.cachedView(conversationID)
+func (c *Control) CachedView(conversationID string, pagesFlag ...bool) (protocol.Frame, bool) {
+	pages := len(pagesFlag) > 0 && pagesFlag[0]
+	return c.hub.cachedView(conversationID, pages)
 }
 
 // Unsubscribe releases one client. The worker is told to stop watching only when the last
@@ -279,16 +315,20 @@ func (c *Control) CachedView(conversationID string) (protocol.Frame, bool) {
 func (c *Control) Unsubscribe(id int) {
 	// Under the control's lock, so the comparison with the fallback is the one the release saw.
 	c.mu.Lock()
-	conversationID, empty := c.hub.unsubscribe(id)
-	last := empty && conversationID != c.active
+	key, watched, empty := c.hub.release(id)
+	// The remembered fallback stays attached in legacy mode, as ADR 0010 chose. A paged
+	// attachment exists only while a lazy client is watching it, so its last watcher detaches
+	// it even when it happens to be the active conversation.
+	last := watched && empty && (key.pages || key.conversation != c.active)
 	c.mu.Unlock()
 
 	if last {
 		if _, err := c.worker.Call(context.Background(), protocol.Command{
 			Type:           "detach",
-			ConversationID: conversationID,
+			ConversationID: key.conversation,
+			Pages:          key.pages,
 		}); err != nil {
-			workerpool.Log("detach %s: %v", conversationID, err)
+			workerpool.Log("detach %s: %v", key.conversation, err)
 		}
 	}
 }

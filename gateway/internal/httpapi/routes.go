@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 )
 
 func (s *Server) Handler() http.Handler {
@@ -31,11 +32,10 @@ func (s *Server) Handler() http.Handler {
 	s.workspaceRoutes(mux)
 	s.peopleRoutes(mux)
 	s.pageRoutes(mux)
-	// The client's own assets, and nothing else. Every URL the interface routes is registered
-	// above — the whole /settings subtree, one page per conversation and per workspace, the
-	// release pages — so a path outside them is a 404 rather than a document the client cannot
-	// route anywhere.
-	mux.Handle("GET /", noCache(http.FileServerFS(s.static)))
+	s.nextRedirects(mux)
+	// The built interface: files are served as themselves, missing assets stay 404, and every
+	// other non-API path gets the document so client-side routes survive a reload or shared link.
+	mux.Handle("GET /", noCache(http.HandlerFunc(s.frontend)))
 
 	// The door is in front of everything, which is what makes "no path reaches a handler unproven" true
 	// by construction rather than by each handler remembering. Setup is a state of the same door: the
@@ -65,9 +65,11 @@ func (s *Server) conversationRoutes(mux *http.ServeMux, base string) {
 	mux.HandleFunc("POST "+base+"/conversations/{id}/draft", s.draft)
 	mux.HandleFunc("POST "+base+"/attachments", s.attachments)
 	mux.HandleFunc("POST "+base+"/conversations/{id}/abort", s.abort)
+	mux.HandleFunc("POST "+base+"/conversations/{id}/inbox/{submissionId}/withdraw", s.withdrawSubmission)
 	mux.HandleFunc("POST "+base+"/conversations/{id}/agent", s.agent)
 	mux.HandleFunc("GET "+base+"/conversations/{id}/policy", s.policy)
 	mux.HandleFunc("GET "+base+"/conversations/{id}/messages", s.messagesDoc)
+	mux.HandleFunc("GET "+base+"/conversations/{id}/entries", s.conversationEntries)
 	mux.HandleFunc("GET "+base+"/agents", s.agents)
 	mux.HandleFunc("GET "+base+"/commands", s.commands)
 	mux.HandleFunc("POST "+base+"/agents/reload", s.reload)
@@ -128,6 +130,9 @@ func (s *Server) secretRoutes(mux *http.ServeMux) {
 
 func (s *Server) workspaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workspaces", s.workspaceList)
+	// The Runs window asks across workspaces: started rooms only, filtered by membership like
+	// the workspace list, and never starting a workspace just to answer.
+	mux.HandleFunc("GET /api/runs", s.runningRuns)
 	// Making and re-making a workspace is the install's own business: creation becomes a member's when
 	// `can_create` is wired, and not before. Forgetting one is the room's owner's, not the install's: owning
 	// the machine does not mean reading, or ending, somebody's room (ADR 0034 §3, §6).
@@ -145,20 +150,45 @@ func (s *Server) workspaceRoutes(mux *http.ServeMux) {
 }
 
 // pageRoutes are the interface's own screens: /c/<workspace>/<conversation> is a conversation,
-// /w/<workspace> is a workspace with whichever conversation it lands on. Routes rather than a
-// catch-all, so a reload and a shared link land where someone was.
+// /w/<workspace> is a workspace with whichever conversation it lands on. Registered explicitly
+// so a reload and a shared link land there even when a name contains a dot; the root handler
+// covers the rest of the client routes.
 //
 // /setup is a page for the same reason every other one is: `acornd start` prints it with the code
 // in the query, and the browser has to load the document that draws the claim form before it holds
 // a cookie. The page carries nothing of the install; the claim route behind it does (ADR 0036 §3).
 func (s *Server) pageRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /c", s.page)
 	mux.HandleFunc("GET /c/{ws}/{id}", s.page)
 	mux.HandleFunc("GET /c/{id}", s.page)
 	mux.HandleFunc("GET /w/{ws}", s.page)
 	mux.HandleFunc("GET /update", s.page)
 	mux.HandleFunc("GET /update/{tag}", s.page)
 	mux.HandleFunc("GET /setup", s.page)
+	mux.HandleFunc("GET /setup/", s.page)
+	mux.HandleFunc("GET /setup/{step}", s.page)
 	mux.HandleFunc("GET /settings", s.page)
 	mux.HandleFunc("GET /settings/", s.page)
 	mux.HandleFunc("GET /workspaces", s.page)
+	mux.HandleFunc("GET /runs", s.page)
+	mux.HandleFunc("GET /gateways", s.page)
+	mux.HandleFunc("GET /sessions", s.page)
+	mux.HandleFunc("GET /inspector", s.page)
+}
+
+// nextRedirects keeps old /next links working now the interface is served at `/`.
+func (s *Server) nextRedirects(mux *http.ServeMux) {
+	redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/next")
+		if rest == "" {
+			rest = "/"
+		}
+		target := rest
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
+	mux.Handle("GET /next", redirect)
+	mux.Handle("GET /next/", redirect)
 }

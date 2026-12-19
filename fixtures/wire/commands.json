@@ -36,7 +36,8 @@
 		"type": "attach",
 		"conversationId": "7",
 		"hidden": false,
-		"secrets": null
+		"secrets": null,
+		"pages": true
 	},
 	"attachment": {
 		"id": "c1",
@@ -108,7 +109,17 @@
 		"type": "detach",
 		"conversationId": "7",
 		"hidden": false,
-		"secrets": null
+		"secrets": null,
+		"pages": true
+	},
+	"entries": {
+		"id": "c1",
+		"type": "entries",
+		"conversationId": "7",
+		"hidden": false,
+		"secrets": null,
+		"before": "12",
+		"limit": 50
 	},
 	"expand": {
 		"id": "c1",
@@ -262,6 +273,14 @@
 	"usage": {
 		"id": "c1",
 		"type": "usage",
+		"hidden": false,
+		"secrets": null
+	},
+	"withdraw": {
+		"id": "c1",
+		"type": "withdraw",
+		"conversationId": "7",
+		"submissionId": "9",
 		"hidden": false,
 		"secrets": null
 	}

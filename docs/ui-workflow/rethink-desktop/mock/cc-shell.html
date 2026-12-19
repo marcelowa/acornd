@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Shell — tray, notifications, window states</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="display: grid; grid-template-columns: 620px 620px; gap: 26px" data-crop>
+			<div class="col">
+				<div class="cap"><b>A</b>the tray, window closed</div>
+				<div class="frame" style="position: relative; height: 330px; background: #0c0c0e; overflow: hidden">
+					<div style="height: 26px; display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding: 0 12px; background: var(--chrome); border-bottom: 1px solid var(--line-soft); font-family: JBM; font-size: 10px; color: var(--fg-dim)">
+						<span style="color: var(--accent)">◆</span><span>◆</span><span>14:07</span>
+					</div>
+					<div class="tray-pop" style="right: 14px; top: 34px; bottom: auto; width: 320px">
+						<div class="ph"><span>acornd</span><span class="mono" style="font-size: 10px">3 running</span></div>
+						<div class="pi"><span class="dot run"></span><span style="flex: 1">Refactor the SSE hub</span><span class="sub">2m 14s</span></div>
+						<div class="pi"><span class="dot run"></span><span style="flex: 1">Budget page: images</span><span class="sub">1m 12s</span></div>
+						<div class="pi"><span class="dot ok"></span><span style="flex: 1">Fixture drift in wire tests</span><span class="sub">finished</span></div>
+						<div class="pi"><span class="dot warn"></span><span style="flex: 1">ADR 0041 review</span><span class="sub">needs you</span></div>
+						<div class="pi" style="color: var(--fg-dim)"><span class="dot idle"></span><span style="flex: 1">Update v0.14.4</span><span class="sub">ready</span></div>
+						<div class="pf"><span>Open runs</span><span class="mono" style="font-size: 10px">⌥⌘R</span></div>
+						<div class="pf"><span>Open acornd</span><span class="mono" style="font-size: 10px">⌘Q</span></div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>B</b>notifications</div>
+				<div class="frame" style="background: #0c0c0e; padding: 18px">
+					<div style="display: flex; flex-direction: column; gap: 10px">
+						<div class="notif" style="position: static; width: 100%">
+							<div class="ic">◆</div>
+							<div>
+								<div class="nt">Run finished</div>
+								<div class="nb">Fixture drift in wire tests — 3m 02s, exit 0. Fixtures updated, 2 tests added.</div>
+								<div class="nw" style="margin-top: 3px">now · click to open</div>
+							</div>
+						</div>
+						<div class="notif" style="position: static; width: 100%">
+							<div class="ic" style="background: var(--raised); color: var(--fg); border: 1px solid var(--line)">↑</div>
+							<div>
+								<div class="nt">Update v0.14.4 available</div>
+								<div class="nb">v0.14.2 running</div>
+								<div class="nw" style="margin-top: 3px">now · click to install</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>C</b>worker stopped</div>
+				<div class="frame">
+					<div class="tstack" style="width: 100%; padding: 14px">
+						<div class="block-strip" style="border-color: color-mix(in srgb, var(--err) 42%, transparent); background: color-mix(in srgb, var(--err) 9%, transparent)">
+							<span class="dot err"></span><span>Worker stopped</span>
+							<span class="spacer"></span>
+							<span class="mono" style="font-size: 10px; color: var(--fg-dim)">exit status 1</span>
+						</div>
+						<div class="composer" style="opacity: 0.5">
+							<div class="composer-in">Ask for a change, or paste a path…</div>
+							<div class="composer-bar">
+								<div class="chip">general</div>
+								<div class="chip mono">sonnet-4.5</div>
+								<div class="chip">medium</div>
+								<div class="spacer"></div>
+								<div class="send">↑</div>
+							</div>
+						</div>
+						<div style="display: flex; align-items: center; gap: 10px; padding-top: 4px; border-top: 1px solid var(--line-soft)">
+							<span class="live" style="color: var(--err); font-family: JBM; font-size: 10px">● worker stopped</span>
+							<span class="mono" style="font-size: 9.5px; color: var(--fg-faint)">127.0.0.1:7777</span>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>D</b>update available, then restart</div>
+				<div class="frame">
+					<div class="tstack" style="width: 100%; padding: 14px">
+						<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 7px">
+							<span class="dot warn"></span>
+							<span style="font-size: 12px">Update <b class="mono">v0.14.4</b> available</span>
+							<span class="mono" style="font-size: 9.5px; color: var(--fg-faint)">v0.14.2 running</span>
+							<span class="spacer" style="flex: 1"></span>
+							<div class="btn" style="height: 23px; padding: 0 8px; font-size: 11px">Notes</div>
+							<div class="btn primary" style="height: 23px; padding: 0 8px; font-size: 11px">Install</div>
+						</div>
+						<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); background: var(--rail); border-radius: 7px">
+							<span class="dot ok"></span>
+							<span style="font-size: 12px">Update <b class="mono">v0.14.4</b> installed</span>
+							<span class="spacer" style="flex: 1"></span>
+							<div class="btn primary" style="height: 23px; padding: 0 8px; font-size: 11px">Restart</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="bb-shortcuts.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 40 of 40">40 / 40</span>
+<a class="wnav-btn disabled" data-nav-next  aria-disabled="true" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'bb-shortcuts.html', next = '', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

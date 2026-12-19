@@ -42,6 +42,7 @@ async function start(beforeWrite: (frame: Frame) => void = () => undefined): Pro
 					reply: "WORK DONE",
 				},
 				{ match: "hello", reply: "HI THERE" },
+				{ match: "blip", reply: "x" },
 				{
 					match: "list secrets",
 					tools: [{ name: "secret", args: { action: "list" } }],
@@ -134,6 +135,28 @@ function submission(worker: Driven, conversationId: string, submissionId: string
 	);
 }
 
+/** The inbox items a view frame carries, with ids stringified the way the wire names them. */
+function inboxItems(frame: Frame): { id: string; mode: string }[] {
+	if (frame.type !== "view") return [];
+	const value = frame.value as
+		| { docs?: { "pi.inbox"?: { items?: unknown[] } } | undefined }
+		| undefined;
+	const items = value?.docs?.["pi.inbox"]?.items;
+	if (!Array.isArray(items)) return [];
+	const found: { id: string; mode: string }[] = [];
+	for (const item of items) {
+		if (typeof item !== "object" || item === null) continue;
+		const fields = item as { id?: unknown; mode?: unknown };
+		if (
+			(typeof fields.id === "string" || typeof fields.id === "number") &&
+			typeof fields.mode === "string"
+		) {
+			found.push({ id: String(fields.id), mode: fields.mode });
+		}
+	}
+	return found;
+}
+
 /** The transcript of the newest view that says `until`. */
 async function transcript(worker: Driven, conversationId: string, until: string): Promise<string> {
 	const frame = await worker.wait(
@@ -194,6 +217,86 @@ describe("createWorker", () => {
 			expect(await failure(worker.call({ type }))).toContain("unsupported command");
 		}
 	});
+
+	test("legacy and paged attachments on one conversation both receive frames", async () => {
+		const conversationId = await opened(worker);
+		await worker.call({ type: "attach", conversationId, pages: true });
+		const { submissionId } = await worker.call<{ submissionId: string }>({
+			type: "prompt",
+			conversationId,
+			text: "hello",
+		});
+		await submission(worker, conversationId, submissionId);
+		for (const pages of [false, true]) {
+			const frame = await worker.wait(
+				(candidate) =>
+					candidate.type === "view" &&
+					candidate.conversationId === conversationId &&
+					(candidate.pages === true) === pages &&
+					JSON.stringify(candidate.value).includes("HI THERE"),
+			);
+			if (frame.type !== "view") throw new Error("expected a view frame");
+		}
+		await worker.call({ type: "detach", conversationId, pages: true });
+		await worker.call({ type: "detach", conversationId });
+	});
+
+	test("a live paged view keeps at most 100 entries and drops back to 50", async () => {
+		const { conversationId } = await worker.call<{ conversationId: string }>({
+			type: "create",
+		});
+		await worker.call({
+			type: "open",
+			conversationId,
+			agent: { provider: "faux", modelId: "faux-1" },
+		});
+		await worker.call({ type: "attach", conversationId, pages: true });
+		const turns = 60;
+		for (let i = 0; i < turns; i++) {
+			const { submissionId } = await worker.call<{ submissionId: string }>({
+				type: "prompt",
+				conversationId,
+				text: `blip ${i}`,
+			});
+			await worker.wait(
+				(frame) => frame.type === "submission" && frame.submissionId === submissionId,
+				60_000,
+			);
+		}
+		const frame = await worker.wait(
+			(candidate) =>
+				candidate.type === "view" &&
+				candidate.conversationId === conversationId &&
+				candidate.pages === true &&
+				JSON.stringify(candidate.value).includes(`blip ${turns - 1}`),
+			60_000,
+		);
+		if (frame.type !== "view") throw new Error("expected a view frame");
+		const value = frame.value as { entries: { id: number }[]; before?: number };
+		expect(value.entries.length).toBeLessThanOrEqual(100);
+		expect(value.entries.length).toBeGreaterThanOrEqual(50);
+		expect(typeof value.before).toBe("number");
+		let total = 0;
+		let before: string | undefined;
+		for (;;) {
+			const page = await worker.call<{
+				entries: { id: number }[];
+				next?: string;
+				hasMore: boolean;
+			}>({
+				type: "entries",
+				conversationId,
+				...(before === undefined ? {} : { before }),
+				limit: 100,
+			});
+			total += page.entries.length;
+			if (!page.hasMore) break;
+			before = page.next;
+		}
+		expect(total).toBeGreaterThan(100);
+		expect(value.entries.length).toBeLessThan(total);
+		await worker.call({ type: "detach", conversationId, pages: true });
+	}, 90_000);
 
 	test("a prompt while busy steers into the running turn", async () => {
 		const conversationId = await opened(worker);
@@ -264,6 +367,124 @@ describe("createWorker", () => {
 		});
 		const text = await transcript(worker, conversationId, "ana@example.com");
 		expect(text).not.toContain("FINISHED");
+	});
+
+	test("withdraw cancels queued follow-up and steer input but leaves placed input alone", async () => {
+		for (const whenBusy of ["followUp", "steer"] as const) {
+			const conversationId = await opened(worker);
+			const running = await worker.call<{ submissionId: string }>({
+				type: "prompt",
+				conversationId,
+				text: "keep going",
+			});
+			// A placed, running input is reported rather than withdrawn.
+			expect(
+				await worker.call<{ status: string }>({
+					type: "withdraw",
+					conversationId,
+					submissionId: running.submissionId,
+				}),
+			).toEqual({ status: "already_placed" });
+
+			const queued = await worker.call<{ submissionId: string }>({
+				type: "prompt",
+				conversationId,
+				text: "then this",
+				whenBusy,
+			});
+			const admitted = await worker.wait(
+				(frame) =>
+					frame.type === "view" &&
+					frame.conversationId === conversationId &&
+					inboxItems(frame).some(
+						(item) => item.id === queued.submissionId && item.mode === whenBusy,
+					),
+			);
+			if (admitted.type !== "view") throw new Error("expected a view frame");
+
+			expect(
+				await worker.call<{ status: string }>({
+					type: "withdraw",
+					conversationId,
+					submissionId: queued.submissionId,
+				}),
+			).toEqual({ status: "aborted" });
+			const settled = await submission(worker, conversationId, queued.submissionId);
+			expect(settled.type === "submission" ? settled.status : "").toBe("unanswered");
+			const removed = await worker.wait(
+				(frame) =>
+					frame.type === "view" &&
+					frame.conversationId === conversationId &&
+					frame.seq > admitted.seq &&
+					!inboxItems(frame).some((item) => item.id === queued.submissionId),
+			);
+			expect(removed.type).toBe("view");
+			expect(
+				await worker.call<{ status: string }>({
+					type: "withdraw",
+					conversationId,
+					submissionId: queued.submissionId,
+				}),
+			).toEqual({ status: "settled" });
+			expect(
+				await worker.call<{ status: string }>({
+					type: "withdraw",
+					conversationId,
+					submissionId: String(Number(queued.submissionId) + 100_000),
+				}),
+			).toEqual({ status: "not_found" });
+
+			await worker.call({ type: "abort", conversationId });
+			await submission(worker, conversationId, running.submissionId);
+		}
+	});
+
+	test("withdraw leaves a queued write in the inbox and refuses a malformed id", async () => {
+		const conversationId = await opened(worker);
+		const running = await worker.call<{ submissionId: string }>({
+			type: "prompt",
+			conversationId,
+			text: "keep going",
+		});
+		await worker.call({ type: "reset", conversationId });
+		const withWrite = await worker.wait(
+			(frame) =>
+				frame.type === "view" &&
+				frame.conversationId === conversationId &&
+				inboxItems(frame).some((item) => item.mode === "write"),
+		);
+		if (withWrite.type !== "view") throw new Error("expected a view frame");
+		const write = inboxItems(withWrite).find((item) => item.mode === "write");
+		if (write === undefined) throw new Error("expected a queued write");
+
+		expect(
+			await worker.call<{ status: string }>({
+				type: "withdraw",
+				conversationId,
+				submissionId: write.id,
+			}),
+		).toEqual({ status: "not_found" });
+		// A fresh attach sends the current view, proving the write is still in the inbox.
+		await worker.call({ type: "attach", conversationId });
+		const still = await worker.wait(
+			(frame) =>
+				frame.type === "view" &&
+				frame.conversationId === conversationId &&
+				frame.seq > withWrite.seq &&
+				inboxItems(frame).some((item) => item.id === write.id && item.mode === "write"),
+		);
+		expect(still.type).toBe("view");
+
+		expect(
+			await failure(
+				worker.call({ type: "withdraw", conversationId, submissionId: "not-an-id" }),
+			),
+		).toContain("submissionId");
+		expect(await failure(worker.call({ type: "withdraw", conversationId }))).toContain(
+			"submissionId",
+		);
+		await worker.call({ type: "abort", conversationId });
+		await submission(worker, conversationId, running.submissionId);
 	});
 
 	test("a writer that fails on the answer still sends an error for that id", async () => {
