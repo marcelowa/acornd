@@ -132,6 +132,22 @@ func TestNextLinksRedirectToRoot(t *testing.T) {
 	}
 }
 
+// A /next link cannot become a scheme-relative redirect to another host.
+func TestNextRedirectsStayOnThisHost(t *testing.T) {
+	handler := buildHandler(t, Gate{})
+	for _, path := range []string{"/next//evil.example", `/next/\evil.example`} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, mustRequest(t, http.MethodGet, path))
+		if recorder.Code < 300 || recorder.Code >= 400 {
+			t.Errorf("GET %s = %d, want a redirect", path, recorder.Code)
+		}
+		location := recorder.Header().Get("Location")
+		if !strings.HasPrefix(location, "/") || strings.HasPrefix(location, "//") || strings.HasPrefix(location, `/\`) {
+			t.Errorf("GET %s Location = %q, want a path on this server", path, location)
+		}
+	}
+}
+
 // The frontend is a static document, so it loads before a proof; the API behind it stays closed
 // in both setup and door modes.
 func TestTheFrontendIsPublicWhileTheAPINeedsProof(t *testing.T) {
