@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -142,5 +143,113 @@ func TestAnotherPersonsPersonalRoomIsRefusedCleanly(t *testing.T) {
 	}
 	if recorder := do(t, fixture.as(t, "me@example.com"), http.MethodGet, "/api/workspaces/house/status", ""); recorder.Code != http.StatusOK {
 		t.Errorf("the admin's shared room status = %d %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// Creating a room whose name belongs to a room the caller cannot see is not a name oracle: the
+// caller gets an ordinary 200 with their own new room under a different internal name and the
+// title they typed, exactly like creating a fresh name. The hidden room stays hidden and intact,
+// and the caller still gets 404 on its route (ADR 0032 §4, ADR 0034 §1).
+func TestCreatingARoomWithAHiddenRoomsNameGetsANewOwnRoom(t *testing.T) {
+	t.Chdir(t.TempDir())
+	fixture := visibilityFixture(t)
+	type entry struct {
+		Name    string `json:"name"`
+		Title   string `json:"title"`
+		Kind    string `json:"kind"`
+		Members []struct {
+			Email string `json:"email"`
+			Role  string `json:"role"`
+		} `json:"members"`
+	}
+	list := func(email string, recorder *httptest.ResponseRecorder) []entry {
+		t.Helper()
+		var body struct {
+			Workspaces []entry `json:"workspaces"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s listing is not JSON: %v (%s)", email, err, recorder.Body.String())
+		}
+		return body.Workspaces
+	}
+	before := do(t, fixture.as(t, "bo@example.com"), http.MethodGet, "/api/workspaces", "")
+	if before.Code != http.StatusOK {
+		t.Fatalf("bo's initial listing = %d %s", before.Code, before.Body.String())
+	}
+	beforeCount := len(list("bo@example.com", before))
+
+	created := do(t, fixture.as(t, "bo@example.com"), http.MethodPost, "/api/workspaces", `{"name":"ana","title":"Bo's Ana"}`)
+	if created.Code != http.StatusOK {
+		t.Fatalf("creating over a hidden room name = %d %s, want 200 like a fresh name", created.Code, created.Body.String())
+	}
+	if strings.Contains(created.Body.String(), "already exists") || strings.Contains(created.Body.String(), "cannot be made") {
+		t.Errorf("the response still carries a collision refusal: %s", created.Body.String())
+	}
+	after := list("bo@example.com", created)
+	if len(after) != beforeCount+1 {
+		t.Errorf("the listing has %d rooms, want %d after creating one", len(after), beforeCount+1)
+	}
+	createdEntry := entry{}
+	found := false
+	for _, workspace := range after {
+		if workspace.Name == "ana" {
+			t.Errorf("bo now sees ana's hidden room in the listing: %+v", workspace)
+		}
+		if workspace.Title == "Bo's Ana" {
+			createdEntry = workspace
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("bo's new room with the typed title is not in the listing: %s", created.Body.String())
+	}
+	if createdEntry.Name == "" || createdEntry.Name == "ana" || createdEntry.Kind != control.KindRoom {
+		t.Errorf("created room = %+v, want a room under its own internal name", createdEntry)
+	}
+	owned := false
+	for _, member := range createdEntry.Members {
+		if member.Email == "bo@example.com" && member.Role == string(control.RoleOwner) {
+			owned = true
+		}
+	}
+	if !owned {
+		t.Errorf("bo's new room is not theirs: %+v", createdEntry.Members)
+	}
+
+	// A fresh name behaves the same way: 200, one new room, the typed title, the caller as owner.
+	fresh := do(t, fixture.as(t, "bo@example.com"), http.MethodPost, "/api/workspaces", `{"name":"fresh","title":"Fresh"}`)
+	if fresh.Code != http.StatusOK {
+		t.Fatalf("creating a fresh name = %d %s", fresh.Code, fresh.Body.String())
+	}
+	freshList := list("bo@example.com", fresh)
+	if len(freshList) != len(after)+1 {
+		t.Errorf("fresh creation changed the listing to %d rooms, want %d", len(freshList), len(after)+1)
+	}
+	if !strings.Contains(fresh.Body.String(), `"title":"Fresh"`) {
+		t.Errorf("a fresh room did not keep its title: %s", fresh.Body.String())
+	}
+
+	// Membership is still the door: bo did not gain ana's room, and ana still sees hers.
+	if refused := do(t, fixture.as(t, "bo@example.com"), http.MethodGet, "/api/workspaces/ana/status", ""); refused.Code != http.StatusNotFound {
+		t.Errorf("bo opened ana's hidden room: %d %s", refused.Code, refused.Body.String())
+	}
+	if own := do(t, fixture.as(t, "ana@example.com"), http.MethodGet, "/api/workspaces/ana/status", ""); own.Code != http.StatusOK {
+		t.Errorf("ana lost her own room: %d %s", own.Code, own.Body.String())
+	}
+	anaList := do(t, fixture.as(t, "ana@example.com"), http.MethodGet, "/api/workspaces", "")
+	if anaList.Code != http.StatusOK {
+		t.Fatalf("ana's listing = %d %s", anaList.Code, anaList.Body.String())
+	}
+	seesAna := false
+	for _, workspace := range list("ana@example.com", anaList) {
+		if workspace.Name == "ana" {
+			seesAna = true
+		}
+		if workspace.Title == "Bo's Ana" {
+			t.Errorf("ana sees bo's room: %+v", workspace)
+		}
+	}
+	if !seesAna {
+		t.Errorf("ana's listing lost her own room: %s", anaList.Body.String())
 	}
 }
