@@ -88,9 +88,9 @@ if [ "$CHANNEL" = "release" ]; then
       printf -- '- Windows: unsigned (SmartScreen may warn)\n'
     fi
     if [ "${SIGNED_ANDROID:-false}" = "true" ]; then
-      printf -- '- Android: signed with the release keystore\n'
+      printf -- '- Android: release-signed (release keystore)\n'
     else
-      printf -- '- Android: debug-signed or unsigned (no release keystore configured)\n'
+      printf -- '- Android: debug-signed (release keystore not configured)\n'
     fi
     if [ "${SIGNED_IOS:-false}" = "true" ]; then
       printf -- '- iOS: signed IPA\n'
