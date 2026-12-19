@@ -23,47 +23,63 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), statusFor(err))
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "a multipart file field carries the bytes", http.StatusBadRequest)
+	stagedPath, header, written, ok := stageUpload(w, r)
+	if !ok {
 		return
 	}
-	defer file.Close()
-	staged, err := os.CreateTemp("", "acornd-upload-*")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	stagedPath := staged.Name()
 	defer os.Remove(stagedPath)
-	written, err := io.Copy(staged, io.LimitReader(file, maxUploadBytes+1))
-	if closeErr := staged.Close(); closeErr != nil && err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if written == 0 {
-		http.Error(w, "empty files carry nothing", http.StatusBadRequest)
-		return
-	}
-	if written > maxAttachmentBytes {
-		http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
-		return
-	}
 	attached, err := ctl.UploadAttachment(r.Context(), stagedPath, header.Filename, mimeOf(stagedPath, header), written)
 	if err != nil {
 		http.Error(w, err.Error(), statusFor(err))
 		return
 	}
 	writeJSON(w, http.StatusCreated, attached)
+}
+
+// stageUpload reads one multipart file into a temporary staging file and enforces the size
+// limits. It writes the refusal response itself and removes the staging file on failure.
+func stageUpload(w http.ResponseWriter, r *http.Request) (stagedPath string, header *multipart.FileHeader, written int64, ok bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	var file multipart.File
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
+			return "", nil, 0, false
+		}
+		http.Error(w, "a multipart file field carries the bytes", http.StatusBadRequest)
+		return "", nil, 0, false
+	}
+	defer file.Close()
+	staged, err := os.CreateTemp("", "acornd-upload-*")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return "", nil, 0, false
+	}
+	stagedPath = staged.Name()
+	defer func() {
+		if !ok {
+			_ = os.Remove(stagedPath)
+		}
+	}()
+	written, err = io.Copy(staged, io.LimitReader(file, maxUploadBytes+1))
+	if closeErr := staged.Close(); closeErr != nil && err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return "", nil, 0, false
+	}
+	if written == 0 {
+		http.Error(w, "empty files carry nothing", http.StatusBadRequest)
+		return "", nil, 0, false
+	}
+	if written > maxAttachmentBytes {
+		http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
+		return "", nil, 0, false
+	}
+	return stagedPath, header, written, true
 }
 
 // mimeOf trusts the client's type unless it says nothing: a form upload
