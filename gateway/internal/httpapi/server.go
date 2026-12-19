@@ -257,14 +257,9 @@ func (s *Server) workspaceList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.listingFor(callerOf(r)))
 }
 
-// listing is the one shape every workspace endpoint answers with, so a caller never has to
-// know which operation produced it.
-func (s *Server) listing() map[string]any {
-	return s.listingFor(control.Caller{Admin: true})
-}
-
-// listingFor is the list a caller may see: the whole install for its admin, their own workspaces for a
-// person. A person's rail showing rooms they cannot open would be worse than one that shows nothing.
+// listingFor is the line every workspace endpoint answers with: only the rooms this caller is a
+// member of, for the admin included. A rail showing rooms its reader cannot open would be worse than
+// one that shows nothing (ADR 0032 §4, ADR 0034 §1).
 func (s *Server) listingFor(caller control.Caller) map[string]any {
 	return map[string]any{
 		"workspacesDir": s.workspaces.Dir(),
@@ -320,8 +315,9 @@ func (s *Server) workspaceStatus(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = control.PersonalWorkspaceName
 	}
-	if _, known := s.workspaces.Get(name); !known {
-		http.Error(w, "no workspace "+name, http.StatusNotFound)
+	workspace, known := s.workspaces.Get(name)
+	if !known || !workspace.Allows(callerOf(r)) {
+		http.Error(w, control.ErrNoWorkspace.Error(), http.StatusNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.workspaces.Progress(name))

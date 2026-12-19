@@ -378,13 +378,10 @@ func (w *Workspaces) List() []Workspace {
 	return list
 }
 
-// ListFor answers the workspaces a caller may see: every one of them for the admin, and only their own for
-// a person. The admin sees the install because they administer it; that is a list of names, not a
-// transcript from inside any of them.
+// ListFor answers the workspaces a caller may see: only the rooms the caller is a member of, for
+// everybody including the install's admin. Owning the install is not membership, and a list naming a
+// room the caller would get a 404 from lies (ADR 0032 §4, ADR 0034 §1).
 func (w *Workspaces) ListFor(caller Caller) []Workspace {
-	if caller.Admin {
-		return w.List()
-	}
 	visible := make([]Workspace, 0)
 	for _, workspace := range w.List() {
 		if workspace.Allows(caller) {
@@ -1017,9 +1014,9 @@ func (w *Workspaces) RunningRuns(caller Caller) []RunningRun {
 	w.mu.RUnlock()
 	runs := make([]RunningRun, 0)
 	for _, item := range controls {
-		// The admin sees every started workspace, like GET /api/workspaces; a member sees only
-		// the rooms they belong to.
-		if !caller.Admin && !item.workspace.Allows(caller) {
+		// A caller sees only the started rooms they belong to, the install's admin included: owning
+		// the install is not membership, and a run is a transcript's activity, not a name.
+		if !item.workspace.Allows(caller) {
 			continue
 		}
 		for _, conversation := range item.control.runningConversations() {

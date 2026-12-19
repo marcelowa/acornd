@@ -432,8 +432,7 @@ func (c *Control) conversationSignature() string {
 
 // workspaceList is the rail: only the rooms a caller may open, for everybody including the install's admin.
 // Owning the machine is not membership, and a rail that named rooms its reader would get a 404 from is a rail
-// that lies. The admin's API list is still the install (`Workspaces.ListFor`), because lifecycle is the install's;
-// the console's rail is not that list (ADR 0032 §4, ADR 0034 §1).
+// that lies (ADR 0032 §4, ADR 0034 §1).
 func (c *Control) workspaceList(caller Caller) []WorkspaceState {
 	if c.opts.Registry == nil {
 		return nil

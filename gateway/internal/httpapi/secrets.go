@@ -32,12 +32,19 @@ func (s *Server) secretStore(w http.ResponseWriter) (*vault.Store, bool) {
 	return store, true
 }
 
+// workspaceAt resolves the workspace a secret request names, without starting it: a caller who is
+// not a member gets the same not-found as one that does not exist, so a status cannot enumerate
+// rooms they cannot see (ADR 0032 §4).
 func (s *Server) workspaceAt(r *http.Request) (control.Workspace, bool) {
 	name := r.PathValue("ws")
 	if name == "" {
 		name = control.PersonalWorkspaceName
 	}
-	return s.workspaces.Get(name)
+	workspace, ok := s.workspaces.Get(name)
+	if !ok || !workspace.Allows(callerOf(r)) {
+		return control.Workspace{}, false
+	}
+	return workspace, true
 }
 
 func (s *Server) secretListGlobal(w http.ResponseWriter, r *http.Request) {
@@ -78,13 +85,13 @@ func (s *Server) secretDeleteGlobal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) secretListWorkspace(w http.ResponseWriter, r *http.Request) {
-	store, ok := s.secretStore(w)
-	if !ok {
-		return
-	}
 	workspace, ok := s.workspaceAt(r)
 	if !ok {
 		http.Error(w, "no such workspace", http.StatusNotFound)
+		return
+	}
+	store, ok := s.secretStore(w)
+	if !ok {
 		return
 	}
 	view, err := store.ForWorkspace(workspace.Path)
@@ -101,39 +108,39 @@ func (s *Server) secretListWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) secretPutWorkspace(w http.ResponseWriter, r *http.Request) {
-	store, ok := s.secretStore(w)
-	if !ok {
-		return
-	}
 	workspace, ok := s.workspaceAt(r)
 	if !ok {
 		http.Error(w, "no such workspace", http.StatusNotFound)
+		return
+	}
+	store, ok := s.secretStore(w)
+	if !ok {
 		return
 	}
 	s.secretPut(w, r, store, vault.Workspace, workspace.Path)
 }
 
 func (s *Server) secretRotateWorkspace(w http.ResponseWriter, r *http.Request) {
-	store, ok := s.secretStore(w)
-	if !ok {
-		return
-	}
 	workspace, ok := s.workspaceAt(r)
 	if !ok {
 		http.Error(w, "no such workspace", http.StatusNotFound)
+		return
+	}
+	store, ok := s.secretStore(w)
+	if !ok {
 		return
 	}
 	s.secretRotate(w, r, store, vault.Workspace, workspace.Path)
 }
 
 func (s *Server) secretDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
-	store, ok := s.secretStore(w)
-	if !ok {
-		return
-	}
 	workspace, ok := s.workspaceAt(r)
 	if !ok {
 		http.Error(w, "no such workspace", http.StatusNotFound)
+		return
+	}
+	store, ok := s.secretStore(w)
+	if !ok {
 		return
 	}
 	s.secretDelete(w, r, store, vault.Workspace, workspace.Path)

@@ -43,7 +43,7 @@ func (s *Server) setInstallDefaultModel(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.listing())
+	writeJSON(w, http.StatusOK, s.listingFor(callerOf(r)))
 }
 
 func (s *Server) setInstallDefaultThinking(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +57,7 @@ func (s *Server) setInstallDefaultThinking(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.listing())
+	writeJSON(w, http.StatusOK, s.listingFor(callerOf(r)))
 }
 
 func (s *Server) setInstallDefaultAgent(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +71,7 @@ func (s *Server) setInstallDefaultAgent(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.listing())
+	writeJSON(w, http.StatusOK, s.listingFor(callerOf(r)))
 }
 
 // setDefaultModel is the room's default, and it is an assignment: the model is checked against both lists before

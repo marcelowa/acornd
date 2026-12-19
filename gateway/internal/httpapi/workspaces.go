@@ -159,8 +159,9 @@ func (s *Server) workspaceCreate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) workspaceUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("ws")
+	caller := callerOf(r)
 	existing, ok := s.workspaces.Get(name)
-	if !ok {
+	if !ok || !existing.Allows(caller) {
 		http.Error(w, fmt.Sprintf("no workspace %q", name), http.StatusNotFound)
 		return
 	}
@@ -181,7 +182,7 @@ func (s *Server) workspaceUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.listing())
+	writeJSON(w, http.StatusOK, s.listingFor(caller))
 }
 
 // workspaceRemove forgets a room. It is the room's owner's act, not the install's: the admin's route to the same
