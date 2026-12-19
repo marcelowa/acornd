@@ -218,7 +218,11 @@ mod ios {
             // NWPathStatus.satisfied is 1; only a satisfied path is reported online.
             lifecycle.network(status == 1);
         });
-        let queue = unsafe { std::ptr::addr_of!(_dispatch_main_q).cast_mut().cast::<c_void>() };
+        let queue = unsafe {
+            std::ptr::addr_of!(_dispatch_main_q)
+                .cast_mut()
+                .cast::<c_void>()
+        };
         let _: () = unsafe { msg_send![&*monitor, setPathUpdateHandler: &*block] };
         let _: () = unsafe { msg_send![&*monitor, startWithQueue: queue] };
         // The monitor and its handler live for the app lifetime.
