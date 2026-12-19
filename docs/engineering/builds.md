@@ -174,10 +174,27 @@ Other platforms can still be signed one at a time.
 - **iOS:** the same Apple Developer account. An iOS Distribution certificate and a provisioning
   profile for the app ID `dev.acornd.console`, or an App Store Connect API key with automatic
   signing.
-- **Android:** a release keystore. We can generate this ourselves for free. A Play Console
-  account costs $25 once, only if we publish there.
+- **Android:** done. The release keystore is PKCS12 (`acornd-release.p12`), alias `acornd`,
+  certificate SHA-256 `32:3B:54:2E:FB:79:36:B9:89:DF:19:5A:80:B2:02:DC:A1:10:4D:CE:99:2E:8F:BD:05:7E:6C:28:3F:97:B5:E1`.
+  A Play Console account costs $25 once, only if we publish there.
 - **Windows:** a code-signing certificate and its password or cloud signing access. We can ship
   unsigned builds at first; Windows shows a SmartScreen warning for them.
 - **Tauri updater:** a signing key we generate ourselves for free.
 
 All keys and passwords go into GitHub Actions secrets, never into the repository or an artifact.
+
+### Android release signing
+
+Secrets: `ANDROID_KEYSTORE_BASE64` (base64 of the PKCS12 keystore), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` (`acornd`) and `ANDROID_KEY_PASSWORD`. The build decodes the keystore to a
+temporary file under `$RUNNER_TEMP`, passes it to Gradle through `ANDROID_KEYSTORE_PATH`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`, and deletes the file
+in an always step. Never commit the keystore or password, upload them as artifacts, or print them
+in logs.
+
+Tag builds sign the release APK and AAB with the release keystore when all four secrets are
+present. If they are missing, the release build falls back to the debug key so the APK stays
+installable, and the release notes say `debug-signed (release keystore not configured)`. Pull
+request builds stay debug-signed. Keep a backup of the keystore and its password in a password
+manager: losing the key means new builds cannot replace an installed release build or keep the
+same signing identity in Play.

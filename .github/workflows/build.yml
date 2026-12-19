@@ -589,6 +589,10 @@ jobs:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
           CHANNEL: ${{ needs.meta.outputs.channel }}
           NDK_VERSION: 29.0.13846066
+          SECRET_ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -o pipefail
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
@@ -596,7 +600,23 @@ jobs:
           export NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
           export ANDROID_NDK_HOME="$NDK_HOME"
           export PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          echo "signed=false" >> "$GITHUB_OUTPUT"
+          signed=false
+          if [ "$CHANNEL" = "release" ]; then
+            if [ -n "$SECRET_ANDROID_KEYSTORE_BASE64" ] && [ -n "$SECRET_ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$SECRET_ANDROID_KEY_ALIAS" ] && [ -n "$SECRET_ANDROID_KEY_PASSWORD" ]; then
+              keystore="$RUNNER_TEMP/acornd-android-release.p12"
+              printf '%s' "$SECRET_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+              chmod 600 "$keystore"
+              test -s "$keystore"
+              export ANDROID_KEYSTORE_PATH="$keystore"
+              export ANDROID_KEYSTORE_PASSWORD="$SECRET_ANDROID_KEYSTORE_PASSWORD"
+              export ANDROID_KEY_ALIAS="$SECRET_ANDROID_KEY_ALIAS"
+              export ANDROID_KEY_PASSWORD="$SECRET_ANDROID_KEY_PASSWORD"
+              signed=true
+            else
+              echo "::warning::Android release signing secrets are missing; falling back to debug signing for this tag build"
+            fi
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
           CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
           cd desktop
           if [ "$CHANNEL" = "release" ]; then
@@ -611,6 +631,7 @@ jobs:
           TAG: ${{ needs.meta.outputs.release_tag }}
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
           CHANNEL: ${{ needs.meta.outputs.channel }}
+          SIGNED: ${{ steps.build.outputs.signed }}
         run: |
           mkdir -p dist
           if [ "$CHANNEL" = "release" ]; then
@@ -620,6 +641,11 @@ jobs:
               echo "::error::expected an APK and an AAB from Tauri"
               find desktop/src-tauri/gen/android/app/build/outputs -type f || true
               exit 1
+            fi
+            if [ "$SIGNED" = "true" ]; then
+              sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+              "$sdk/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
+              jarsigner -verify "$aab" >/dev/null
             fi
             cp "$apk" "dist/acornd-${APP_VERSION}-android.apk"
             cp "$aab" "dist/acornd-${APP_VERSION}-android.aab"
@@ -633,6 +659,9 @@ jobs:
             cp "$apk" "dist/acornd-${APP_VERSION}-android-debug.apk"
           fi
           gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Delete the temporary Android keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/acornd-android-release.p12"
       - name: Upload the build log on failure
         if: failure()
         uses: actions/upload-artifact@v7
