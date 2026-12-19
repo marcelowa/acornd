@@ -30,8 +30,10 @@ test("toggles inspector and shortcuts with keys and the shell menu", async ({ pa
 	await installFakeGateway(page);
 	await openApp(page);
 	await expect(page.getByTestId("transcript")).toContainText("Two clients on one workspace");
-	await expect(page.getByTestId("inspector")).toBeVisible();
+	await expect(page.getByTestId("inspector")).toHaveCount(0);
 
+	await page.keyboard.press("Control+I");
+	await expect(page.getByTestId("inspector")).toBeVisible();
 	await page.keyboard.press("Control+I");
 	await expect(page.getByTestId("inspector")).toHaveCount(0);
 	await page.keyboard.press("Control+I");

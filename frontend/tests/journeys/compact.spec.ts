@@ -769,6 +769,17 @@ test("wide-touch keeps actions visible, uses touch targets and leaves shortcuts 
 		.toBe("1");
 	const sendBox = await page.getByTestId("send").boundingBox();
 	expect(sendBox?.width ?? 0).toBeGreaterThanOrEqual(36);
+	for (const id of ["settings-open", "inspector-toggle", "desktop-session-menu"]) {
+		const box = await page.getByTestId(id).boundingBox();
+		expect(box?.width ?? 0, id).toBeGreaterThanOrEqual(40);
+		expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(40);
+	}
+	await page.getByTestId("workspace-switcher").click();
+	for (const id of ["workspace-new-action", "workspace-manage-action"]) {
+		const box = await page.getByTestId(id).boundingBox();
+		expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(40);
+	}
+	await page.keyboard.press("Escape");
 	await page.keyboard.press("Control+K");
 	await expect(page.getByTestId("palette")).toHaveCount(0);
 	await page.getByTestId("composer-input").fill("Line one");

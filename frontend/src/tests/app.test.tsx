@@ -75,6 +75,8 @@ describe("the console window", () => {
 		render(<App />);
 		await screen.findByText(/Two clients on one workspace/);
 
+		expect(screen.queryByTestId("inspector")).not.toBeInTheDocument();
+		await user.click(screen.getByTestId("inspector-toggle"));
 		expect(screen.getByTestId("inspector")).toBeInTheDocument();
 		await user.click(screen.getByTestId("inspector-toggle"));
 		expect(screen.queryByTestId("inspector")).not.toBeInTheDocument();

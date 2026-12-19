@@ -2167,6 +2167,18 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				return;
 			}
 			record("openWindow", name);
+			if (config.kind === "web") {
+				const path: Record<WindowName, string> = {
+					settings: "/settings",
+					workspaces: "/workspaces",
+					runs: "/runs",
+					gateways: "/gateways",
+					onboarding: "/setup",
+				};
+				window.history.pushState({}, "", path[name]);
+				window.dispatchEvent(new PopStateEvent("popstate"));
+				return;
+			}
 			const params = new URLSearchParams(window.location.search);
 			params.set("view", name);
 			window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}`);

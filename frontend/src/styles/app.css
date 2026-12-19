@@ -382,6 +382,46 @@ button.chip:disabled {
 .conv-head .spacer {
 	flex: 1;
 }
+.conv-tools {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: none;
+}
+.icon-btn {
+	width: 30px;
+	height: 30px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--raised);
+	color: var(--fg-dim);
+	cursor: pointer;
+}
+.icon-btn:not(:disabled):hover {
+	color: var(--fg);
+}
+.icon-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.icon-btn.on,
+.icon-btn.open {
+	background: var(--accent-soft);
+	border-color: var(--accent-line);
+	color: var(--accent);
+}
+.mscan-icon {
+	display: block;
+	flex: none;
+}
+.icon-btn .mscan-icon {
+	width: 18px;
+	height: 18px;
+}
 .chip {
 	display: inline-flex;
 	align-items: center;
@@ -2587,6 +2627,10 @@ button.chip:hover {
 	background: var(--raised);
 	color: var(--fg);
 }
+.srow-kebab .mscan-icon {
+	width: 16px;
+	height: 16px;
+}
 .srow-edit .srow-input {
 	grid-column: 1 / -1;
 	width: 100%;
@@ -3105,9 +3149,17 @@ button.chip:hover {
 .app.touch-targets .btn,
 .app.touch-targets .chip,
 .app.touch-targets .hact,
+.app.touch-targets .icon-btn,
 .app.touch-targets .srow-kebab,
 .app.touch-targets .send,
 .app.touch-targets .restore {
+	min-height: 40px;
+}
+.app.touch-targets .icon-btn {
+	width: 40px;
+	height: 40px;
+}
+.app.touch-targets .gw-act {
 	min-height: 40px;
 }
 .app.touch-targets .send {
@@ -3294,6 +3346,7 @@ button.chip:hover {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
+	min-width: 0;
 	height: 40px;
 	padding: 0 6px;
 	border: 0;
@@ -3302,6 +3355,11 @@ button.chip:hover {
 	color: var(--fg);
 	font-size: 14px;
 	font-weight: 600;
+}
+.compact .mws > span:not(.mav):not(.tri) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .compact .mav {
 	width: 26px;
@@ -3328,23 +3386,9 @@ button.chip:hover {
 	border-radius: 1px;
 	background: currentColor;
 }
-.compact .dots3 {
-	display: flex;
-	gap: 3px;
-	align-items: center;
-}
-.compact .dots3 i {
-	display: block;
-	width: 3.5px;
-	height: 3.5px;
-	border-radius: 50%;
-	background: currentColor;
-}
 .compact .mscan-icon {
-	display: block;
 	width: 21px;
 	height: 21px;
-	flex: none;
 }
 .compact .mchip {
 	display: inline-flex;
@@ -4746,8 +4790,10 @@ button.chip:hover {
 	border-radius: 10px;
 	background: transparent;
 	color: var(--fg-faint);
-	font-family: var(--font-mono);
-	font-size: 14px;
+}
+.compact .msrow-more .mscan-icon {
+	width: 20px;
+	height: 20px;
 }
 .compact .msupport-row,
 .compact .msupport-file {

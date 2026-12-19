@@ -807,6 +807,8 @@ test("real inspector shows state values, updates with inbox and pins and toggles
 			],
 		},
 	});
+	await expect(page.getByTestId("inspector")).toHaveCount(0);
+	await page.getByTestId("inspector-toggle").click();
 	const inspector = page.getByTestId("inspector");
 	await expect(inspector).toBeVisible();
 	const run = inspector.getByTestId("inspector-run");
