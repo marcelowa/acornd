@@ -5,6 +5,7 @@ import { Button, Dot, Tag } from "../components/primitives";
 import { formatBytes } from "../slice8Data";
 import { Markdown } from "../transcript/markdown";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { loadUpdates, settingsKeys } from "./loaders";
 import { updateRunSummary } from "./settingsData";
 import { usePaneResource } from "./usePaneResource";
 
@@ -17,7 +18,7 @@ export function RealUpdatesPane({
 	onCount: (value: string | undefined) => void;
 	onOpenReleases?: (() => void) | undefined;
 }) {
-	const resource = usePaneResource<UpdateStatus>(gatewayId, () => desktopBridge().updateStatus());
+	const resource = usePaneResource<UpdateStatus>(settingsKeys.updates(gatewayId), loadUpdates);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [confirmInstall, setConfirmInstall] = useState(false);

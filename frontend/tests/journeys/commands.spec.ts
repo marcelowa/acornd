@@ -267,8 +267,13 @@ test("touch hosts show compact visible actions and bind no shortcuts", async ({ 
 					.evaluate((element) => getComputedStyle(element).opacity),
 		)
 		.toBe("1");
-	await expect(entry.getByRole("button", { name: "Copy" })).toBeVisible();
-	await expect(entry.getByRole("button", { name: "Fork" })).toBeVisible();
+	const entryMenuButton = page.getByTestId("entry-menu-1");
+	await expect(entryMenuButton).toBeVisible();
+	await entryMenuButton.click();
+	const entryMenu = page.getByTestId("entry-menu-popover-1");
+	await expect(entryMenu).toBeVisible();
+	await expect(entryMenu.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+	await expect(entryMenu.getByRole("menuitem", { name: "Fork" })).toBeVisible();
 
 	const toolCopy = page
 		.getByTestId("tool-go test")
@@ -286,7 +291,7 @@ test("touch hosts show compact visible actions and bind no shortcuts", async ({ 
 		)
 		.toBe("1");
 
-	await entry.getByRole("button", { name: "Fork" }).click();
+	await entryMenu.getByRole("menuitem", { name: "Fork" }).click();
 	await expect.poll(async () => (await callsWith(page, "fork_conversation")).length).toBe(1);
 
 	await page.getByTestId("compact-sessions").click();

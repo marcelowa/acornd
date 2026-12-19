@@ -1,16 +1,21 @@
 import type { ConsoleController } from "../consoleController";
-import { BottomSheet } from "./BottomSheet";
+import type { AnchorRect } from "../lib/anchor";
+import { AnchoredMenu } from "./AnchoredMenu";
 
 export function SessionMenuSheet({
 	controller,
 	conversationId,
+	anchor,
 	onClose,
 	onSecrets,
+	onGateways,
 }: {
 	controller: ConsoleController;
 	conversationId: string | undefined;
+	anchor: AnchorRect;
 	onClose: () => void;
 	onSecrets?: (() => void) | undefined;
+	onGateways?: (() => void) | undefined;
 }) {
 	const { realMode, real, commands, allSessions, selectedId } = controller;
 	const realConversation =
@@ -34,55 +39,72 @@ export function SessionMenuSheet({
 		void commands.run(command, invocation);
 	};
 	return (
-		<BottomSheet title={title} onClose={onClose} testId="session-menu-sheet">
-			<div className="msheet-list">
+		<AnchoredMenu
+			anchor={anchor}
+			label="Session actions"
+			testId="session-menu-sheet"
+			onClose={onClose}
+		>
+			<div className="mcontext-head">{title}</div>
+			<button
+				type="button"
+				className="mcontext-row"
+				role="menuitem"
+				disabled={!commands.available("session.rename", { conversationId: id })}
+				onClick={() => runAndClose("session.rename", { conversationId: id })}
+			>
+				<span>Rename</span>
+			</button>
+			<button
+				type="button"
+				className="mcontext-row"
+				role="menuitem"
+				disabled={!commands.available("session.compact", { conversationId: id })}
+				onClick={() => runAndClose("session.compact", { conversationId: id })}
+			>
+				<span>Compact…</span>
+			</button>
+			<button
+				type="button"
+				className="mcontext-row"
+				role="menuitem"
+				onClick={() => {
+					onClose();
+					onSecrets?.();
+				}}
+				data-testid="session-menu-secrets"
+			>
+				<span>Secrets</span>
+			</button>
+			{onGateways === undefined ? null : (
 				<button
 					type="button"
-					className="msheet-row"
-					role="menuitem"
-					disabled={!commands.available("session.rename", { conversationId: id })}
-					onClick={() => runAndClose("session.rename", { conversationId: id })}
-				>
-					<span>Rename</span>
-				</button>
-				<button
-					type="button"
-					className="msheet-row"
-					role="menuitem"
-					disabled={!commands.available("session.compact", { conversationId: id })}
-					onClick={() => runAndClose("session.compact", { conversationId: id })}
-				>
-					<span>Compact…</span>
-				</button>
-				<button
-					type="button"
-					className="msheet-row"
+					className="mcontext-row"
 					role="menuitem"
 					onClick={() => {
 						onClose();
-						onSecrets?.();
+						onGateways();
 					}}
-					data-testid="session-menu-secrets"
+					data-testid="session-menu-gateways"
 				>
-					<span>Secrets</span>
+					<span>Gateways…</span>
 				</button>
-				<button
-					type="button"
-					className="msheet-row"
-					role="menuitem"
-					disabled={
-						!commands.available("session.hide", { conversationId: id, hidden: true })
-					}
-					onClick={() =>
-						runAndClose("session.hide", { conversationId: id, hidden: true })
-					}
-				>
-					<span>Hide</span>
-				</button>
-				{running ? (
+			)}
+			<button
+				type="button"
+				className="mcontext-row"
+				role="menuitem"
+				disabled={!commands.available("session.hide", { conversationId: id, hidden: true })}
+				onClick={() => runAndClose("session.hide", { conversationId: id, hidden: true })}
+			>
+				<span>Hide</span>
+			</button>
+			{running ? (
+				<>
+					<div className="mcontext-sep" />
 					<button
 						type="button"
-						className="msheet-row danger"
+						className="mcontext-row danger"
 						role="menuitem"
 						disabled={!commands.available("session.stop", { conversationId: id })}
 						onClick={() => runAndClose("session.stop", { conversationId: id })}
@@ -90,8 +112,8 @@ export function SessionMenuSheet({
 						<span className="dot run" />
 						<span>Stop run</span>
 					</button>
-				) : null}
-			</div>
-		</BottomSheet>
+				</>
+			) : null}
+		</AnchoredMenu>
 	);
 }

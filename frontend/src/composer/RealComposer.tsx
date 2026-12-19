@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { CommandRegistry } from "../commands";
 import type { InputCapabilities, SlashCommand } from "../bridge";
 import { formatContext } from "../lib/format";
+import { AttachIcon } from "../components/icons";
 import { SlashMenu, stepSlashIndex } from "./SlashMenu";
 import {
 	authenticatedModelProviders,
@@ -18,7 +19,7 @@ import {
 
 interface Props {
 	commands: CommandRegistry;
-	picker: "model" | "agent" | null;
+	picker: "model" | "agent" | "all" | null;
 	keyboardSend: boolean;
 	input: InputCapabilities;
 	slashCommands: SlashCommand[];
@@ -185,6 +186,30 @@ export function RealComposer({
 
 	const disabled = blocked !== null || sending || harnessDown;
 	const sendOnEnter = input.pointer !== "coarse";
+	const compactSummary = [chips.agent, chips.model, chips.thinking]
+		.filter((part) => part !== "")
+		.join(" · ");
+	const contextText = contextUsed === undefined ? "" : formatContext(contextUsed, contextWindow);
+	const contextShort =
+		contextUsed === undefined
+			? ""
+			: contextWindow !== undefined && contextWindow > 0
+				? `${Math.round((contextUsed / contextWindow) * 100)}%`
+				: contextText;
+	const noteText = pins.subagent
+		? "set by its creator"
+		: staleModel || staleAgent
+			? "not available here"
+			: "";
+	const draftLine =
+		(text !== "" || attachments.length > 0) && draftStamp !== undefined
+			? `draft · ${formatDraftStamp(draftStamp)}`
+			: "";
+	const metaLine = [status, draftLine, noteText].filter((part) => part !== "").join(" · ");
+	const compactContextCompact =
+		contextUsed !== undefined &&
+		contextWindow !== undefined &&
+		contextUsed / contextWindow >= 0.7;
 
 	return (
 		<div className="composer-wrap" ref={wrapperRef}>
@@ -358,142 +383,276 @@ export function RealComposer({
 					aria-autocomplete="list"
 					aria-activedescendant={slashOpen ? `slash-option-${clampedSlash}` : undefined}
 				/>
-				<div className="composer-bar">
-					<input
-						ref={fileInputRef}
-						type="file"
-						multiple
-						className="attach-input"
-						data-testid="attach-input"
-						aria-hidden="true"
-						tabIndex={-1}
-						onChange={(event) => {
-							const files = Array.from(event.target.files ?? []);
-							event.target.value = "";
-							if (files.length > 0) {
-								void commands.run("composer.upload", { files });
-							}
-						}}
-					/>
-					<button
-						type="button"
-						className="btn btn-sm composer-attach"
-						data-testid="attach"
-						onClick={() => void commands.run("composer.attach")}
-						disabled={!commands.available("composer.attach") || harnessDown}
-					>
-						Attach
-					</button>
-					<button
-						type="button"
-						className="chip"
-						data-testid="agent-chip"
-						onClick={() => void commands.run("composer.pick.agent")}
-						aria-expanded={picker === "agent"}
-						disabled={!commands.available("composer.pick.agent")}
-					>
-						{chips.agent}
-						<span className="tri" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						className="chip mono"
-						data-testid="model-chip"
-						onClick={() => void commands.run("composer.pick.model")}
-						aria-expanded={picker === "model"}
-						disabled={!commands.available("composer.pick.model")}
-					>
-						{chips.model}
-						<span className="tri" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						className="chip"
-						data-testid="effort-chip"
-						onClick={() => void commands.run("composer.pick.effort")}
-						aria-expanded={picker === "model"}
-						disabled={!commands.available("composer.pick.effort")}
-					>
-						{chips.thinking}
-						<span className="tri" aria-hidden="true" />
-					</button>
-					{pins.subagent ? (
-						<span className="composer-note">set by its creator</span>
-					) : staleModel || staleAgent ? (
-						<span className="composer-note">not available here</span>
-					) : null}
-					<span className="spacer" />
-					{status !== "" ? (
-						<span
-							className="composer-status mono"
-							role="status"
-							data-testid="composer-status"
-						>
-							{status}
-						</span>
-					) : null}
-					{(text !== "" || attachments.length > 0) && draftStamp !== undefined ? (
-						<span className="draft-stamp mono" data-testid="draft-stamp">
-							{`draft · ${formatDraftStamp(draftStamp)}`}
-						</span>
-					) : null}
-					{showStop ? (
-						<>
+				<input
+					ref={fileInputRef}
+					type="file"
+					multiple
+					className="attach-input"
+					data-testid="attach-input"
+					aria-hidden="true"
+					tabIndex={-1}
+					onChange={(event) => {
+						const files = Array.from(event.target.files ?? []);
+						event.target.value = "";
+						if (files.length > 0) {
+							void commands.run("composer.upload", { files });
+						}
+					}}
+				/>
+				{compact ? (
+					<>
+						{metaLine !== "" ? (
+							<div className="composer-meta-row">
+								{status !== "" ? (
+									<span
+										className="composer-status mono"
+										role="status"
+										data-testid="composer-status"
+									>
+										{status}
+									</span>
+								) : null}
+								{draftLine !== "" ? (
+									<span className="draft-stamp mono" data-testid="draft-stamp">
+										{draftLine}
+									</span>
+								) : null}
+								{noteText !== "" ? (
+									<span className="composer-note">{noteText}</span>
+								) : null}
+							</div>
+						) : null}
+						<div className="composer-bar composer-bar-compact">
 							<button
 								type="button"
-								className="btn btn-sm composer-stop"
-								onClick={() => void commands.run("session.stop")}
-								disabled={!commands.available("session.stop")}
-								aria-label="Stop"
-								data-testid="composer-stop"
+								className="composer-attach compact-attach"
+								aria-label="Attach"
+								title="Attach"
+								data-testid="attach"
+								onClick={() => void commands.run("composer.attach")}
+								disabled={!commands.available("composer.attach") || harnessDown}
 							>
-								Stop
+								<AttachIcon />
 							</button>
-							{running ? (
+							<button
+								type="button"
+								className="chip composer-summary"
+								data-testid="composer-summary-chip"
+								aria-haspopup="dialog"
+								aria-expanded={picker === "all"}
+								aria-label={`Agent, model and effort: ${compactSummary}`}
+								title={
+									contextText === ""
+										? compactSummary
+										: `${compactSummary} · ${contextText}`
+								}
+								onClick={() => void commands.run("composer.pick.all")}
+								disabled={!commands.available("composer.pick.all")}
+							>
+								<span className="composer-summary-text">{compactSummary}</span>
+								{contextUsed === undefined ? null : (
+									<>
+										<span
+											className="sr-only"
+											data-testid="composer-context"
+											title={contextText}
+											aria-label={contextText}
+										>
+											{contextText}
+										</span>
+										<span
+											className="composer-summary-context mono"
+											aria-hidden="true"
+											title={contextText}
+										>
+											{contextShort}
+										</span>
+									</>
+								)}
+								<span className="tri" aria-hidden="true" />
+							</button>
+							{compactContextCompact ? (
+								<button
+									type="button"
+									className="composer-compact"
+									data-testid="composer-compact"
+									disabled={!commands.available("session.compact")}
+									onClick={() => void commands.run("session.compact")}
+								>
+									Compact
+								</button>
+							) : null}
+							{showStop ? (
 								<>
 									<button
 										type="button"
-										className="btn btn-sm composer-queue"
-										onClick={() => void commands.run("composer.queue")}
-										disabled={
-											!commands.available("composer.queue") || harnessDown
-										}
-										data-testid="queue-send"
+										className="btn btn-sm composer-stop"
+										onClick={() => void commands.run("session.stop")}
+										disabled={!commands.available("session.stop")}
+										aria-label="Stop"
+										data-testid="composer-stop"
 									>
-										Queue
+										Stop
 									</button>
-									<button
-										type="button"
-										className="btn btn-sm primary composer-steer"
-										onClick={() => void commands.run("composer.steer")}
-										disabled={
-											!commands.available("composer.steer") || harnessDown
-										}
-										data-testid="steer-send"
-									>
-										Steer
-									</button>
+									{running ? (
+										<>
+											<button
+												type="button"
+												className="btn btn-sm composer-queue"
+												onClick={() => void commands.run("composer.queue")}
+												disabled={
+													!commands.available("composer.queue") ||
+													harnessDown
+												}
+												data-testid="queue-send"
+											>
+												Queue
+											</button>
+											<button
+												type="button"
+												className="btn btn-sm primary composer-steer"
+												onClick={() => void commands.run("composer.steer")}
+												disabled={
+													!commands.available("composer.steer") ||
+													harnessDown
+												}
+												data-testid="steer-send"
+											>
+												Steer
+											</button>
+										</>
+									) : null}
 								</>
-							) : null}
-						</>
-					) : (
+							) : (
+								<button
+									type="button"
+									className="send"
+									onClick={() => void commands.run("composer.send")}
+									disabled={!commands.available("composer.send") || harnessDown}
+									aria-label="Send"
+									data-testid="send"
+								>
+									↑
+								</button>
+							)}
+						</div>
+					</>
+				) : (
+					<div className="composer-bar">
 						<button
 							type="button"
-							className="send"
-							onClick={() => void commands.run("composer.send")}
-							disabled={!commands.available("composer.send") || harnessDown}
-							aria-label="Send"
-							data-testid="send"
+							className="btn btn-sm composer-attach"
+							data-testid="attach"
+							onClick={() => void commands.run("composer.attach")}
+							disabled={!commands.available("composer.attach") || harnessDown}
 						>
-							↑
+							Attach
 						</button>
-					)}
-				</div>
-				{contextUsed === undefined ? null : (
+						<button
+							type="button"
+							className="chip"
+							data-testid="agent-chip"
+							onClick={() => void commands.run("composer.pick.agent")}
+							aria-expanded={picker === "agent"}
+							disabled={!commands.available("composer.pick.agent")}
+						>
+							{chips.agent}
+							<span className="tri" aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							className="chip mono"
+							data-testid="model-chip"
+							onClick={() => void commands.run("composer.pick.model")}
+							aria-expanded={picker === "model"}
+							disabled={!commands.available("composer.pick.model")}
+						>
+							{chips.model}
+							<span className="tri" aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							className="chip"
+							data-testid="effort-chip"
+							onClick={() => void commands.run("composer.pick.effort")}
+							aria-expanded={picker === "model"}
+							disabled={!commands.available("composer.pick.effort")}
+						>
+							{chips.thinking}
+							<span className="tri" aria-hidden="true" />
+						</button>
+						{noteText !== "" ? <span className="composer-note">{noteText}</span> : null}
+						<span className="spacer" />
+						{status !== "" ? (
+							<span
+								className="composer-status mono"
+								role="status"
+								data-testid="composer-status"
+							>
+								{status}
+							</span>
+						) : null}
+						{draftLine !== "" ? (
+							<span className="draft-stamp mono" data-testid="draft-stamp">
+								{draftLine}
+							</span>
+						) : null}
+						{showStop ? (
+							<>
+								<button
+									type="button"
+									className="btn btn-sm composer-stop"
+									onClick={() => void commands.run("session.stop")}
+									disabled={!commands.available("session.stop")}
+									aria-label="Stop"
+									data-testid="composer-stop"
+								>
+									Stop
+								</button>
+								{running ? (
+									<>
+										<button
+											type="button"
+											className="btn btn-sm composer-queue"
+											onClick={() => void commands.run("composer.queue")}
+											disabled={
+												!commands.available("composer.queue") || harnessDown
+											}
+											data-testid="queue-send"
+										>
+											Queue
+										</button>
+										<button
+											type="button"
+											className="btn btn-sm primary composer-steer"
+											onClick={() => void commands.run("composer.steer")}
+											disabled={
+												!commands.available("composer.steer") || harnessDown
+											}
+											data-testid="steer-send"
+										>
+											Steer
+										</button>
+									</>
+								) : null}
+							</>
+						) : (
+							<button
+								type="button"
+								className="send"
+								onClick={() => void commands.run("composer.send")}
+								disabled={!commands.available("composer.send") || harnessDown}
+								aria-label="Send"
+								data-testid="send"
+							>
+								↑
+							</button>
+						)}
+					</div>
+				)}
+				{!compact && contextUsed !== undefined ? (
 					<div className="composer-context-row">
-						<span data-testid="composer-context">
-							{formatContext(contextUsed, contextWindow)}
-						</span>
+						<span data-testid="composer-context">{contextText}</span>
 						{contextWindow !== undefined && contextUsed / contextWindow >= 0.7 ? (
 							<button
 								type="button"
@@ -506,10 +665,10 @@ export function RealComposer({
 							</button>
 						) : null}
 					</div>
-				)}
+				) : null}
 			</div>
 
-			{picker === "model" ? (
+			{!compact && picker === "model" ? (
 				<div
 					className="pop-pick"
 					role="dialog"
@@ -638,7 +797,7 @@ export function RealComposer({
 				</div>
 			) : null}
 
-			{picker === "agent" ? (
+			{!compact && picker === "agent" ? (
 				<div
 					className="pop-pick agent"
 					role="dialog"
@@ -687,6 +846,166 @@ export function RealComposer({
 							<span className="nm">Use the default</span>
 						</button>
 						{staleAgent ? <div className="pp-note">definition is gone</div> : null}
+					</div>
+					<div className="pp-f">
+						<button
+							type="button"
+							data-testid="reset-defaults"
+							onClick={() => void commands.run("composer.reset.pins")}
+						>
+							Reset to defaults
+						</button>
+						<span className="mono" style={{ fontSize: 11.5 }}>
+							{inheritedPinLabel(pins.inherited)}
+						</span>
+					</div>
+				</div>
+			) : null}
+
+			{compact && picker === "all" ? (
+				<div
+					className="pop-pick combined"
+					role="dialog"
+					aria-label="Agent, model and effort"
+					data-testid="composer-sheet"
+				>
+					<div className="pp-h">
+						<span>Agent, model and effort</span>
+						<span>{inheritedPinLabel(pins.inherited)}</span>
+					</div>
+					<div className="pp-combined-body">
+						<section className="pp-sec" aria-label="Agent">
+							<div className="pp-lab">Agent</div>
+							{pins.agents.map((agent) => {
+								const selected = agent.name === chips.agent;
+								return (
+									<button
+										type="button"
+										key={agent.name}
+										className={`pp-row${selected ? " on" : ""}`}
+										onClick={() =>
+											void commands.run("composer.set.agent", {
+												definition: agent.name,
+											})
+										}
+										data-testid={`agent-option-${agent.name}`}
+									>
+										<span className="nm">{agent.name}</span>
+										{selected ? (
+											<span className="ck">✓</span>
+										) : agent.description !== undefined ||
+										  agent.source !== undefined ? (
+											<span className="desc">
+												{agent.description ?? agent.source}
+											</span>
+										) : null}
+									</button>
+								);
+							})}
+							<button
+								type="button"
+								className="pp-row pp-default-row"
+								data-testid="agent-default"
+								onClick={() =>
+									void commands.run("composer.set.agent", { definition: "" })
+								}
+							>
+								<span className="nm">Use the default</span>
+							</button>
+							{staleAgent ? <div className="pp-note">definition is gone</div> : null}
+						</section>
+						<section className="pp-sec" aria-label="Model">
+							<div className="pp-lab">Model</div>
+							<div className="pp-search">
+								<input
+									placeholder="Filter models"
+									value={filter}
+									onChange={(event) => setFilter(event.target.value)}
+									data-testid="model-filter"
+									aria-label="Filter models"
+								/>
+							</div>
+							<button
+								type="button"
+								className="pp-row pp-default-row"
+								data-testid="model-default"
+								onClick={() =>
+									void commands.run("composer.set.model", {
+										provider: "",
+										modelId: "",
+									})
+								}
+							>
+								<span className="nm">Use the default</span>
+							</button>
+							{filteredProviders.map(({ provider, models: groupModels }) => (
+								<div className="pp-group" key={provider.id}>
+									<div className="pp-lab">{provider.name}</div>
+									{groupModels.map((model) => {
+										const value = `${provider.id}/${model.id}`;
+										const selected = value === modelValue;
+										return (
+											<button
+												type="button"
+												key={model.id}
+												className={`pp-row${selected ? " on" : ""}`}
+												onClick={() =>
+													void commands.run("composer.set.model", {
+														provider: provider.id,
+														modelId: model.id,
+													})
+												}
+												data-testid={`model-option-${model.id}`}
+											>
+												<span className="nm">{model.id}</span>
+												{selected ? (
+													<span className="ck">✓</span>
+												) : model.name !== model.id ? (
+													<span className="desc">{model.name}</span>
+												) : null}
+											</button>
+										);
+									})}
+								</div>
+							))}
+							{noMatches ? <div className="pp-row">No matches</div> : null}
+							{staleModel ? <div className="pp-note">not available here</div> : null}
+						</section>
+						<section className="pp-sec" aria-label="Effort">
+							<div className="pp-lab">Effort</div>
+							<div className="seg">
+								{levels.map((level) => (
+									<button
+										type="button"
+										key={level}
+										className={level === currentThinking ? "on" : ""}
+										onClick={() =>
+											void commands.run("composer.set.effort", {
+												thinkingLevel: level,
+											})
+										}
+										data-testid={`effort-${level}`}
+									>
+										{level}
+									</button>
+								))}
+							</div>
+							<button
+								type="button"
+								className="pp-default"
+								data-testid="effort-default"
+								onClick={() =>
+									void commands.run("composer.set.effort", { thinkingLevel: "" })
+								}
+							>
+								Use the default
+							</button>
+							{pins.agent?.thinkingRequested !== undefined &&
+							pins.agent.thinkingRequested !== "" &&
+							pins.agent.thinkingRequested !== currentThinking ? (
+								<div className="pp-note">{`${pins.agent.thinkingRequested} was asked`}</div>
+							) : null}
+						</section>
 					</div>
 					<div className="pp-f">
 						<button

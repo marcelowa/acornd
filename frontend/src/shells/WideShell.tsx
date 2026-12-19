@@ -298,7 +298,30 @@ export function WideShell({
 						</div>
 
 						<div className="rail-list">
-							{realMode ? (
+							{realMode && real.workspaceError !== null ? (
+								<div
+									className="rail-sessions-state err"
+									role="alert"
+									data-testid="rail-sessions-error"
+								>
+									<span dir="auto">{real.workspaceError}</span>
+									<button
+										type="button"
+										className="rail-state-action"
+										onClick={real.retryWorkspace}
+										data-testid="rail-sessions-retry"
+									>
+										Retry
+									</button>
+								</div>
+							) : realMode && real.loadingWorkspace ? (
+								<div
+									className="rail-sessions-state"
+									data-testid="rail-sessions-loading"
+								>
+									Loading sessions…
+								</div>
+							) : realMode ? (
 								showHidden ? (
 									<>
 										<div className="grp">Hidden</div>
@@ -1238,6 +1261,18 @@ export function WideShell({
 							data-testid="session-menu-secrets"
 						>
 							<span>Secrets</span>
+						</button>
+						<button
+							type="button"
+							className="smenu-item"
+							role="menuitem"
+							onClick={() => {
+								setSessionMenu(null);
+								void navigation.open({ kind: "gateways" });
+							}}
+							data-testid="session-menu-gateways"
+						>
+							<span>Gateways…</span>
 						</button>
 						<button
 							type="button"

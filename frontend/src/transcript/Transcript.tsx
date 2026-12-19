@@ -4,6 +4,9 @@ import type { CommandRegistry } from "../commands";
 import { errorDiagnosticCount, toolFoldOf } from "../wire";
 import { Dot, Kbd } from "../components/primitives";
 import { Markdown } from "./markdown";
+import { AnchoredMenu } from "../compact/AnchoredMenu";
+import { KebabIcon } from "../components/icons";
+import type { AnchorRect } from "../lib/anchor";
 
 export function Prose({ text, live = false }: { text: string; live?: boolean }) {
 	return (
@@ -193,18 +196,83 @@ export function ToolBlock({
 }
 
 function EntryActions({
+	id,
 	commands,
 	copyText,
 	forkId,
 	forkAllowed,
 	extra,
+	compact = false,
 }: {
+	id: string;
 	commands: CommandRegistry;
 	copyText: string;
 	forkId: string;
 	forkAllowed: boolean;
 	extra?: ReactNode;
+	compact?: boolean | undefined;
 }) {
+	const [anchor, setAnchor] = useState<AnchorRect | null>(null);
+	if (compact) {
+		return (
+			<div className="entry-actions">
+				{extra}
+				<button
+					type="button"
+					className="hact entry-menu-button"
+					aria-label="Message actions"
+					title="Message actions"
+					aria-haspopup="menu"
+					aria-expanded={anchor !== null}
+					data-testid={`entry-menu-${id}`}
+					onClick={(event) => {
+						const rect = event.currentTarget.getBoundingClientRect();
+						setAnchor({
+							left: rect.left,
+							right: rect.right,
+							top: rect.top,
+							bottom: rect.bottom,
+						});
+					}}
+				>
+					<KebabIcon />
+				</button>
+				{anchor === null ? null : (
+					<AnchoredMenu
+						anchor={anchor}
+						label="Message actions"
+						testId={`entry-menu-popover-${id}`}
+						onClose={() => setAnchor(null)}
+					>
+						<button
+							type="button"
+							role="menuitem"
+							className="mcontext-row"
+							onClick={() => {
+								setAnchor(null);
+								void commands.run("session.copy", { text: copyText });
+							}}
+						>
+							<span>Copy</span>
+						</button>
+						{forkAllowed ? (
+							<button
+								type="button"
+								role="menuitem"
+								className="mcontext-row"
+								onClick={() => {
+									setAnchor(null);
+									void commands.run("session.fork", { at: forkId });
+								}}
+							>
+								<span>Fork</span>
+							</button>
+						) : null}
+					</AnchoredMenu>
+				)}
+			</div>
+		);
+	}
 	return (
 		<div className="entry-actions">
 			{extra}
@@ -243,6 +311,7 @@ function EntryFrame({
 	showActions = true,
 	pending = false,
 	extraActions,
+	compact = false,
 }: {
 	id: string;
 	children: ReactNode;
@@ -254,6 +323,7 @@ function EntryFrame({
 	showActions?: boolean;
 	pending?: boolean;
 	extraActions?: ReactNode;
+	compact?: boolean | undefined;
 }) {
 	const forkAllowed =
 		showFork && !live && id !== "live" && commands.available("session.fork", { at: id });
@@ -267,11 +337,13 @@ function EntryFrame({
 			{children}
 			{showActions && !live ? (
 				<EntryActions
+					id={id}
 					commands={commands}
 					copyText={copyText}
 					forkId={id}
 					forkAllowed={forkAllowed}
 					extra={extraActions}
+					compact={compact}
 				/>
 			) : null}
 		</div>
@@ -292,10 +364,12 @@ export function AssistantEntry({
 	entry,
 	commands,
 	actionsVisible = false,
+	compact = false,
 }: {
 	entry: Extract<EntryView, { kind: "assistant" }>;
 	commands: CommandRegistry;
 	actionsVisible?: boolean;
+	compact?: boolean | undefined;
 }) {
 	const [raw, setRaw] = useState(false);
 	const hasText = entry.blocks.some((block) => block.kind === "text" && block.text !== "");
@@ -319,6 +393,7 @@ export function AssistantEntry({
 			live={live}
 			copyText={copyTextOf(entry)}
 			extraActions={rawToggle}
+			compact={compact}
 		>
 			{entry.blocks.map((block) => {
 				if (block.kind === "thinking")
@@ -422,6 +497,7 @@ export function Transcript({
 	paging,
 	commands,
 	actionsVisible = false,
+	compact = false,
 	working = false,
 	ready = true,
 	opening,
@@ -430,6 +506,7 @@ export function Transcript({
 	paging?: TranscriptPaging;
 	commands: CommandRegistry;
 	actionsVisible?: boolean;
+	compact?: boolean | undefined;
 	working?: boolean;
 	ready?: boolean;
 	opening?: { stage?: string | undefined } | undefined;
@@ -560,6 +637,7 @@ export function Transcript({
 										showActions={!pending}
 										showFork={!pending}
 										pending={pending}
+										compact={compact}
 									>
 										{entry.sender !== undefined ? (
 											<div className="sender" dir="auto" data-testid="sender">
@@ -645,6 +723,7 @@ export function Transcript({
 										entry={entry}
 										commands={commands}
 										actionsVisible={actionsVisible}
+										compact={compact}
 									/>
 								);
 							case "tool": {
@@ -673,6 +752,7 @@ export function Transcript({
 										actionsVisible={actionsVisible}
 										copyText={entry.text}
 										showFork={false}
+										compact={compact}
 									>
 										<div className="notice" dir="auto">
 											{entry.text}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { ProviderInfo, ProviderModel as ProviderCatalogModel } from "../bridge";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
@@ -21,12 +21,16 @@ import { RealRemotePane } from "../settings/RealRemotePane";
 import { RealSecretsPane } from "../settings/RealSecretsPane";
 import { RealUpdatesPane } from "../settings/RealUpdatesPane";
 import { GeneralExtras } from "../settings/GeneralExtras";
+import { PaneLoading } from "../settings/RealPaneShared";
+import { paneKey, paneSnapshot, preloadPane, type SettingsPaneId } from "../settings/loaders";
+import { useSettingsCache } from "../settings/settingsCache";
+import { captureScrollState, restoreScrollState, type ScrollState } from "../lib/scrollMemory";
 import { deriveScopeChain, formatTraceContributes } from "../settings/settingsData";
 import type { ThemeChoice } from "../preferences";
 import { useSettingsWorkspace } from "../workspaceScope";
 import type { SetupPane } from "../settings/setupData";
 
-type Pane = "defaults" | "models" | "agents" | "secrets" | "people" | "remote" | "updates";
+type Pane = SettingsPaneId;
 
 interface ProviderModel {
 	name: string;
@@ -176,14 +180,18 @@ export function Settings({
 	themeChoice,
 	onThemeChange,
 	onOpenUpdate,
+	onOpenGateways,
+	onClose,
 }: {
 	initialPane?: string | undefined;
 	initialWorkspace?: string | undefined;
 	themeChoice?: ThemeChoice | undefined;
 	onThemeChange?: ((choice: ThemeChoice) => void) | undefined;
 	onOpenUpdate?: ((tag?: string) => void) | undefined;
+	onOpenGateways?: (() => void) | undefined;
+	onClose?: (() => void) | undefined;
 } = {}) {
-	const [pane, setPane] = useState<Pane>(() => {
+	const initial: Pane = (() => {
 		const known: readonly string[] = [
 			"defaults",
 			"models",
@@ -196,7 +204,10 @@ export function Settings({
 		return initialPane !== undefined && known.includes(initialPane)
 			? (initialPane as Pane)
 			: "defaults";
-	});
+	})();
+	const [pane, setPane] = useState<Pane>(initial);
+	const [shownPane, setShownPane] = useState<Pane>(initial);
+	const [tick, setTick] = useState(0);
 	const [connectTarget, setConnectTarget] = useState<ProviderInfo | null>(null);
 	const [realCounts, setRealCounts] = useState<Record<RealCountKey, string | undefined>>({
 		agents: undefined,
@@ -209,12 +220,92 @@ export function Settings({
 	const gatewayStore = useGatewayStore();
 	const gatewayId = activeGateway(gatewayStore)?.id;
 	const workspace = useSettingsWorkspace(initialWorkspace);
+	const context = useMemo(() => ({ gatewayId, workspace }), [gatewayId, workspace]);
+	const cache = useSettingsCache();
 	const settings = useProviderSettings(realMode, gatewayId, workspace);
 	const admin = realMode
 		? settings.state?.admin === true || settings.defaultsState?.admin === true
 		: true;
+	const paneRef = useRef<HTMLElement>(null);
+	const scrollRef = useRef(new Map<Pane, ScrollState>());
+	const shownRef = useRef(shownPane);
+	shownRef.current = shownPane;
+
+	const swapShown = useCallback((next: Pane): void => {
+		if (shownRef.current === next) return;
+		const state = captureScrollState(paneRef.current);
+		if (state !== undefined) scrollRef.current.set(shownRef.current, state);
+		shownRef.current = next;
+		setShownPane(next);
+	}, []);
+
+	const isReady = useCallback(
+		(target: Pane): boolean => {
+			if (!realMode) return true;
+			if (target === "people" && !admin && !settings.loading) return true;
+			const snapshot = paneSnapshot(cache, target, context);
+			return snapshot.ready;
+		},
+		[admin, cache, context, realMode, settings.loading],
+	);
+
+	const selectPane = (next: Pane): void => {
+		setPane(next);
+		if (!realMode) {
+			swapShown(next);
+			return;
+		}
+		void preloadPane(cache, next, context);
+		if (isReady(next)) swapShown(next);
+	};
+
+	useEffect(() => {
+		if (!realMode) return;
+		const key = paneKey(pane, context);
+		return cache.subscribe(key, () => setTick((value) => value + 1));
+	}, [cache, context, pane, realMode]);
+
+	useEffect(() => {
+		if (!realMode) {
+			swapShown(pane);
+			return;
+		}
+		if (shownPane === pane) return;
+		void preloadPane(cache, pane, context);
+		if (!isReady(pane)) return;
+		swapShown(pane);
+	}, [cache, context, isReady, pane, realMode, settings.loading, shownPane, swapShown, tick]);
+
+	useEffect(() => {
+		if (!realMode) return;
+		if (pane !== "people" || admin || settings.loading) return;
+		setPane("defaults");
+		swapShown("defaults");
+	}, [admin, pane, realMode, settings.loading, swapShown]);
+
+	useLayoutEffect(() => {
+		restoreScrollState(paneRef.current, scrollRef.current.get(shownPane));
+	}, [shownPane]);
+
+	useEffect(() => {
+		if (onClose === undefined) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (connectTarget !== null || settings.authFlow !== undefined) return;
+			onClose();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [connectTarget, onClose, settings.authFlow]);
+
 	const visiblePane: Pane =
-		realMode && pane === "people" && !admin && !settings.loading ? "defaults" : pane;
+		realMode && shownPane === "people" && !admin && !settings.loading ? "defaults" : shownPane;
+	const targetSnapshot = realMode ? paneSnapshot(cache, pane, context) : undefined;
+	const progressVisible =
+		realMode &&
+		(shownPane !== pane ||
+			targetSnapshot?.loading === true ||
+			((pane === "defaults" || pane === "models") && settings.loading));
 	const setRealCount = useCallback((key: RealCountKey, value: string | undefined) => {
 		setRealCounts((current) =>
 			current[key] === value ? current : { ...current, [key]: value },
@@ -250,54 +341,65 @@ export function Settings({
 	};
 
 	return (
-		<WindowFrame title="Settings">
+		<WindowFrame title="Settings" onClose={onClose}>
 			<>
 				<div className="settings" data-testid="settings">
+					{progressVisible ? (
+						<div
+							className="settings-progress"
+							role="progressbar"
+							aria-label="Loading settings"
+							data-testid="settings-progress"
+						/>
+					) : null}
 					<aside className="side">
 						<div className="sgroup">Session</div>
 						<SideItem
 							label="Defaults"
 							active={pane === "defaults"}
-							onClick={() => setPane("defaults")}
+							onClick={() => selectPane("defaults")}
 						/>
 						<SideItem
 							label="Models & providers"
 							active={pane === "models"}
-							onClick={() => setPane("models")}
+							onClick={() => selectPane("models")}
 						/>
 						<SideItem
 							label="Agents"
 							count={realMode ? realCounts.agents : "4"}
 							active={pane === "agents"}
-							onClick={() => setPane("agents")}
+							onClick={() => selectPane("agents")}
 						/>
 						<div className="sgroup">Access</div>
 						<SideItem
 							label="Secrets"
 							count={realMode ? realCounts.secrets : "3"}
 							active={pane === "secrets"}
-							onClick={() => setPane("secrets")}
+							onClick={() => selectPane("secrets")}
 						/>
 						{admin ? (
 							<SideItem
 								label="People"
 								count={realMode ? realCounts.people : "3"}
 								active={pane === "people"}
-								onClick={() => setPane("people")}
+								onClick={() => selectPane("people")}
 							/>
 						) : null}
 						<div className="sgroup">Install</div>
 						<SideItem
 							label="Remote access"
 							active={pane === "remote"}
-							onClick={() => setPane("remote")}
+							onClick={() => selectPane("remote")}
 						/>
 						<SideItem
 							label="Updates"
 							count={realMode ? realCounts.updates : "1"}
 							active={pane === "updates"}
-							onClick={() => setPane("updates")}
+							onClick={() => selectPane("updates")}
 						/>
+						{onOpenGateways === undefined ? null : (
+							<SideItem label="Gateways" active={false} onClick={onOpenGateways} />
+						)}
 						{webHost ? (
 							<>
 								<div className="sgroup">Browser</div>
@@ -305,7 +407,7 @@ export function Settings({
 							</>
 						) : null}
 					</aside>
-					<section className="pane">
+					<section className="pane" ref={paneRef} aria-busy={progressVisible}>
 						{visiblePane === "defaults" ? (
 							realMode ? (
 								<RealDefaultsPane
@@ -316,9 +418,9 @@ export function Settings({
 									themeChoice={themeChoice}
 									onThemeChange={onThemeChange}
 									onOpenPane={(target) => {
-										if (target === "models") setPane("models");
-										else if (target === "remote") setPane("remote");
-										else if (admin) setPane("people");
+										if (target === "models") selectPane("models");
+										else if (target === "remote") selectPane("remote");
+										else if (admin) selectPane("people");
 									}}
 								/>
 							) : (
@@ -962,9 +1064,7 @@ export function RealDefaultsPane({
 					onOpenPane={(target) => onOpenPane?.(target)}
 				/>
 				{settings.loading && state === null ? (
-					<div className="empty-pane" data-testid="settings-loading">
-						Loading…
-					</div>
+					<PaneLoading testId="settings-loading" />
 				) : state === null ? null : (
 					<>
 						<div className="grid2">
@@ -1373,8 +1473,8 @@ export function RealModelsPane({
 			<PaneHead title="Models & providers" />
 			<RealStatusStrips settings={settings} />
 			{settings.loading && providers.length === 0 && settings.state === null ? (
-				<div className="pane-b" data-testid="settings-loading">
-					<div className="empty-pane">Loading…</div>
+				<div className="pane-b">
+					<PaneLoading testId="settings-loading" />
 				</div>
 			) : (
 				<div

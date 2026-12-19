@@ -1,16 +1,11 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
-import type { PeopleAnswer, Person, ProviderInfo } from "../bridge";
+import type { PeopleAnswer, Person } from "../bridge";
 import { Button, Tag } from "../components/primitives";
-import { parseProviderCatalog } from "../providerData";
 import { personMayRun, personSummaryLine } from "./settingsData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { loadPeople, settingsKeys, type PeopleBook } from "./loaders";
 import { usePaneResource } from "./usePaneResource";
-
-interface PeopleBook {
-	people: PeopleAnswer;
-	catalog: ProviderInfo[];
-}
 
 export function RealPeoplePane({
 	gatewayId,
@@ -21,15 +16,8 @@ export function RealPeoplePane({
 	workspace: string;
 	onCount: (value: string | undefined) => void;
 }) {
-	const resource = usePaneResource<PeopleBook>(
-		`${gatewayId ?? ""}\u0000${workspace}`,
-		async () => {
-			const [people, catalogRaw] = await Promise.all([
-				desktopBridge().listPeople(),
-				desktopBridge().providerCatalog(workspace),
-			]);
-			return { people, catalog: parseProviderCatalog(catalogRaw) };
-		},
+	const resource = usePaneResource<PeopleBook>(settingsKeys.people(gatewayId, workspace), () =>
+		loadPeople(workspace),
 	);
 	const [addOpen, setAddOpen] = useState(false);
 	const [email, setEmail] = useState("");

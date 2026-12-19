@@ -17,47 +17,14 @@ import { KebabIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
 import { CompactGateways } from "../compact/CompactGateways";
 import { CompactRuns } from "../compact/CompactRuns";
 import {
-	CompactSettingsList,
-	CompactSettingsPane,
-	type CompactSettingsPane as SettingsPaneName,
+	COMPACT_PANE_TITLES,
+	CompactSettingsScreen,
+	type CompactSettingsPane,
 } from "../compact/CompactSettings";
 import { CompactSessions } from "../compact/CompactSessions";
 import { CompactWorkspaces } from "../compact/CompactWorkspaces";
 import { SessionMenuSheet } from "../compact/SessionMenuSheet";
-
-const PANE_TITLES: Record<SettingsPaneName, string> = {
-	defaults: "Defaults",
-	models: "Models & providers",
-	agents: "Agents",
-	secrets: "Secrets",
-	people: "People",
-	remote: "Remote access",
-	updates: "Updates",
-};
-
-function useVisualViewportHeight(): number | null {
-	const [height, setHeight] = useState<number | null>(null);
-	useEffect(() => {
-		const update = (): void => {
-			const viewport = window.visualViewport;
-			if (viewport === null || viewport === undefined) {
-				setHeight(null);
-				return;
-			}
-			setHeight(Math.round(viewport.height));
-		};
-		update();
-		window.visualViewport?.addEventListener("resize", update);
-		window.visualViewport?.addEventListener("scroll", update);
-		window.addEventListener("resize", update);
-		return () => {
-			window.visualViewport?.removeEventListener("resize", update);
-			window.visualViewport?.removeEventListener("scroll", update);
-			window.removeEventListener("resize", update);
-		};
-	}, []);
-	return height;
-}
+import type { AnchorRect } from "../lib/anchor";
 
 function ScreenHeader({
 	title,
@@ -185,7 +152,7 @@ function CompactConsole({
 		composerSending,
 		commands,
 	} = controller;
-	const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+	const [sessionMenuAnchor, setSessionMenuAnchor] = useState<AnchorRect | null>(null);
 
 	if (gateway === undefined || gatewayState !== "connected") {
 		return (
@@ -335,7 +302,17 @@ function CompactConsole({
 					className="micon"
 					aria-label="Session menu"
 					title="Session menu"
-					onClick={() => setSessionMenuOpen(true)}
+					aria-haspopup="menu"
+					aria-expanded={sessionMenuAnchor !== null}
+					onClick={(event) => {
+						const rect = event.currentTarget.getBoundingClientRect();
+						setSessionMenuAnchor({
+							left: rect.left,
+							right: rect.right,
+							top: rect.top,
+							bottom: rect.bottom,
+						});
+					}}
 					data-testid="compact-session-menu"
 				>
 					<KebabIcon />
@@ -439,6 +416,7 @@ function CompactConsole({
 								entries={realMode ? real.entries : entries}
 								commands={commands}
 								actionsVisible
+								compact
 								working={realMode ? real.working : false}
 								{...(realMode
 									? {
@@ -504,19 +482,25 @@ function CompactConsole({
 								effort={effort}
 								text={text}
 								onText={setText}
+								compact
 							/>
 						)}
 					</div>
 				</>
 			)}
-			{sessionMenuOpen ? (
+			{sessionMenuAnchor !== null ? (
 				<SessionMenuSheet
 					controller={controller}
 					conversationId={conversationId}
-					onClose={() => setSessionMenuOpen(false)}
+					anchor={sessionMenuAnchor}
+					onClose={() => setSessionMenuAnchor(null)}
 					onSecrets={() => {
-						setSessionMenuOpen(false);
+						setSessionMenuAnchor(null);
 						void navigation.open({ kind: "settings", pane: "secrets" });
+					}}
+					onGateways={() => {
+						setSessionMenuAnchor(null);
+						void navigation.open({ kind: "gateways" });
 					}}
 				/>
 			) : null}
@@ -731,7 +715,6 @@ export function CompactShell({
 	onThemeChange?: ((choice: ThemeChoice) => void) | undefined;
 }) {
 	void layout;
-	const viewportHeight = useVisualViewportHeight();
 	useEffect(() => {
 		if (controller.picker === null) return;
 		const onKey = (event: KeyboardEvent) => {
@@ -742,19 +725,6 @@ export function CompactShell({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [controller.picker, controller.commands]);
-	useEffect(() => {
-		const onFocus = (event: FocusEvent): void => {
-			const target = event.target;
-			if (!(target instanceof HTMLElement)) return;
-			if (target.tagName !== "TEXTAREA" && target.tagName !== "INPUT") return;
-			if (target.closest(".compact-composer-wrap, .msheet, .pdlg") === null) return;
-			window.setTimeout(() => {
-				target.scrollIntoView({ block: "nearest" });
-			}, 40);
-		};
-		document.addEventListener("focusin", onFocus);
-		return () => document.removeEventListener("focusin", onFocus);
-	}, []);
 	const activeWorkspace = useActiveWorkspace();
 	const gatewayStore = controller.gatewayStore;
 	const gatewayName =
@@ -792,50 +762,34 @@ export function CompactShell({
 				route.workspace !== undefined && route.workspace !== ""
 					? route.workspace
 					: activeWorkspace;
-			if (route.pane !== undefined && route.pane in PANE_TITLES) {
-				const pane = route.pane as SettingsPaneName;
-				content = (
-					<div className="compact-screen">
-						<ScreenHeader
-							title={PANE_TITLES[pane]}
-							subtitle={gatewayName}
-							onBack={back}
-						/>
-						<CompactSettingsPane
-							pane={pane}
-							gatewayId={gatewayId}
-							workspace={settingsWorkspace}
-							themeChoice={themeChoice}
-							onThemeChange={onThemeChange}
-							onOpenPane={(target) =>
-								void navigation.open({ kind: "settings", pane: target })
-							}
-							onOpenReleases={() => void navigation.open({ kind: "update" })}
-						/>
-					</div>
-				);
-			} else {
-				content = (
-					<div className="compact-screen">
-						<ScreenHeader title="Settings" subtitle={gatewayName} onBack={back} />
-						<CompactSettingsList
-							workspace={settingsWorkspace}
-							gatewayId={gatewayId}
-							onOpen={(pane) => void navigation.open({ kind: "settings", pane })}
-							onSignOut={
-								desktopBridge().kind === "web"
-									? async () => {
-											await desktopBridge().signOut();
-											window.dispatchEvent(
-												new Event("acornd:session-changed"),
-											);
-										}
-									: undefined
-							}
-						/>
-					</div>
-				);
-			}
+			const pane: CompactSettingsPane | undefined =
+				route.pane !== undefined && route.pane in COMPACT_PANE_TITLES
+					? (route.pane as CompactSettingsPane)
+					: undefined;
+			content = (
+				<CompactSettingsScreen
+					pane={pane}
+					gatewayId={gatewayId}
+					gatewayName={gatewayName}
+					workspace={settingsWorkspace}
+					themeChoice={themeChoice}
+					onThemeChange={onThemeChange}
+					onOpenPane={(target) =>
+						void navigation.open({ kind: "settings", pane: target })
+					}
+					onOpenReleases={() => void navigation.open({ kind: "update" })}
+					onOpenGateways={() => void navigation.open({ kind: "gateways" })}
+					onBack={back}
+					onSignOut={
+						desktopBridge().kind === "web"
+							? async () => {
+									await desktopBridge().signOut();
+									window.dispatchEvent(new Event("acornd:session-changed"));
+								}
+							: undefined
+					}
+				/>
+			);
 			break;
 		}
 		case "workspaces":
@@ -898,11 +852,7 @@ export function CompactShell({
 	}
 
 	return (
-		<div
-			className="compact"
-			data-testid="compact-shell"
-			style={viewportHeight === null ? undefined : { height: `${viewportHeight}px` }}
-		>
+		<div className="compact" data-testid="compact-shell">
 			{content}
 			<GlobalSheets controller={controller} />
 		</div>

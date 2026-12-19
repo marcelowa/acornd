@@ -5794,3 +5794,477 @@ html.preview-fixture .think-copy {
 .release-screen .card {
 	padding: 14px;
 }
+
+/* ---------- keyboard inset, compact composer and contextual menus ---------- */
+.compact .compact-composer-wrap {
+	padding: 8px 10px calc(8px + var(--keyboard-inset, 0px));
+}
+.compact .msheet {
+	bottom: var(--keyboard-inset, 0px);
+	max-height: calc(92dvh - var(--keyboard-inset, 0px));
+}
+.compact .msheet.tall {
+	height: calc(86dvh - var(--keyboard-inset, 0px));
+}
+.compact .composer-wrap .pop-pick {
+	bottom: var(--keyboard-inset, 0px);
+	max-height: calc(86dvh - var(--keyboard-inset, 0px));
+}
+.compact .pdlg {
+	bottom: var(--keyboard-inset, 0px);
+	max-height: calc(86dvh - var(--keyboard-inset, 0px));
+}
+.compact .mfooter {
+	padding-bottom: calc(10px + var(--keyboard-inset, 0px));
+}
+.compact .composer-bar {
+	flex-wrap: nowrap;
+	min-width: 0;
+}
+.compact .composer-bar-compact {
+	gap: 6px;
+}
+.compact .compact-attach {
+	width: 36px;
+	min-width: 36px;
+	height: 36px;
+	min-height: 36px;
+	padding: 0;
+	flex: none;
+	display: grid;
+	place-items: center;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--raised);
+	color: var(--fg-dim);
+}
+.compact .compact-attach .mscan-icon {
+	width: 17px;
+	height: 17px;
+}
+.compact .composer-summary {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 36px;
+	min-height: 36px;
+	padding: 0 8px 0 10px;
+	overflow: hidden;
+	text-align: left;
+}
+.compact .composer-summary-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+}
+.compact .composer-summary-context {
+	flex: none;
+	font-size: 10px;
+	color: var(--fg-faint);
+	white-space: nowrap;
+}
+.compact .composer-summary .tri {
+	flex: none;
+}
+.compact .composer-meta-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	flex-wrap: nowrap;
+	overflow: hidden;
+	margin: 0 2px 4px;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: var(--fg-faint);
+	white-space: nowrap;
+}
+.compact .composer-meta-row .composer-status,
+.compact .composer-meta-row .draft-stamp,
+.compact .composer-meta-row .composer-note {
+	order: initial;
+	flex: none;
+	font-size: 10.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.compact .composer-meta-row .draft-stamp {
+	flex: 0 1 auto;
+}
+.compact .composer-bar .send {
+	margin-left: 0;
+	flex: none;
+}
+.compact .composer-bar .composer-compact {
+	flex: none;
+	height: 36px;
+	min-height: 36px;
+	padding: 0 8px;
+	font-size: 11px;
+	white-space: nowrap;
+}
+.compact .composer-bar .composer-stop,
+.compact .composer-bar .composer-queue,
+.compact .composer-bar .composer-steer {
+	flex: none;
+	min-height: 36px;
+	height: 36px;
+	padding: 0 8px;
+	font-size: 11.5px;
+	margin-left: 0;
+}
+.compact .composer-wrap .pop-pick.combined {
+	max-height: calc(86dvh - var(--keyboard-inset, 0px));
+}
+.compact .pop-pick.combined .pp-combined-body {
+	overflow-y: auto;
+	min-height: 0;
+}
+.compact .pop-pick.combined .pp-sec {
+	padding: 4px 8px 8px;
+}
+.compact .pop-pick.combined .pp-search {
+	padding: 4px 0 6px;
+}
+.compact .pop-pick.combined .pp-group {
+	margin-top: 2px;
+}
+.compact .pop-pick.combined .pp-group .pp-lab {
+	padding: 6px 4px 2px;
+}
+.compact .pop-pick.combined .seg {
+	margin: 4px 0 6px;
+}
+
+.compact .mscr-scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 29;
+	background: transparent;
+}
+.compact .mcontext {
+	position: fixed;
+	z-index: 30;
+	padding: 6px 0;
+	max-height: calc(100dvh - 16px);
+	overflow-y: auto;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--panel);
+	color: var(--fg);
+	box-shadow: 0 18px 42px color-mix(in srgb, var(--bg) 55%, transparent);
+}
+.compact .mcontext-head {
+	padding: 8px 14px 4px;
+	font-size: 12px;
+	color: var(--fg-faint);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.compact .mcontext-row {
+	width: 100%;
+	min-height: 48px;
+	padding: 0 14px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	border: 0;
+	background: transparent;
+	color: var(--fg);
+	font-size: 14px;
+	text-align: left;
+}
+.compact .mcontext-row + .mcontext-row {
+	border-top: 1px solid var(--line-soft);
+}
+.compact .mcontext-row:disabled {
+	opacity: 0.45;
+}
+.compact .mcontext-row.danger {
+	color: var(--err);
+}
+.compact .mcontext-row .spacer {
+	flex: 1;
+}
+.compact .mcontext-sep {
+	height: 1px;
+	margin: 4px 0;
+	background: var(--line-soft);
+}
+
+/* ---------- compact sessions header, loading and workspace sheet footer ---------- */
+.compact .compact-sessions-head {
+	gap: 6px;
+}
+.compact .compact-sessions-head .compact-workspace-switcher {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: auto;
+	justify-content: flex-start;
+}
+.compact .compact-sessions-head .compact-workspace-switcher > span:not(.mav):not(.tri) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.compact .compact-sessions-head .micon {
+	flex: none;
+}
+.compact .msheet-gateway-footer {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	width: 100%;
+}
+.compact .msheet-footer:has(.msheet-gateway-footer) {
+	padding: 8px 12px;
+}
+.compact .msheet-gateway-footer .gw-current {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	color: var(--fg-dim);
+}
+.compact .msrow-skeleton {
+	height: 62px;
+	pointer-events: none;
+	align-items: center;
+}
+.compact .msrow-skeleton .skeleton-line {
+	display: block;
+	width: 58%;
+	height: 12px;
+	border-radius: 4px;
+	background: var(--raised);
+}
+.compact .compact-sessions-loading .mempty {
+	flex: none;
+	padding: 16px 14px 8px;
+}
+
+/* ---------- settings shell progress, skeleton, scroll and compact secrets ---------- */
+.settings {
+	position: relative;
+}
+.settings-progress {
+	position: absolute;
+	top: 0;
+	left: 236px;
+	right: 0;
+	height: 2px;
+	z-index: 5;
+	overflow: hidden;
+	background: var(--accent-soft);
+}
+.settings-progress::after,
+.compact .mscreen-progress::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	width: 35%;
+	background: var(--accent);
+	animation: settings-progress-slide 1.1s ease-in-out infinite;
+}
+@keyframes settings-progress-slide {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(330%);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.settings-progress::after,
+	.compact .mscreen-progress::after {
+		animation: none;
+		width: 100%;
+		opacity: 0.6;
+	}
+}
+.pane-b {
+	min-height: 320px;
+}
+.pane-skeleton {
+	height: 280px;
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 4px 0;
+}
+.pane-skeleton-line {
+	height: 16px;
+	border-radius: 6px;
+	background: var(--raised);
+}
+.pane-skeleton-line.short {
+	width: 45%;
+}
+.titlebar-close {
+	margin-left: auto;
+	width: 28px;
+	height: 28px;
+	display: grid;
+	place-items: center;
+	border: 0;
+	background: transparent;
+	color: var(--fg-dim);
+}
+.rail-sessions-state {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 14px 12px;
+	font-size: 12px;
+	color: var(--fg-faint);
+}
+.rail-sessions-state.err {
+	color: var(--err);
+	flex-wrap: wrap;
+}
+.rail-state-action {
+	margin-left: auto;
+	padding: 2px 8px;
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	background: transparent;
+	color: var(--fg-dim);
+	font-size: 11px;
+}
+
+.compact .mscreen-head {
+	position: relative;
+}
+.compact .mscreen-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	overflow: hidden;
+	background: var(--accent-soft);
+}
+.compact .compact-settings-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	padding: 12px 0 0;
+}
+.compact .compact-settings-list {
+	padding-bottom: 12px;
+}
+.compact .compact-settings-scroll .compact-pane {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+	padding: 0;
+}
+.compact .compact-settings-scroll .compact-pane-inner {
+	flex: 1;
+	min-height: 100%;
+	display: flex;
+	flex-direction: column;
+}
+.compact .compact-settings-scroll .compact-pane .pane-b {
+	flex: 1;
+	min-height: 320px;
+	overflow-y: auto;
+	padding: 12px;
+}
+.compact .msecret-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 10px;
+	min-width: 0;
+}
+.compact .msecret-card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 10px 12px;
+}
+.compact .msecret-top {
+	display: flex;
+	align-items: flex-start;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+}
+.compact .msecret-top .info {
+	flex: 1;
+	min-width: 0;
+}
+.compact .msecret-top .info .nm {
+	font-size: 13px;
+	color: var(--fg);
+	overflow-wrap: anywhere;
+}
+.compact .msecret-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	font-size: 11.5px;
+	color: var(--fg-faint);
+	overflow-wrap: anywhere;
+}
+.compact .msecret-facts {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+}
+.compact .msecret-mask {
+	flex: none;
+	font-size: 13px;
+	letter-spacing: 1px;
+	color: var(--fg-dim);
+}
+.compact .msecret-facts .mbtn {
+	min-height: 32px;
+	height: 32px;
+	padding: 0 8px;
+	font-size: 11.5px;
+}
+.compact .msecret-card .mperson-meta {
+	font-size: 11px;
+	color: var(--fg-faint);
+}
+.compact .msecret-card .secret-actions {
+	justify-content: flex-start;
+}
+.compact .msecret-card .secret-actions .btn-sm {
+	min-height: 36px;
+	height: 36px;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}

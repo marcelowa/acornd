@@ -37,6 +37,8 @@ import { activeGateway, useGatewayStore } from "./gateways";
 import { useThemePreference } from "./preferences";
 import { useUpdates } from "./useUpdates";
 import { ReleasePage } from "./views/ReleaseScreen";
+import { SettingsCacheProvider } from "./settings/settingsCache";
+import { installFocusedFieldVisibility } from "./lib/keyboard";
 
 function viewForLocation(kind: "preview" | "tauri" | "web"): string {
 	const search = new URLSearchParams(window.location.search);
@@ -242,17 +244,22 @@ function AppBody() {
 		return {
 			async open(target: RouteTarget): Promise<void> {
 				if (layoutRef.current === "wide") {
-					const windowName = routeTargetToWindow(target);
-					if (windowName !== null) {
-						await bridge.openWindow(windowName);
-					} else if (bridge.kind === "web") {
+					if (bridge.kind === "web") {
+						const previous = routeStackRef.current;
+						const top = previous[previous.length - 1];
+						if (top !== undefined && sameTarget(top, target)) return;
+						const next = [...previous, target];
 						const path = withBasePath(
 							import.meta.env.BASE_URL ?? "/",
 							routeTargetToPath(target),
 						);
-						window.history.pushState({}, "", path);
-						window.dispatchEvent(new PopStateEvent("popstate"));
+						window.history.pushState({ acorndStack: next }, "", path);
+						updateStack(next);
 						return;
+					}
+					const windowName = routeTargetToWindow(target);
+					if (windowName !== null) {
+						await bridge.openWindow(windowName);
 					}
 					setRouteStack((previous) => [...previous, target]);
 					return;
@@ -274,7 +281,32 @@ function AppBody() {
 				}
 			},
 			async back(): Promise<void> {
-				if (layoutRef.current === "wide") return;
+				if (layoutRef.current === "wide") {
+					if (bridge.kind !== "web") return;
+					const previous = routeStackRef.current;
+					if (previous.length <= 1) return;
+					const state =
+						typeof window.history.state === "object" && window.history.state !== null
+							? (window.history.state as Record<string, unknown>)
+							: {};
+					if (state.acorndInitial !== true) {
+						window.history.back();
+						return;
+					}
+					const next = previous.slice(0, -1);
+					const top = next[next.length - 1] ?? { kind: "console" };
+					const path = withBasePath(
+						import.meta.env.BASE_URL ?? "/",
+						routeTargetToPath(top),
+					);
+					window.history.replaceState(
+						{ ...state, acorndStack: next, acorndInitial: true },
+						"",
+						path,
+					);
+					updateStack(next);
+					return;
+				}
 				if (bridge.kind === "web") {
 					if (routeStackRef.current.length > 1) window.history.back();
 					return;
@@ -306,6 +338,8 @@ function AppBody() {
 		gatewayId,
 		controller.realMode ? controller.real.updateSummary : undefined,
 	);
+
+	useEffect(() => installFocusedFieldVisibility(), []);
 
 	useEffect(() => {
 		void desktopBridge()
@@ -384,7 +418,7 @@ function AppBody() {
 				: {};
 		if (!Array.isArray(state.acorndStack)) {
 			window.history.replaceState(
-				{ ...state, acorndStack: routeStackRef.current },
+				{ ...state, acorndStack: routeStackRef.current, acorndInitial: true },
 				"",
 				window.location.href,
 			);
@@ -593,6 +627,15 @@ function AppBody() {
 		) : null;
 	const visibleView = bridgeKind === "web" && view === "onboarding" ? "" : view;
 
+	const closeWideSettings = (): void => {
+		const bridge = desktopBridge();
+		if (bridge.kind === "web") {
+			void navigation.back();
+			return;
+		}
+		void bridge.closeWindow();
+	};
+
 	let content: ReactNode;
 	if (currentRoute.kind === "update") {
 		const tag = currentRoute.tag ?? "";
@@ -663,6 +706,8 @@ function AppBody() {
 								: { kind: "update", tag },
 						)
 					}
+					onOpenGateways={() => void navigation.open({ kind: "gateways" })}
+					onClose={closeWideSettings}
 				/>
 				{shortcutSheet}
 			</>
@@ -711,5 +756,5 @@ function AppBody() {
 		);
 	}
 
-	return content;
+	return <SettingsCacheProvider>{content}</SettingsCacheProvider>;
 }
