@@ -550,6 +550,12 @@ export class SandboxExecutionEnv implements ExecutionEnv {
 		return ok(undefined);
 	}
 
+	async flushDir(_path: string, _context: Context): Promise<Result<void, FileError>> {
+		// Writes, renames and removes are complete when the engine returns, so there is no
+		// directory entry left in a buffer of ours.
+		return ok(undefined);
+	}
+
 	async renameFile(
 		sourcePath: string,
 		destinationPath: string,
