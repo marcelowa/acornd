@@ -148,7 +148,7 @@ function matchRule(script: Script, request: string): ScriptRule | undefined {
 
 /** A diagram reply, and a reply wearing the other two forms a message can ask for: a callout and
  * a checklist. The fences a request mentions decide the answer; this provider exists so the
- * interface can be exercised without a model, and `tools/check-ui.mjs` leans on both sentences. */
+ * interface can be exercised without a model, and the frontend journey tests lean on both sentences. */
 const DIAGRAM_REPLY = [
 	"Here is the shape of it:",
 	"",
@@ -211,8 +211,8 @@ const VISUAL_REPLY = [
 	"And where they live:",
 	"",
 	"```tree",
-	"ui/src/chart.tsx",
-	"ui/src/chart.css",
+	"frontend/src/transcript/chart.tsx",
+	"frontend/src/transcript/spark.tsx",
 	"```",
 	"",
 	"And how it moved:",

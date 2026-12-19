@@ -1370,7 +1370,8 @@ func (v view) lastPersonMessage() string {
 }
 
 type view struct {
-	Entries []entry `json:"entries"`
+	Entries []entry                    `json:"entries"`
+	Docs    map[string]json.RawMessage `json:"docs,omitempty"`
 }
 
 // text is everything the entry says, whichever shape it is in: a user message's string, an

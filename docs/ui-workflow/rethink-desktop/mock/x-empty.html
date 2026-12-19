@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>X — first session, empty</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>acornd</b><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span>09:12</span></div>
+			</div>
+
+			<div class="win" style="top: 100px">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">acornd — Personal</div>
+					<div class="right"></div>
+				</div>
+
+				<div class="body">
+					<aside class="rail w256">
+						<div class="rail-head">
+							<div class="wsbar">
+								<div class="av">P</div>
+								<div class="n">Personal</div>
+								<span class="tri"></span>
+							</div>
+							<div class="rail-tools">
+								<div class="search" style="flex: 1"><span>Search sessions</span><span class="kbd">⌘F</span></div>
+							</div>
+						</div>
+
+						<div class="rail-list"></div>
+
+						<div class="rail-foot">
+							<div class="row" style="flex-direction: row; justify-content: flex-start; gap: 8px; color: var(--fg-dim)">
+								<span class="cross" style="opacity: 0.7"></span><span style="font-size: 12px">New session</span>
+							</div>
+						</div>
+					</aside>
+
+					<main class="conv" style="align-items: center; justify-content: center">
+						<div class="empty-main">
+							<div class="em-t">No sessions yet</div>
+							<div class="btn primary">New session</div>
+						</div>
+					</main>
+				</div>
+
+				<div class="statusbar">
+					<span class="live">● sse connected</span><span>127.0.0.1:7777</span><span>ws personal</span>
+					<span class="spacer"></span>
+					<span>0 runs</span><span>today $0.00</span><span>09:12</span>
+				</div>
+			</div>
+
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="w2-key-models.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 33 of 40">33 / 40</span>
+<a class="wnav-btn" data-nav-next href="x2-states.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'w2-key-models.html', next = 'x2-states.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

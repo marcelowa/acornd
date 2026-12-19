@@ -1,0 +1,810 @@
+# One build workflow for pull request test builds and v* version releases.
+# It stays separate from ci.yml so platform builds run beside the tests.
+#
+# Artifact rules (docs/engineering/builds.md):
+# - handoff artifacts stay 1 day and are deleted by the cleanup job after publish;
+# - platform deliverables go straight to the draft release, never to an artifact;
+# - failure debug logs upload only on failure with retention-days 3;
+# - no signing keys, certificates, keystores or tokens are ever artifacts.
+# The repository artifact and log retention setting (<= 14 days) is an owner setting.
+name: build
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "frontend/**"
+      - "desktop/**"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/pr-close.yml"
+      - ".github/scripts/**"
+      - "Makefile"
+  push:
+    tags:
+      - "v*"
+
+# A newer commit on a pull request cancels the older build; a tag release is
+# never cancelled by another tag push.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-26.04
+    outputs:
+      app_version: ${{ steps.version.outputs.app_version }}
+      human_version: ${{ steps.version.outputs.human_version }}
+      gateway_version: ${{ steps.version.outputs.gateway_version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      release_title: ${{ steps.version.outputs.release_title }}
+      channel: ${{ steps.version.outputs.channel }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      source_sha: ${{ steps.version.outputs.source_sha }}
+      pr_number: ${{ steps.version.outputs.pr_number }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Compute the version and channel
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash .github/scripts/version.sh >> "$GITHUB_OUTPUT"
+
+  frontend:
+    # One frontend build per run, at base "/". Every client job reuses it.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the interface
+        env:
+          ACORND_BASE: /
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  worker:
+    # Sources only: the gateway installs dependencies on first boot.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Pack the worker sources
+        run: tar -czf worker.tar.gz -C worker package.json bun.lock src
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worker-sources
+          path: worker.tar.gz
+          retention-days: 1
+
+  gateway:
+    # All four OS/arch legs cross-build on Linux, CGO off, with the release
+    # version stamped the way the update check reads it.
+    needs: [meta, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: gateway/go.mod
+          cache-dependency-path: gateway/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Embed the interface
+        run: |
+          mkdir -p gateway/web/dist
+          find gateway/web/dist -mindepth 1 ! -name .gitkeep -delete
+          cp -R frontend/dist/. gateway/web/dist/
+          touch gateway/web/dist/.gitkeep
+      - name: Build the gateway binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GATEWAY_VERSION: ${{ needs.meta.outputs.gateway_version }}
+        run: |
+          cd gateway
+          CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
+            -ldflags "-X github.com/marcelowa/acornd/gateway/internal/update.BuildVersion=$GATEWAY_VERSION" \
+            -o "../acornd-$GOOS-$GOARCH" ./cmd/acornd
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gateway-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: acornd-${{ matrix.goos }}-${{ matrix.goarch }}
+          retention-days: 1
+
+  draft:
+    # The draft is created once before any platform uploads to it.
+    needs: [meta]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          fetch-tags: true
+          sparse-checkout: .github
+      - name: Create or replace the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          SOURCE_SHA: ${{ needs.meta.outputs.source_sha }}
+          TITLE: ${{ needs.meta.outputs.release_title }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: bash .github/scripts/draft-release.sh
+
+  linux-desktop:
+    needs: [meta, frontend, draft]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Install Linux desktop libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf rpm
+      - name: Install desktop dependencies
+        run: cd desktop && npm ci
+      - name: Build the Linux bundles
+        id: build
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          set -o pipefail
+          echo "signed=false" >> "$GITHUB_OUTPUT"
+          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          cd desktop
+          npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Collect the Linux packages
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          mkdir -p dist
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          appimages=("$bundle"/appimage/*.AppImage)
+          debs=("$bundle"/deb/*.deb)
+          rpms=("$bundle"/rpm/*.rpm)
+          if [ ${#appimages[@]} -eq 0 ] || [ ${#debs[@]} -eq 0 ] || [ ${#rpms[@]} -eq 0 ]; then
+            echo "::error::expected AppImage, deb and rpm bundles from Tauri"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          cp "${appimages[0]}" "dist/acornd-${APP_VERSION}-linux-amd64.AppImage"
+          cp "${debs[0]}" "dist/acornd-${APP_VERSION}-linux-amd64.deb"
+          cp "${rpms[0]}" "dist/acornd-${APP_VERSION}-linux-amd64.rpm"
+      - name: Upload the Linux packages to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+        run: gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-linux-desktop
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  windows-desktop:
+    needs: [meta, frontend, draft]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Install desktop dependencies
+        shell: bash
+        run: cd desktop && npm ci
+      - name: Build the Windows installer
+        id: build
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          set -o pipefail
+          echo "signed=false" >> "$GITHUB_OUTPUT"
+          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          cd desktop
+          npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Collect the Windows installer
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          mkdir -p dist
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          exes=("$bundle"/nsis/*.exe)
+          if [ ${#exes[@]} -eq 0 ]; then
+            echo "::error::expected an NSIS .exe installer from Tauri"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          cp "${exes[0]}" "dist/acornd-${APP_VERSION}-windows-x64-setup.exe"
+      - name: Upload the Windows installer to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+        run: gh release upload "$TAG" dist/*.exe --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-windows-desktop
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  macos-arm64:
+    needs: [meta, frontend, draft]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Install desktop dependencies
+        run: cd desktop && npm ci
+      - name: Build the macOS arm64 app and dmg
+        id: build
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SECRET_APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+        run: |
+          set -o pipefail
+          signed=false
+          if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+            if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
+            if [ -n "$SECRET_APPLE_ID" ]; then export APPLE_ID="$SECRET_APPLE_ID"; fi
+            if [ -n "$SECRET_APPLE_PASSWORD" ]; then export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"; fi
+            if [ -n "$SECRET_APPLE_TEAM_ID" ]; then export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"; fi
+            if [ -n "$SECRET_APPLE_API_KEY" ]; then export APPLE_API_KEY="$SECRET_APPLE_API_KEY"; fi
+            if [ -n "$SECRET_APPLE_API_ISSUER" ]; then export APPLE_API_ISSUER="$SECRET_APPLE_API_ISSUER"; fi
+            if [ -n "$SECRET_APPLE_API_KEY_PATH" ]; then export APPLE_API_KEY_PATH="$SECRET_APPLE_API_KEY_PATH"; fi
+            signed=true
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          cd desktop
+          npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Upload the macos-arm64 dmg to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          mkdir -p dist
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=("$bundle"/dmg/*.dmg)
+          if [ ${#dmgs[@]} -eq 0 ]; then
+            echo "::error::expected a .dmg from Tauri"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          cp "${dmgs[0]}" "dist/acornd-${APP_VERSION}-macos-arm64.dmg"
+          gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-arm64.dmg" --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-macos-arm64
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  macos-intel:
+    needs: [meta, frontend, draft]
+    runs-on: macos-15-intel
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Install desktop dependencies
+        run: cd desktop && npm ci
+      - name: Build the macOS Intel app and dmg
+        id: build
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SECRET_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SECRET_APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+        run: |
+          set -o pipefail
+          signed=false
+          if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
+            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
+            export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+            if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
+            if [ -n "$SECRET_APPLE_ID" ]; then export APPLE_ID="$SECRET_APPLE_ID"; fi
+            if [ -n "$SECRET_APPLE_PASSWORD" ]; then export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"; fi
+            if [ -n "$SECRET_APPLE_TEAM_ID" ]; then export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"; fi
+            if [ -n "$SECRET_APPLE_API_KEY" ]; then export APPLE_API_KEY="$SECRET_APPLE_API_KEY"; fi
+            if [ -n "$SECRET_APPLE_API_ISSUER" ]; then export APPLE_API_ISSUER="$SECRET_APPLE_API_ISSUER"; fi
+            if [ -n "$SECRET_APPLE_API_KEY_PATH" ]; then export APPLE_API_KEY_PATH="$SECRET_APPLE_API_KEY_PATH"; fi
+            signed=true
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          cd desktop
+          npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Upload the macos-intel dmg to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: |
+          mkdir -p dist
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=("$bundle"/dmg/*.dmg)
+          if [ ${#dmgs[@]} -eq 0 ]; then
+            echo "::error::expected a .dmg from Tauri"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          cp "${dmgs[0]}" "dist/acornd-${APP_VERSION}-macos-x64.dmg"
+          gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-x64.dmg" --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-macos-intel
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  android:
+    needs: [meta, frontend, draft]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.13846066"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/gen/android/**/*.gradle*', 'desktop/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Install desktop dependencies
+        run: cd desktop && npm ci
+      - name: Build the Android packages
+        id: build
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          NDK_VERSION: 29.0.13846066
+        run: |
+          set -o pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          export ANDROID_NDK_HOME="$NDK_HOME"
+          export PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          echo "signed=false" >> "$GITHUB_OUTPUT"
+          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          cd desktop
+          if [ "$CHANNEL" = "release" ]; then
+            npx tauri android build --ci --apk --aab --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+          else
+            npx tauri android build --ci --debug --apk --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+          fi
+      - name: Upload the Android packages to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+        run: |
+          mkdir -p dist
+          if [ "$CHANNEL" = "release" ]; then
+            apk=$(find desktop/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+            aab=$(find desktop/src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' | head -n 1)
+            if [ -z "$apk" ] || [ -z "$aab" ]; then
+              echo "::error::expected an APK and an AAB from Tauri"
+              find desktop/src-tauri/gen/android/app/build/outputs -type f || true
+              exit 1
+            fi
+            cp "$apk" "dist/acornd-${APP_VERSION}-android.apk"
+            cp "$aab" "dist/acornd-${APP_VERSION}-android.aab"
+          else
+            apk=$(find desktop/src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+            if [ -z "$apk" ]; then
+              echo "::error::expected a debug APK from Tauri"
+              find desktop/src-tauri/gen/android/app/build/outputs -type f || true
+              exit 1
+            fi
+            cp "$apk" "dist/acornd-${APP_VERSION}-android-debug.apk"
+          fi
+          gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-android
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  ios:
+    needs: [meta, frontend, draft]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+      - name: Install desktop dependencies
+        run: cd desktop && npm ci
+      - name: Initialize the iOS project if absent
+        run: |
+          if [ ! -d desktop/src-tauri/gen/apple ]; then
+            cd desktop
+            npx tauri ios init --ci
+          fi
+      - name: Build iOS
+        id: build
+        env:
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          SECRET_IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          SECRET_IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          SECRET_IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+          SECRET_APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+        run: |
+          set -o pipefail
+          signed=false
+          # CFBundleVersion only accepts dot-separated numbers, so the iOS
+          # override keeps the numeric base while the top-level version still
+          # carries the PR number and short SHA.
+          base_version="${APP_VERSION%%-*}"
+          CONFIG_JSON=$(printf '{"version":"%s","bundle":{"iOS":{"bundleVersion":"%s"}},"build":{"beforeBuildCommand":""}}' "$APP_VERSION" "$base_version")
+          cd desktop
+          if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_IOS_CERTIFICATE" ] && [ -n "$SECRET_IOS_CERTIFICATE_PASSWORD" ] && [ -n "$SECRET_IOS_MOBILE_PROVISION" ]; then
+            export IOS_CERTIFICATE="$SECRET_IOS_CERTIFICATE"
+            export IOS_CERTIFICATE_PASSWORD="$SECRET_IOS_CERTIFICATE_PASSWORD"
+            export IOS_MOBILE_PROVISION="$SECRET_IOS_MOBILE_PROVISION"
+            if [ -n "$SECRET_APPLE_DEVELOPMENT_TEAM" ]; then export APPLE_DEVELOPMENT_TEAM="$SECRET_APPLE_DEVELOPMENT_TEAM"; fi
+            npx tauri ios build --ci --target aarch64 --export-method app-store-connect --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+            signed=true
+          else
+            npx tauri ios build --ci --debug --target aarch64-sim --no-sign --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+      - name: Upload the iOS build to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          SIGNED: ${{ steps.build.outputs.signed }}
+        run: |
+          mkdir -p dist
+          if [ "$SIGNED" = "true" ]; then
+            ipa=$(find desktop/src-tauri/gen/apple/build -type f -name '*.ipa' | head -n 1)
+            if [ -z "$ipa" ]; then
+              echo "::error::expected a signed .ipa from Tauri"
+              find desktop/src-tauri/gen/apple/build -maxdepth 5 -type f || true
+              exit 1
+            fi
+            cp "$ipa" "dist/acornd-${APP_VERSION}-ios.ipa"
+          else
+            app=$(find desktop/src-tauri/gen/apple/build -type d -name '*.app' | head -n 1)
+            if [ -z "$app" ]; then
+              echo "::error::expected a simulator .app from Tauri"
+              find desktop/src-tauri/gen/apple/build -maxdepth 6 -type d || true
+              exit 1
+            fi
+            dist_abs="$PWD/dist"
+            (cd "$(dirname "$app")" && zip -qry "$dist_abs/acornd-${APP_VERSION}-ios-simulator.zip" "$(basename "$app")")
+          fi
+          gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-ios
+          path: build.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  publish:
+    needs: [meta, draft, gateway, worker, linux-desktop, windows-desktop, macos-arm64, macos-intel, android, ios]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.source_sha }}
+          fetch-depth: 1
+          fetch-tags: true
+          sparse-checkout: .github
+      - name: Download gateway binaries for a version release
+        if: needs.meta.outputs.channel == 'release'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: gateway-*
+          path: dist
+          merge-multiple: true
+      - name: Download worker sources for a version release
+        if: needs.meta.outputs.channel == 'release'
+        uses: actions/download-artifact@v8
+        with:
+          name: worker-sources
+          path: dist
+      - name: Write checksums, notes and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          HUMAN_VERSION: ${{ needs.meta.outputs.human_version }}
+          SOURCE_SHA: ${{ needs.meta.outputs.source_sha }}
+          TITLE: ${{ needs.meta.outputs.release_title }}
+          PR_NUMBER: ${{ needs.meta.outputs.pr_number }}
+          SIGNED_WINDOWS: ${{ needs.windows-desktop.outputs.signed }}
+          SIGNED_MACOS_ARM64: ${{ needs.macos-arm64.outputs.signed }}
+          SIGNED_MACOS_INTEL: ${{ needs.macos-intel.outputs.signed }}
+          SIGNED_ANDROID: ${{ needs.android.outputs.signed }}
+          SIGNED_IOS: ${{ needs.ios.outputs.signed }}
+        run: bash .github/scripts/publish-release.sh
+
+  cleanup:
+    # The release owns the files now; delete this run's handoff artifacts.
+    needs: publish
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+    steps:
+      - name: Delete this run's artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[].id' | while read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id" >/dev/null 2>&1 || true
+          done

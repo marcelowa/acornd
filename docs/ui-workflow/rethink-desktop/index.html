@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>acornd — UI mocks</title>
+		<script type="module" src="mock/fonts.js"></script>
+		<link rel="stylesheet" href="gallery.css" />
+	</head>
+	<body>
+		<div class="wrap">
+			<h1>acornd — UI mocks</h1>
+			<div class="sub">Current design surfaces: wide and compact shells and their side-by-side pairing, with the old round archive kept separately. Slate + teal tokens throughout.</div>
+<nav class="topnav tabs" role="tablist" aria-label="Gallery mode">
+<a href="#wide" role="tab" data-tab="wide" id="tab-wide" aria-controls="panel-wide" aria-selected="false">Wide</a>
+<a href="#compact" role="tab" data-tab="compact" id="tab-compact" aria-controls="panel-compact" aria-selected="false">Compact</a>
+<a href="#side-by-side" role="tab" data-tab="side-by-side" id="tab-side-by-side" aria-controls="panel-side-by-side" aria-selected="true" class="on">Side by side</a>
+<a href="rounds.html">Archive</a>
+</nav>
+			<div class="legend">
+				<strong>Three independent axes for every mock</strong>
+				<span><b>Layout mode</b> — <b>wide</b> (rail, transcript, inspector side pane) or <b>compact</b> (screen stack, bottom sheets, fixed composer). Structure only.</span>
+				<span><b>Input capability</b> — touch, hover, pointer precision, keyboard. A wide tablet is touch with visible actions and no hover-only controls; a compact mouse browser still works with a pointer. Shortcuts belong to the host capability layer, not to wide.</span>
+				<span><b>Host capability</b> — Tauri desktop, Tauri mobile or web browser: native windows/menus/tray, picker/share sheet/push, multi-gateway, cookies.</span>
+				<span class="last">Wide does not mean mouse; compact does not mean phone-only.</span>
+			</div>
+			<section class="tab-panel" id="panel-side-by-side" data-panel="side-by-side" role="tabpanel" aria-labelledby="tab-side-by-side">
+				<div class="legend">
+				<strong>Layout, input and host stay independent</strong>
+				<span><span class="axes">wide · mouse/keyboard · desktop host</span> on the left and <span class="axes">compact · touch · mobile host</span> on the right. A pairing is only a journey match, not a claim that the two hosts share controls or capabilities.</span>
+			</div>
+				<div class="sbs">
+<div class="sbs-row">
+<div class="sbs-head"><span class="name">Console at rest</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/d-console.html"><img src="shots/d-console.png" alt="Console" loading="lazy" /></a>
+<div class="sbs-cap"><b>D</b><span class="kind">Console</span><a href="mock/d-console.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-console.html"><img src="shots/mob-console.png" alt="Console and sessions" loading="lazy" /></a>
+<div class="sbs-cap"><b>M1</b><span class="kind">Console and sessions</span><a href="mock/mob-console.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Console running / queued</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/o-running.html"><img src="shots/o-running.png" alt="While running" loading="lazy" /></a>
+<div class="sbs-cap"><b>O</b><span class="kind">While running</span><a href="mock/o-running.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-console-send.html"><img src="shots/mob-console-send.png" alt="Sending, working, queue and steer" loading="lazy" /></a>
+<div class="sbs-cap"><b>M8</b><span class="kind">Sending, working, queue and steer</span><a href="mock/mob-console-send.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Empty / blocked console</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/x-empty.html"><img src="shots/x-empty.png" alt="First session" loading="lazy" /></a>
+<div class="sbs-cap"><b>X</b><span class="kind">First session</span><a href="mock/x-empty.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/x2-states.html"><img src="shots/x2-states.png" alt="Empty states" loading="lazy" /></a>
+<div class="sbs-cap"><b>X2</b><span class="kind">Empty states</span><a href="mock/x2-states.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-console-states.html"><img src="shots/mob-console-states.png" alt="New session and blocked composer" loading="lazy" /></a>
+<div class="sbs-cap"><b>M6</b><span class="kind">New session and blocked composer</span><a href="mock/mob-console-states.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Transcript / tools / actions</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/r-actions.html"><img src="shots/r-actions.png" alt="Message actions" loading="lazy" /></a>
+<div class="sbs-cap"><b>R</b><span class="kind">Message actions</span><a href="mock/r-actions.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/s-tools.html"><img src="shots/s-tools.png" alt="Tool shapes" loading="lazy" /></a>
+<div class="sbs-cap"><b>S</b><span class="kind">Tool shapes</span><a href="mock/s-tools.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/t-blocks.html"><img src="shots/t-blocks.png" alt="Blocks and states" loading="lazy" /></a>
+<div class="sbs-cap"><b>T</b><span class="kind">Blocks and states</span><a href="mock/t-blocks.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-console-live.html"><img src="shots/mob-console-live.png" alt="Opening, worker stopped, reconnecting" loading="lazy" /></a>
+<div class="sbs-cap"><b>M7</b><span class="kind">Opening, worker stopped, reconnecting</span><a href="mock/mob-console-live.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-transcript.html"><img src="shots/mob-transcript.png" alt="Transcript blocks, tools, actions" loading="lazy" /></a>
+<div class="sbs-cap"><b>M10</b><span class="kind">Transcript blocks, tools, actions</span><a href="mock/mob-transcript.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Composer attachments / drafts</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/n-composer.html"><img src="shots/n-composer.png" alt="At rest" loading="lazy" /></a>
+<div class="sbs-cap"><b>N</b><span class="kind">At rest</span><a href="mock/n-composer.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/dd-draft.html"><img src="shots/dd-draft.png" alt="Saved draft" loading="lazy" /></a>
+<div class="sbs-cap"><b>DD</b><span class="kind">Saved draft</span><a href="mock/dd-draft.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-console-files.html"><img src="shots/mob-console-files.png" alt="Attachments, drafts and thumbnails" loading="lazy" /></a>
+<div class="sbs-cap"><b>M9</b><span class="kind">Attachments, drafts and thumbnails</span><a href="mock/mob-console-files.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Pickers / Inspector</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/p-picker.html"><img src="shots/p-picker.png" alt="Model and effort picker" loading="lazy" /></a>
+<div class="sbs-cap"><b>P</b><span class="kind">Model and effort picker</span><a href="mock/p-picker.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/p2-agent-picker.html"><img src="shots/p2-agent-picker.png" alt="Agent picker" loading="lazy" /></a>
+<div class="sbs-cap"><b>P2</b><span class="kind">Agent picker</span><a href="mock/p2-agent-picker.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-sheets.html"><img src="shots/mob-sheets.png" alt="Session menu, model picker, Inspector" loading="lazy" /></a>
+<div class="sbs-cap"><b>M2</b><span class="kind">Session menu, model picker, Inspector</span><a href="mock/mob-sheets.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-sheets-input.html"><img src="shots/mob-sheets-input.png" alt="Agent picker, native picker, keyboard" loading="lazy" /></a>
+<div class="sbs-cap"><b>M12</b><span class="kind">Agent picker, native picker, keyboard</span><a href="mock/mob-sheets-input.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Session menu / compact / hidden</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/g-menu.html"><img src="shots/g-menu.png" alt="Session menu" loading="lazy" /></a>
+<div class="sbs-cap"><b>G</b><span class="kind">Session menu</span><a href="mock/g-menu.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/g2-actions.html"><img src="shots/g2-actions.png" alt="Action states" loading="lazy" /></a>
+<div class="sbs-cap"><b>G2</b><span class="kind">Action states</span><a href="mock/g2-actions.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/h-compact.html"><img src="shots/h-compact.png" alt="Compact" loading="lazy" /></a>
+<div class="sbs-cap"><b>H</b><span class="kind">Compact</span><a href="mock/h-compact.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-sheets-actions.html"><img src="shots/mob-sheets-actions.png" alt="Rename, compact, hidden" loading="lazy" /></a>
+<div class="sbs-cap"><b>M11</b><span class="kind">Rename, compact, hidden</span><a href="mock/mob-sheets-actions.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Mid-run prompts / secret</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/q-prompts.html"><img src="shots/q-prompts.png" alt="Mid-run prompts" loading="lazy" /></a>
+<div class="sbs-cap"><b>Q</b><span class="kind">Mid-run prompts</span><a href="mock/q-prompts.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-sheets-secret.html"><img src="shots/mob-sheets-secret.png" alt="Secret request and answer" loading="lazy" /></a>
+<div class="sbs-cap"><b>M13</b><span class="kind">Secret request and answer</span><a href="mock/mob-sheets-secret.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Settings</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/j-settings.html"><img src="shots/j-settings.png" alt="Settings, Defaults" loading="lazy" /></a>
+<div class="sbs-cap"><b>J</b><span class="kind">Settings, Defaults</span><a href="mock/j-settings.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/k-models.html"><img src="shots/k-models.png" alt="Models &amp; providers" loading="lazy" /></a>
+<div class="sbs-cap"><b>K</b><span class="kind">Models &amp; providers</span><a href="mock/k-models.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-windows.html"><img src="shots/mob-windows.png" alt="Settings list, Defaults, Runs" loading="lazy" /></a>
+<div class="sbs-cap"><b>M3</b><span class="kind">Settings list, Defaults, Runs</span><a href="mock/mob-windows.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-settings-models.html"><img src="shots/mob-settings-models.png" alt="Models and providers, login" loading="lazy" /></a>
+<div class="sbs-cap"><b>M14</b><span class="kind">Models and providers, login</span><a href="mock/mob-settings-models.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Settings panes / states</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/l-panes.html"><img src="shots/l-panes.png" alt="Secrets, People, Remote access, Updates" loading="lazy" /></a>
+<div class="sbs-cap"><b>L</b><span class="kind">Secrets, People, Remote access, Updates</span><a href="mock/l-panes.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/m-agents.html"><img src="shots/m-agents.png" alt="Agents" loading="lazy" /></a>
+<div class="sbs-cap"><b>M</b><span class="kind">Agents</span><a href="mock/m-agents.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-settings-agents-secrets.html"><img src="shots/mob-settings-agents-secrets.png" alt="Agents and secrets" loading="lazy" /></a>
+<div class="sbs-cap"><b>M15</b><span class="kind">Agents and secrets</span><a href="mock/mob-settings-agents-secrets.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-settings-secrets-people.html"><img src="shots/mob-settings-secrets-people.png" alt="Add secret and people" loading="lazy" /></a>
+<div class="sbs-cap"><b>M16</b><span class="kind">Add secret and people</span><a href="mock/mob-settings-secrets-people.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-settings-remote.html"><img src="shots/mob-settings-remote.png" alt="Remote access" loading="lazy" /></a>
+<div class="sbs-cap"><b>M17</b><span class="kind">Remote access</span><a href="mock/mob-settings-remote.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-settings-updates.html"><img src="shots/mob-settings-updates.png" alt="Updates" loading="lazy" /></a>
+<div class="sbs-cap"><b>M18</b><span class="kind">Updates</span><a href="mock/mob-settings-updates.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-settings-states.html"><img src="shots/mob-settings-states.png" alt="Pane states and update failure" loading="lazy" /></a>
+<div class="sbs-cap"><b>M19</b><span class="kind">Pane states and update failure</span><a href="mock/mob-settings-states.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Workspaces</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/f-workspaces.html"><img src="shots/f-workspaces.png" alt="Workspaces window" loading="lazy" /></a>
+<div class="sbs-cap"><b>F</b><span class="kind">Workspaces window</span><a href="mock/f-workspaces.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-workspaces.html"><img src="shots/mob-workspaces.png" alt="Workspaces and gateways" loading="lazy" /></a>
+<div class="sbs-cap"><b>M4</b><span class="kind">Workspaces and gateways</span><a href="mock/mob-workspaces.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-workspaces-states.html"><img src="shots/mob-workspaces-states.png" alt="Workspaces loading, error, empty" loading="lazy" /></a>
+<div class="sbs-cap"><b>M20</b><span class="kind">Workspaces loading, error, empty</span><a href="mock/mob-workspaces-states.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-workspaces-detail.html"><img src="shots/mob-workspaces-detail.png" alt="Statuses, guest, support preview" loading="lazy" /></a>
+<div class="sbs-cap"><b>M21</b><span class="kind">Statuses, guest, support preview</span><a href="mock/mob-workspaces-detail.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-workspaces-members.html"><img src="shots/mob-workspaces-members.png" alt="Member errors and failed workspace" loading="lazy" /></a>
+<div class="sbs-cap"><b>M22</b><span class="kind">Member errors and failed workspace</span><a href="mock/mob-workspaces-members.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Runs</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-pending">wide mock pending</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-windows.html"><img src="shots/mob-windows.png" alt="Settings list, Defaults, Runs" loading="lazy" /></a>
+<div class="sbs-cap"><b>M3</b><span class="kind">Settings list, Defaults, Runs</span><a href="mock/mob-windows.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-runs-states.html"><img src="shots/mob-runs-states.png" alt="Runs states" loading="lazy" /></a>
+<div class="sbs-cap"><b>M23</b><span class="kind">Runs states</span><a href="mock/mob-runs-states.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Gateways</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/ee-gateway-switch.html"><img src="shots/ee-gateway-switch.png" alt="Gateway switcher" loading="lazy" /></a>
+<div class="sbs-cap"><b>EE</b><span class="kind">Gateway switcher</span><a href="mock/ee-gateway-switch.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/ee2-gateways.html"><img src="shots/ee2-gateways.png" alt="Gateways window" loading="lazy" /></a>
+<div class="sbs-cap"><b>EE2</b><span class="kind">Gateways window</span><a href="mock/ee2-gateways.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/ee3-gateway-states.html"><img src="shots/ee3-gateway-states.png" alt="Connect and switch states" loading="lazy" /></a>
+<div class="sbs-cap"><b>EE3</b><span class="kind">Connect and switch states</span><a href="mock/ee3-gateway-states.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-gateways-switch.html"><img src="shots/mob-gateways-switch.png" alt="Gateway switching states" loading="lazy" /></a>
+<div class="sbs-cap"><b>M25</b><span class="kind">Gateway switching states</span><a href="mock/mob-gateways-switch.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-runs-gateways.html"><img src="shots/mob-runs-gateways.png" alt="Runs filter, gateway detail, connect" loading="lazy" /></a>
+<div class="sbs-cap"><b>M24</b><span class="kind">Runs filter, gateway detail, connect</span><a href="mock/mob-runs-gateways.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-workspaces.html"><img src="shots/mob-workspaces.png" alt="Workspaces and gateways" loading="lazy" /></a>
+<div class="sbs-cap"><b>M4</b><span class="kind">Workspaces and gateways</span><a href="mock/mob-workspaces.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Onboarding</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/u-connect.html"><img src="shots/u-connect.png" alt="Connect to an install" loading="lazy" /></a>
+<div class="sbs-cap"><b>U</b><span class="kind">Connect to an install</span><a href="mock/u-connect.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/v-claim.html"><img src="shots/v-claim.png" alt="Claim the install" loading="lazy" /></a>
+<div class="sbs-cap"><b>V</b><span class="kind">Claim the install</span><a href="mock/v-claim.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/y-remote.html"><img src="shots/y-remote.png" alt="Remote access" loading="lazy" /></a>
+<div class="sbs-cap"><b>Y</b><span class="kind">Remote access</span><a href="mock/y-remote.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/y2-remote-states.html"><img src="shots/y2-remote-states.png" alt="Remote access states" loading="lazy" /></a>
+<div class="sbs-cap"><b>Y2</b><span class="kind">Remote access states</span><a href="mock/y2-remote-states.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/w-provider.html"><img src="shots/w-provider.png" alt="Connect a provider" loading="lazy" /></a>
+<div class="sbs-cap"><b>W</b><span class="kind">Connect a provider</span><a href="mock/w-provider.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/w2-key-models.html"><img src="shots/w2-key-models.png" alt="API key, allow models, default model" loading="lazy" /></a>
+<div class="sbs-cap"><b>W2</b><span class="kind">API key, allow models, default model</span><a href="mock/w2-key-models.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/u2-connect-errors.html"><img src="shots/u2-connect-errors.png" alt="Connect errors" loading="lazy" /></a>
+<div class="sbs-cap"><b>U2</b><span class="kind">Connect errors</span><a href="mock/u2-connect-errors.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/v2-claim-errors.html"><img src="shots/v2-claim-errors.png" alt="Claim errors" loading="lazy" /></a>
+<div class="sbs-cap"><b>V2</b><span class="kind">Claim errors</span><a href="mock/v2-claim-errors.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-onboarding.html"><img src="shots/mob-onboarding.png" alt="Connect, claim, provider" loading="lazy" /></a>
+<div class="sbs-cap"><b>M5</b><span class="kind">Connect, claim, provider</span><a href="mock/mob-onboarding.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-onboarding-remote.html"><img src="shots/mob-onboarding-remote.png" alt="Remote access and sign in" loading="lazy" /></a>
+<div class="sbs-cap"><b>M26</b><span class="kind">Remote access and sign in</span><a href="mock/mob-onboarding-remote.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-onboarding-provider-models.html"><img src="shots/mob-onboarding-provider-models.png" alt="Provider login and models" loading="lazy" /></a>
+<div class="sbs-cap"><b>M27</b><span class="kind">Provider login and models</span><a href="mock/mob-onboarding-provider-models.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-onboarding-errors.html"><img src="shots/mob-onboarding-errors.png" alt="Connect and claim errors" loading="lazy" /></a>
+<div class="sbs-cap"><b>M28</b><span class="kind">Connect and claim errors</span><a href="mock/mob-onboarding-errors.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-onboarding-errors2.html"><img src="shots/mob-onboarding-errors2.png" alt="Claim errors and finish" loading="lazy" /></a>
+<div class="sbs-cap"><b>M29</b><span class="kind">Claim errors and finish</span><a href="mock/mob-onboarding-errors2.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div><div class="sbs-row">
+<div class="sbs-head"><span class="name">Shell / system</span></div>
+<div class="sbs-cols">
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Wide</span><span class="axes">wide · mouse/keyboard · desktop host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/z-palette.html"><img src="shots/z-palette.png" alt="Command palette" loading="lazy" /></a>
+<div class="sbs-cap"><b>Z</b><span class="kind">Command palette</span><a href="mock/z-palette.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/aa-menus.html"><img src="shots/aa-menus.png" alt="acornd menu" loading="lazy" /></a>
+<div class="sbs-cap"><b>AA</b><span class="kind">acornd menu</span><a href="mock/aa-menus.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/bb-shortcuts.html"><img src="shots/bb-shortcuts.png" alt="Keyboard shortcuts" loading="lazy" /></a>
+<div class="sbs-cap"><b>BB</b><span class="kind">Keyboard shortcuts</span><a href="mock/bb-shortcuts.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/cc-shell.html"><img src="shots/cc-shell.png" alt="Tray, notifications, window states" loading="lazy" /></a>
+<div class="sbs-cap"><b>CC</b><span class="kind">Tray, notifications, window states</span><a href="mock/cc-shell.html">open live mock</a></div>
+</div></div>
+</div>
+<div class="sbs-col">
+<div class="sbs-col-label"><span>Compact</span><span class="axes">compact · touch · mobile host</span></div>
+<div class="sbs-shots"><div class="sbs-shot">
+<a href="mock/mob-system-notifications.html"><img src="shots/mob-system-notifications.png" alt="Permission, lock screen, banner" loading="lazy" /></a>
+<div class="sbs-cap"><b>M30</b><span class="kind">Permission, lock screen, banner</span><a href="mock/mob-system-notifications.html">open live mock</a></div>
+</div>
+<div class="sbs-shot">
+<a href="mock/mob-system-lifecycle.html"><img src="shots/mob-system-lifecycle.png" alt="Resume, reconnect, share sheet" loading="lazy" /></a>
+<div class="sbs-cap"><b>M31</b><span class="kind">Resume, reconnect, share sheet</span><a href="mock/mob-system-lifecycle.html">open live mock</a></div>
+</div></div>
+</div>
+</div>
+</div>
+			</div>
+			</section>
+			<section class="tab-panel" id="panel-wide" data-panel="wide" role="tabpanel" aria-labelledby="tab-wide" hidden>
+				<h2>Wide</h2>
+<h2 id="wide">Wide</h2>
+<div class="bar"><span class="axes">wide · mouse/keyboard · desktop host</span><span>Current wide specs: rail, transcript and inspector side pane on a desktop host. Each card is labelled with its layout, input and host axes.</span></div>
+<div class="msub-h">Console &amp; transcript</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">D</span><span class="name">Console</span></div>
+<div class="idea" style="margin-bottom:8px">Rail with relative time, transcript, inspector and composer; the run notification sits on the rail.</div>
+<a class="shot" href="mock/d-console.html"><img src="shots/d-console.png" alt="Console" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/d-console.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">R</span><span class="name">Message actions</span></div>
+<div class="idea" style="margin-bottom:8px">Hover then Copy and Fork at the bottom right; a tool or code block keeps its own Copy in the header.</div>
+<a class="shot" href="mock/r-actions.html"><img src="shots/r-actions.png" alt="Message actions" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/r-actions.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">S</span><span class="name">Tool shapes</span></div>
+<div class="idea" style="margin-bottom:8px">Running, done quiet one-row, done open with more lines, failed with a red border and diagnostics count.</div>
+<a class="shot" href="mock/s-tools.html"><img src="shots/s-tools.png" alt="Tool shapes" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/s-tools.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">T</span><span class="name">Blocks and states</span></div>
+<div class="idea" style="margin-bottom:8px">Image thumbnails, thinking folded or open, stopped notice, room author, sender from another conversation, provider error.</div>
+<a class="shot" href="mock/t-blocks.html"><img src="shots/t-blocks.png" alt="Blocks and states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/t-blocks.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Composer, drafts &amp; prompts</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">N</span><span class="name">At rest</span></div>
+<div class="idea" style="margin-bottom:8px">Attachment chips inside the card, slash command list, and agent, model and effort chips opening their pickers.</div>
+<a class="shot" href="mock/n-composer.html"><img src="shots/n-composer.png" alt="At rest" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/n-composer.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">O</span><span class="name">While running</span></div>
+<div class="idea" style="margin-bottom:8px">Stop in the composer bar, a queued message row above it, and Queue / Steer once text is typed.</div>
+<a class="shot" href="mock/o-running.html"><img src="shots/o-running.png" alt="While running" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/o-running.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">P</span><span class="name">Model and effort picker</span></div>
+<div class="idea" style="margin-bottom:8px">One popover with filter, provider groups that scroll, and effort pinned below the list.</div>
+<a class="shot" href="mock/p-picker.html"><img src="shots/p-picker.png" alt="Model and effort picker" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/p-picker.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">P2</span><span class="name">Agent picker</span></div>
+<div class="idea" style="margin-bottom:8px">A separate popover; the composer bar shows agent, model and effort.</div>
+<a class="shot" href="mock/p2-agent-picker.html"><img src="shots/p2-agent-picker.png" alt="Agent picker" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/p2-agent-picker.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">Q</span><span class="name">Mid-run prompts</span></div>
+<div class="idea" style="margin-bottom:8px">Secret request and provider sign-in in the composer area, not a modal.</div>
+<a class="shot" href="mock/q-prompts.html"><img src="shots/q-prompts.png" alt="Mid-run prompts" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/q-prompts.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">DD</span><span class="name">Saved draft</span></div>
+<div class="idea" style="margin-bottom:8px">Unsent text and files restore with the draft stamp; drafts are per person and session.</div>
+<a class="shot" href="mock/dd-draft.html"><img src="shots/dd-draft.png" alt="Saved draft" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/dd-draft.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Sessions &amp; actions</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">E</span><span class="name">Switcher</span></div>
+<div class="idea" style="margin-bottom:8px">Workspace popover on the rail head: one row per workspace with kind, engine, members and status.</div>
+<a class="shot" href="mock/e-switcher.html"><img src="shots/e-switcher.png" alt="Switcher" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/e-switcher.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">G</span><span class="name">Session menu</span></div>
+<div class="idea" style="margin-bottom:8px">The ··· on a rail row: Rename, Compact, Hide, then Stop run.</div>
+<a class="shot" href="mock/g-menu.html"><img src="shots/g-menu.png" alt="Session menu" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/g-menu.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">G2</span><span class="name">Action states</span></div>
+<div class="idea" style="margin-bottom:8px">Rename in place, Fork on a message, and Hidden behind a filter in the rail head.</div>
+<a class="shot" href="mock/g2-actions.html"><img src="shots/g2-actions.png" alt="Action states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/g2-actions.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">H</span><span class="name">Compact</span></div>
+<div class="idea" style="margin-bottom:8px">A dialog that shows what folds, in entries and turns, before the user confirms.</div>
+<a class="shot" href="mock/h-compact.html"><img src="shots/h-compact.png" alt="Compact" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/h-compact.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">I</span><span class="name">Compact, three ways</span></div>
+<div class="idea" style="margin-bottom:8px">Rail menu, the ··· beside Inspector, and /compact in the composer.</div>
+<a class="shot" href="mock/i-compact-ways.html"><img src="shots/i-compact-ways.png" alt="Compact, three ways" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/i-compact-ways.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Settings</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">J</span><span class="name">Settings, Defaults</span></div>
+<div class="idea" style="margin-bottom:8px">Separate window: install defaults, the scope chain, and default sandbox engine with what the machine can run.</div>
+<a class="shot" href="mock/j-settings.html"><img src="shots/j-settings.png" alt="Settings, Defaults" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/j-settings.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">K</span><span class="name">Models &amp; providers</span></div>
+<div class="idea" style="margin-bottom:8px">Providers on the left as a filter; models on the right with search, context, thinking levels and allowlist.</div>
+<a class="shot" href="mock/k-models.html"><img src="shots/k-models.png" alt="Models &amp; providers" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/k-models.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">L</span><span class="name">Secrets, People, Remote access, Updates</span></div>
+<div class="idea" style="margin-bottom:8px">The four smaller settings panes at the same visual scale.</div>
+<a class="shot" href="mock/l-panes.html"><img src="shots/l-panes.png" alt="Secrets, People, Remote access, Updates" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/l-panes.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M</span><span class="name">Agents</span></div>
+<div class="idea" style="margin-bottom:8px">Definitions with layer tags and one resolved view with delegation, guards and the field-origin trace.</div>
+<a class="shot" href="mock/m-agents.html"><img src="shots/m-agents.png" alt="Agents" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/m-agents.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Workspaces &amp; runs</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">F</span><span class="name">Workspaces window</span></div>
+<div class="idea" style="margin-bottom:8px">Create, rename, sandbox settings, kind, members, support and forget; only stored fields, no folder paths.</div>
+<a class="shot" href="mock/f-workspaces.html"><img src="shots/f-workspaces.png" alt="Workspaces window" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/f-workspaces.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">C</span><span class="name">Runs</span></div>
+<div class="idea" style="margin-bottom:8px">A table of every run plus tray, notification and menu bar.</div>
+<a class="shot" href="mock/c-runs.html"><img src="shots/c-runs.png" alt="Runs" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/c-runs.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Gateways</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">EE</span><span class="name">Gateway switcher</span></div>
+<div class="idea" style="margin-bottom:8px">Status bar is the current gateway; click it to switch, connect or manage saved gateways.</div>
+<a class="shot" href="mock/ee-gateway-switch.html"><img src="shots/ee-gateway-switch.png" alt="Gateway switcher" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/ee-gateway-switch.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">EE2</span><span class="name">Gateways window</span></div>
+<div class="idea" style="margin-bottom:8px">Saved gateways on the left; detail on the right with edit, Replace token, Check, Switch and Forget.</div>
+<a class="shot" href="mock/ee2-gateways.html"><img src="shots/ee2-gateways.png" alt="Gateways window" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/ee2-gateways.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">EE3</span><span class="name">Connect and switch states</span></div>
+<div class="idea" style="margin-bottom:8px">Connect form, wrong token, no answer, switching, and offline after switching.</div>
+<a class="shot" href="mock/ee3-gateway-states.html"><img src="shots/ee3-gateway-states.png" alt="Connect and switch states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/ee3-gateway-states.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Onboarding</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">U</span><span class="name">Connect to an install</span></div>
+<div class="idea" style="margin-bottom:8px">Install address and a token or setup code; GET /api/session decides setup or sign in.</div>
+<a class="shot" href="mock/u-connect.html"><img src="shots/u-connect.png" alt="Connect to an install" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/u-connect.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">U2</span><span class="name">Connect errors</span></div>
+<div class="idea" style="margin-bottom:8px">The server 401 sentence for a wrong token or code, and no answer at the address.</div>
+<a class="shot" href="mock/u2-connect-errors.html"><img src="shots/u2-connect-errors.png" alt="Connect errors" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/u2-connect-errors.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">V</span><span class="name">Claim the install</span></div>
+<div class="idea" style="margin-bottom:8px">Setup code, admin email and name; the first admin claims the book and its rooms.</div>
+<a class="shot" href="mock/v-claim.html"><img src="shots/v-claim.png" alt="Claim the install" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/v-claim.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">V2</span><span class="name">Claim errors</span></div>
+<div class="idea" style="margin-bottom:8px">Wrong code, bad email and already claimed, in the server words.</div>
+<a class="shot" href="mock/v2-claim-errors.html"><img src="shots/v2-claim-errors.png" alt="Claim errors" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/v2-claim-errors.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">Y</span><span class="name">Remote access</span></div>
+<div class="idea" style="margin-bottom:8px">Open the door during onboarding: Cloudflare token, address, then Make the door.</div>
+<a class="shot" href="mock/y-remote.html"><img src="shots/y-remote.png" alt="Remote access" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/y-remote.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">Y2</span><span class="name">Remote access states</span></div>
+<div class="idea" style="margin-bottom:8px">Door made and waiting for restart, then open with status and an outside check.</div>
+<a class="shot" href="mock/y2-remote-states.html"><img src="shots/y2-remote-states.png" alt="Remote access states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/y2-remote-states.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">W</span><span class="name">Connect a provider</span></div>
+<div class="idea" style="margin-bottom:8px">Providers list the methods they support; OAuth runs in place with a code and link.</div>
+<a class="shot" href="mock/w-provider.html"><img src="shots/w-provider.png" alt="Connect a provider" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/w-provider.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">W2</span><span class="name">API key, allow models, default model</span></div>
+<div class="idea" style="margin-bottom:8px">API key prompt, optional allowlist, and default model chosen from allowed models.</div>
+<a class="shot" href="mock/w2-key-models.html"><img src="shots/w2-key-models.png" alt="API key, allow models, default model" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/w2-key-models.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">X</span><span class="name">First session</span></div>
+<div class="idea" style="margin-bottom:8px">After setup: the personal workspace, no sessions, and one New session button.</div>
+<a class="shot" href="mock/x-empty.html"><img src="shots/x-empty.png" alt="First session" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/x-empty.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">X2</span><span class="name">Empty states</span></div>
+<div class="idea" style="margin-bottom:8px">New conversation, no provider connected, and no model allowed with the composer disabled.</div>
+<a class="shot" href="mock/x2-states.html"><img src="shots/x2-states.png" alt="Empty states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/x2-states.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Shell &amp; system</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">Z</span><span class="name">Command palette</span></div>
+<div class="idea" style="margin-bottom:8px">⌘K over any window: sessions, actions and workspaces in one list; each action calls the same route as its button.</div>
+<a class="shot" href="mock/z-palette.html"><img src="shots/z-palette.png" alt="Command palette" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/z-palette.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">Z2</span><span class="name">Palette states</span></div>
+<div class="idea" style="margin-bottom:8px">Filtered by text, and the no-matches state.</div>
+<a class="shot" href="mock/z2-palette-states.html"><img src="shots/z2-palette-states.png" alt="Palette states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/z2-palette-states.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">AA</span><span class="name">acornd menu</span></div>
+<div class="idea" style="margin-bottom:8px">The app menu only: About, Settings, Hide, Hide Others, Show All, Quit.</div>
+<a class="shot" href="mock/aa-menus.html"><img src="shots/aa-menus.png" alt="acornd menu" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/aa-menus.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">AA2</span><span class="name">Every menu</span></div>
+<div class="idea" style="margin-bottom:8px">Three menus: acornd, Window and Help.</div>
+<a class="shot" href="mock/aa2-menus.html"><img src="shots/aa2-menus.png" alt="Every menu" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/aa2-menus.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">BB</span><span class="name">Keyboard shortcuts</span></div>
+<div class="idea" style="margin-bottom:8px">One sheet from Help or ⌘/: sessions, composer and windows.</div>
+<a class="shot" href="mock/bb-shortcuts.html"><img src="shots/bb-shortcuts.png" alt="Keyboard shortcuts" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/bb-shortcuts.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">CC</span><span class="name">Tray, notifications, window states</span></div>
+<div class="idea" style="margin-bottom:8px">Tray, notifications, worker stopped, update available and restart.</div>
+<a class="shot" href="mock/cc-shell.html"><img src="shots/cc-shell.png" alt="Tray, notifications, window states" loading="lazy" /></a>
+<div class="meta"><span class="axes">wide · mouse/keyboard · desktop host</span><a href="mock/cc-shell.html">open live mock</a></div>
+</div>
+</div>
+			</section>
+			<section class="tab-panel" id="panel-compact" data-panel="compact" role="tabpanel" aria-labelledby="tab-compact" hidden>
+				<h2>Compact</h2>
+<div class="bar"><span class="axes">compact · touch · mobile host</span><span>31 sheets, three 390x844 phones per 1440x900 sheet. Dark-only pass on the Slate + teal tokens. Click any shot to open its sheet; ←/→ moves between sheets, Esc or the × button returns here.</span></div>
+<div class="msub-h">Console and composer</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">M1</span><span class="name">Console and sessions</span></div>
+<div class="idea" style="margin-bottom:8px">Round 10 base: console at rest, running with queued row, and Sessions replacing the rail. Dark-only pass.</div>
+<a class="shot" href="mock/mob-console.html"><img src="shots/mob-console.png?v=6" alt="Console and sessions" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-console.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M6</span><span class="name">New session and blocked composer</span></div>
+<div class="idea" style="margin-bottom:8px">A new empty session, No provider connected, and No model allowed — the composer disabled with a strip and one action.</div>
+<a class="shot" href="mock/mob-console-states.html"><img src="shots/mob-console-states.png?v=6" alt="New session and blocked composer" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-console-states.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M7</span><span class="name">Opening, worker stopped, reconnecting</span></div>
+<div class="idea" style="margin-bottom:8px">Workspace waking with its stage; worker stopped with the harness sentence; reconnecting with Retry and a dismissed action error.</div>
+<a class="shot" href="mock/mob-console-live.html"><img src="shots/mob-console-live.png?v=6" alt="Opening, worker stopped, reconnecting" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-console-live.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M8</span><span class="name">Sending, working, queue and steer</span></div>
+<div class="idea" style="margin-bottom:8px">Optimistic Sending…; Working… with queued and steer rows; a pending cancel dims the row and disables its ×.</div>
+<a class="shot" href="mock/mob-console-send.html"><img src="shots/mob-console-send.png?v=6" alt="Sending, working, queue and steer" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-console-send.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M9</span><span class="name">Attachments, drafts and thumbnails</span></div>
+<div class="idea" style="margin-bottom:8px">Uploading, ready and failed chips (100 MB limit, remove ×), attachment-only send, restored draft stamp, and image thumbnails in the turn.</div>
+<a class="shot" href="mock/mob-console-files.html"><img src="shots/mob-console-files.png?v=6" alt="Attachments, drafts and thumbnails" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-console-files.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M10</span><span class="name">Transcript blocks, tools, actions</span></div>
+<div class="idea" style="margin-bottom:8px">Sender, author, RTL sample, notices, compaction and reset, provider error; folded, open and failed tools with diagnostics; message sheet with Copy and Fork.</div>
+<a class="shot" href="mock/mob-transcript.html"><img src="shots/mob-transcript.png?v=6" alt="Transcript blocks, tools, actions" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-transcript.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M2</span><span class="name">Session menu, model picker, Inspector</span></div>
+<div class="idea" style="margin-bottom:8px">Round 10 base: session menu sheet, model and effort picker sheet, and Inspector as a tall sheet with stored run and usage values.</div>
+<a class="shot" href="mock/mob-sheets.html"><img src="shots/mob-sheets.png?v=6" alt="Session menu, model picker, Inspector" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-sheets.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M11</span><span class="name">Rename, compact, hidden</span></div>
+<div class="idea" style="margin-bottom:8px">Rename sheet, compact preview sheet with 41 entries and 18 turns, and the Hidden sessions screen with Restore.</div>
+<a class="shot" href="mock/mob-sheets-actions.html"><img src="shots/mob-sheets-actions.png?v=6" alt="Rename, compact, hidden" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-sheets-actions.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M12</span><span class="name">Agent picker, native picker, keyboard</span></div>
+<div class="idea" style="margin-bottom:8px">Agent picker sheet, simplified native photo/file picker, and the compact composer above the keyboard with an uploading chip.</div>
+<a class="shot" href="mock/mob-sheets-input.html"><img src="shots/mob-sheets-input.png?v=6" alt="Agent picker, native picker, keyboard" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-sheets-input.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M13</span><span class="name">Secret request and answer</span></div>
+<div class="idea" style="margin-bottom:8px">Secret request card above the composer, key/value/hosts/scope answer sheet, and the saved state with restart required.</div>
+<a class="shot" href="mock/mob-sheets-secret.html"><img src="shots/mob-sheets-secret.png?v=6" alt="Secret request and answer" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-sheets-secret.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Settings</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">M3</span><span class="name">Settings list, Defaults, Runs</span></div>
+<div class="idea" style="margin-bottom:8px">Round 10 base: Settings pushed list with real counts, Defaults with the scope chain, and Runs cards.</div>
+<a class="shot" href="mock/mob-windows.html"><img src="shots/mob-windows.png?v=6" alt="Settings list, Defaults, Runs" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-windows.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M14</span><span class="name">Models and providers, login</span></div>
+<div class="idea" style="margin-bottom:8px">Provider filter and allow switches, device code sheet, and API key prompt with an invalid key error.</div>
+<a class="shot" href="mock/mob-settings-models.html"><img src="shots/mob-settings-models.png?v=6" alt="Models and providers, login" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-models.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M15</span><span class="name">Agents and secrets</span></div>
+<div class="idea" style="margin-bottom:8px">Agents list, resolved agent detail with guards and layer trace, and Secrets list with rotate and delete confirmation.</div>
+<a class="shot" href="mock/mob-settings-agents-secrets.html"><img src="shots/mob-settings-agents-secrets.png?v=6" alt="Agents and secrets" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-agents-secrets.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M16</span><span class="name">Add secret and people</span></div>
+<div class="idea" style="margin-bottom:8px">Add secret sheet, People list with inline model editor and revoke/restore, and Add person sheet.</div>
+<a class="shot" href="mock/mob-settings-secrets-people.html"><img src="shots/mob-settings-secrets-people.png?v=6" alt="Add secret and people" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-secrets-people.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M17</span><span class="name">Remote access</span></div>
+<div class="idea" style="margin-bottom:8px">Token, preview zones, apply error; configured with restart required and Opening…; Check the door result.</div>
+<a class="shot" href="mock/mob-settings-remote.html"><img src="shots/mob-settings-remote.png?v=6" alt="Remote access" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-remote.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M18</span><span class="name">Updates</span></div>
+<div class="idea" style="margin-bottom:8px">Available and checking, install confirmation with active runs, and restarting.</div>
+<a class="shot" href="mock/mob-settings-updates.html"><img src="shots/mob-settings-updates.png?v=6" alt="Updates" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-updates.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M19</span><span class="name">Pane states and update failure</span></div>
+<div class="idea" style="margin-bottom:8px">Shared pane Loading… and error strip with Retry; failed update with rollback confirmation.</div>
+<a class="shot" href="mock/mob-settings-states.html"><img src="shots/mob-settings-states.png?v=6" alt="Pane states and update failure" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-settings-states.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Workspaces, runs and gateways</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">M4</span><span class="name">Workspaces and gateways</span></div>
+<div class="idea" style="margin-bottom:8px">Round 10 base: Workspaces list and detail, sandbox controls, members, support, and Gateways with active facts.</div>
+<a class="shot" href="mock/mob-workspaces.html"><img src="shots/mob-workspaces.png?v=6" alt="Workspaces and gateways" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-workspaces.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M20</span><span class="name">Workspaces loading, error, empty</span></div>
+<div class="idea" style="margin-bottom:8px">Loading…, error strip with Retry, and the empty list with the create row.</div>
+<a class="shot" href="mock/mob-workspaces-states.html"><img src="shots/mob-workspaces-states.png?v=6" alt="Workspaces loading, error, empty" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-workspaces-states.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M21</span><span class="name">Statuses, guest, support preview</span></div>
+<div class="idea" style="margin-bottom:8px">List with opening, failed and stopped plus create conflict; guest read-only detail; support preview sheet and Share bundle.</div>
+<a class="shot" href="mock/mob-workspaces-detail.html"><img src="shots/mob-workspaces-detail.png?v=6" alt="Statuses, guest, support preview" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-workspaces-detail.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M22</span><span class="name">Member errors and failed workspace</span></div>
+<div class="idea" style="margin-bottom:8px">Add-member and remove-member errors with Dismiss, and a failed workspace detail with its error.</div>
+<a class="shot" href="mock/mob-workspaces-members.html"><img src="shots/mob-workspaces-members.png?v=6" alt="Member errors and failed workspace" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-workspaces-members.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M23</span><span class="name">Runs states</span></div>
+<div class="idea" style="margin-bottom:8px">Loading runs…, error with Retry and refreshing, and the empty runs state.</div>
+<a class="shot" href="mock/mob-runs-states.html"><img src="shots/mob-runs-states.png?v=6" alt="Runs states" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-runs-states.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M24</span><span class="name">Runs filter, gateway detail, connect</span></div>
+<div class="idea" style="margin-bottom:8px">Runs no-match with a workspace filter; gateway edit, replace token, Check, Forget; connect form with the setup claim link.</div>
+<a class="shot" href="mock/mob-runs-gateways.html"><img src="shots/mob-runs-gateways.png?v=6" alt="Runs filter, gateway detail, connect" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-runs-gateways.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M25</span><span class="name">Gateway switching states</span></div>
+<div class="idea" style="margin-bottom:8px">Connecting to home…, offline with Retry/Gateways…, and the unauthorized Token rejected state.</div>
+<a class="shot" href="mock/mob-gateways-switch.html"><img src="shots/mob-gateways-switch.png?v=6" alt="Gateway switching states" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-gateways-switch.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">Onboarding</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">M5</span><span class="name">Connect, claim, provider</span></div>
+<div class="idea" style="margin-bottom:8px">Round 10 base: Connect to an install, Claim this install with Sign in instead, and the provider list.</div>
+<a class="shot" href="mock/mob-onboarding.html"><img src="shots/mob-onboarding.png?v=6" alt="Connect, claim, provider" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-onboarding.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M26</span><span class="name">Remote access and sign in</span></div>
+<div class="idea" style="margin-bottom:8px">Onboarding remote step with token/zone preview, apply error, restart required with Opening… and check, and Sign in.</div>
+<a class="shot" href="mock/mob-onboarding-remote.html"><img src="shots/mob-onboarding-remote.png?v=6" alt="Remote access and sign in" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-onboarding-remote.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M27</span><span class="name">Provider login and models</span></div>
+<div class="idea" style="margin-bottom:8px">API key prompt with error, device code waiting with Cancel sign-in, and Allow models with default model and Done.</div>
+<a class="shot" href="mock/mob-onboarding-provider-models.html"><img src="shots/mob-onboarding-provider-models.png?v=6" alt="Provider login and models" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-onboarding-provider-models.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M28</span><span class="name">Connect and claim errors</span></div>
+<div class="idea" style="margin-bottom:8px">Wrong token, No answer, and wrong setup code with the server sentences.</div>
+<a class="shot" href="mock/mob-onboarding-errors.html"><img src="shots/mob-onboarding-errors.png?v=6" alt="Connect and claim errors" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-onboarding-errors.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M29</span><span class="name">Claim errors and finish</span></div>
+<div class="idea" style="margin-bottom:8px">Bad email, already claimed, and the Connected finish screen with Done.</div>
+<a class="shot" href="mock/mob-onboarding-errors2.html"><img src="shots/mob-onboarding-errors2.png?v=6" alt="Claim errors and finish" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-onboarding-errors2.html">open live mock</a></div>
+</div>
+</div>
+<div class="msub-h">System states</div><div class="mgrid">
+<div class="card">
+<div class="head"><span class="letter">M30</span><span class="name">Permission, lock screen, banner</span></div>
+<div class="idea" style="margin-bottom:8px">Notification permission prompt, lock-screen preview with type and IDs only, and the in-app foreground banner.</div>
+<a class="shot" href="mock/mob-system-notifications.html"><img src="shots/mob-system-notifications.png?v=6" alt="Permission, lock screen, banner" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-system-notifications.html">open live mock</a></div>
+</div>
+<div class="card">
+<div class="head"><span class="letter">M31</span><span class="name">Resume, reconnect, share sheet</span></div>
+<div class="idea" style="margin-bottom:8px">Foreground resume with reconnecting strip; native share sheet for the support bundle, plus the Saved to Files state.</div>
+<a class="shot" href="mock/mob-system-lifecycle.html"><img src="shots/mob-system-lifecycle.png?v=6" alt="Resume, reconnect, share sheet" /></a>
+<div class="meta"><span class="axes">compact · touch · mobile host</span><a href="mock/mob-system-lifecycle.html">open live mock</a></div>
+</div>
+</div>
+			</section>
+			<div class="legend notmocked">
+				<strong>Not mocked yet</strong>
+				<span>Wide + touch (tablet) and web host wide/compact are separate combinations that still need their own mocks. No mocks are invented for them here.</span>
+			</div>
+			<div class="footnav">
+				<a href="#wide" data-foot-tab="wide">Wide</a>
+				<a href="#compact" data-foot-tab="compact">Compact</a>
+				<a href="#side-by-side" data-foot-tab="side-by-side">Side by side</a>
+				<a href="rounds.html">Archive</a>
+			</div>
+		</div>
+		<div class="focus-overlay" id="focus" role="dialog" aria-modal="true" aria-labelledby="focus-name" hidden>
+			<div class="focus-top">
+				<div class="focus-heading">
+					<div class="focus-eyebrow" id="focus-kind"></div>
+					<div class="focus-title"><span id="focus-name"></span><span class="focus-count" id="focus-count"></span></div>
+				</div>
+				<div class="focus-controls">
+					<button type="button" class="focus-btn" id="focus-prev" aria-label="Previous"><span class="focus-arrow prev" aria-hidden="true"></span>Previous</button>
+					<button type="button" class="focus-btn" id="focus-next" aria-label="Next">Next<span class="focus-arrow next" aria-hidden="true"></span></button>
+					<button type="button" class="focus-btn focus-close" id="focus-close" aria-label="Close">Close &times;</button>
+				</div>
+			</div>
+			<div class="focus-note" id="focus-note"></div>
+			<div class="focus-body" id="focus-body"></div>
+		</div>
+		<script>
+		(function () {
+			var tabs = Array.from(document.querySelectorAll('.topnav [data-tab]'));
+			var panels = Array.from(document.querySelectorAll('.tab-panel'));
+			var valid = tabs.map(function (t) { return t.dataset.tab; });
+			var activeTab = 'side-by-side';
+			function setTab(next) {
+				if (valid.indexOf(next) === -1) next = 'side-by-side';
+				activeTab = next;
+				panels.forEach(function (p) {
+					p.hidden = p.dataset.panel !== next;
+				});
+				tabs.forEach(function (t) {
+					var on = t.dataset.tab === next;
+					t.classList.toggle('on', on);
+					t.setAttribute('aria-selected', on ? 'true' : 'false');
+				});
+				closeFocus();
+			}
+			function tabFromHash() {
+				var h = (location.hash || '').replace(/^#/, '');
+				return valid.indexOf(h) === -1 ? 'side-by-side' : h;
+			}
+			if (location.hash && valid.indexOf(location.hash.slice(1)) !== -1) {
+				setTab(location.hash.slice(1));
+			} else {
+				setTab('side-by-side');
+				history.replaceState(null, '', '#side-by-side');
+			}
+			tabs.forEach(function (t) {
+				t.addEventListener('click', function (e) {
+					e.preventDefault();
+					var next = t.dataset.tab;
+					if (location.hash !== '#' + next) history.pushState(null, '', '#' + next);
+					setTab(next);
+					window.scrollTo({ top: 0 });
+				});
+			});
+			document.querySelectorAll('.footnav [data-foot-tab]').forEach(function (a) {
+				a.addEventListener('click', function (e) {
+					e.preventDefault();
+					var next = a.dataset.footTab;
+					if (location.hash !== '#' + next) history.pushState(null, '', '#' + next);
+					setTab(next);
+					window.scrollTo({ top: 0 });
+				});
+			});
+			window.addEventListener('popstate', function () { setTab(tabFromHash()); });
+			window.addEventListener('hashchange', function () { setTab(tabFromHash()); });
+
+			var focus = document.getElementById('focus');
+			var focusBody = document.getElementById('focus-body');
+			var focusName = document.getElementById('focus-name');
+			var focusKind = document.getElementById('focus-kind');
+			var focusNote = document.getElementById('focus-note');
+			var focusCount = document.getElementById('focus-count');
+			var prevBtn = document.getElementById('focus-prev');
+			var nextBtn = document.getElementById('focus-next');
+			var closeBtn = document.getElementById('focus-close');
+			var focusItems = { wide: [], compact: [], 'side-by-side': [] };
+			var focusIndex = 0;
+			var focusTrigger = null;
+
+			function cardsFor(panel) {
+				return Array.from(document.querySelectorAll('#' + panel + ' .card'));
+			}
+			function rowsFor() {
+				return Array.from(document.querySelectorAll('#panel-side-by-side .sbs-row'));
+			}
+			focusItems.wide = cardsFor('panel-wide');
+			focusItems.compact = cardsFor('panel-compact');
+			focusItems['side-by-side'] = rowsFor();
+			Array.from(document.querySelectorAll('#panel-side-by-side .sbs-shot')).forEach(function (shot, index) {
+				var imgLink = shot.querySelector(':scope > a');
+				var capLink = shot.querySelector('.sbs-cap a');
+				if (!imgLink) return;
+				var raw = imgLink.getAttribute('href');
+				if (!raw) return;
+				var withQuery = raw + '?from=side-by-side&i=' + index;
+				imgLink.setAttribute('href', withQuery);
+				if (capLink) capLink.setAttribute('href', withQuery);
+			});
+
+			var kindLabels = { wide: 'Wide tab', compact: 'Compact tab', 'side-by-side': 'Side by side tab' };
+			var axisLabels = {
+				wide: 'wide · mouse/keyboard · desktop host',
+				compact: 'compact · touch · mobile host',
+				'side-by-side': 'wide · mouse/keyboard · desktop host ↔ compact · touch · mobile host'
+			};
+
+			function renderFocus() {
+				var items = focusItems[activeTab];
+				if (!items.length) return;
+				focusIndex = Math.max(0, Math.min(focusIndex, items.length - 1));
+				var item = items[focusIndex];
+				focusKind.textContent = kindLabels[activeTab];
+				focus.classList.toggle('sbs-focus', activeTab === 'side-by-side');
+				focusCount.textContent = (focusIndex + 1) + ' / ' + items.length;
+				prevBtn.disabled = focusIndex === 0;
+				nextBtn.disabled = focusIndex === items.length - 1;
+				focusBody.innerHTML = '';
+				if (activeTab === 'side-by-side') {
+					focusName.textContent = item.querySelector('.sbs-head .name').textContent;
+					focusNote.textContent = axisLabels['side-by-side'];
+					var wrap = document.createElement('div');
+					wrap.className = 'focus-sbs';
+					var cols = item.querySelector('.sbs-cols').cloneNode(true);
+					cols.querySelectorAll('img').forEach(function (img) { img.loading = 'eager'; });
+					wrap.appendChild(cols);
+					focusBody.appendChild(wrap);
+				} else {
+					var letter = item.querySelector('.head .letter');
+					var name = item.querySelector('.head .name');
+					var idea = item.querySelector('.idea');
+					var axes = item.querySelector('.axes');
+					var img = item.querySelector('.shot img');
+					var link = item.querySelector('.meta a');
+					focusName.textContent = (letter ? letter.textContent + ' · ' : '') + (name ? name.textContent : '');
+					focusNote.textContent = (axes ? axes.textContent : axisLabels[activeTab]) + (idea ? ' — ' + idea.textContent : '');
+					var card = document.createElement('div');
+					card.className = 'focus-card';
+					if (img) {
+						var frame = document.createElement('div');
+						frame.className = 'focus-img';
+						var copy = img.cloneNode(true);
+						copy.loading = 'eager';
+						frame.appendChild(copy);
+						card.appendChild(frame);
+					}
+					if (link) {
+						var foot = document.createElement('div');
+						foot.className = 'focus-links';
+						var a = document.createElement('a');
+						a.href = link.getAttribute('href');
+						a.textContent = 'open live mock';
+						foot.appendChild(a);
+						card.appendChild(foot);
+					}
+					focusBody.appendChild(card);
+				}
+			}
+			function openFocus(tab, index, trigger) {
+				focusTrigger = trigger || null;
+				focusIndex = index;
+				renderFocus();
+				focus.hidden = false;
+				document.body.classList.add('focus-open');
+				closeBtn.focus();
+			}
+			function closeFocus() {
+				if (!focus || focus.hidden) return;
+				focus.hidden = true;
+				document.body.classList.remove('focus-open');
+				if (focusTrigger && focusTrigger.focus) focusTrigger.focus();
+				focusTrigger = null;
+			}
+			function stepFocus(delta) {
+				var items = focusItems[activeTab];
+				var next = Math.max(0, Math.min(items.length - 1, focusIndex + delta));
+				if (next === focusIndex) return;
+				focusIndex = next;
+				renderFocus();
+			}
+			prevBtn.addEventListener('click', function () { stepFocus(-1); });
+			nextBtn.addEventListener('click', function () { stepFocus(1); });
+			closeBtn.addEventListener('click', closeFocus);
+			focus.addEventListener('click', function (e) { if (e.target === focus) closeFocus(); });
+			document.addEventListener('keydown', function (e) {
+				if (focus.hidden) return;
+				if (e.key === 'Escape') { e.preventDefault(); closeFocus(); }
+				else if (e.key === 'ArrowLeft') { e.preventDefault(); stepFocus(-1); }
+				else if (e.key === 'ArrowRight') { e.preventDefault(); stepFocus(1); }
+			});
+			function bindCardFocus(panel) {
+				focusItems[panel].forEach(function (card, index) {
+					var shot = card.querySelector('.shot');
+					if (!shot) return;
+					shot.addEventListener('click', function (e) {
+						if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+						e.preventDefault();
+						openFocus(panel, index, shot);
+					});
+				});
+			}
+			bindCardFocus('wide');
+			bindCardFocus('compact');
+			focusItems['side-by-side'].forEach(function (row, index) {
+				row.querySelectorAll('.sbs-shot > a').forEach(function (a) {
+					a.addEventListener('click', function (e) {
+						if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+						e.preventDefault();
+						openFocus('side-by-side', index, a);
+					});
+				});
+			});
+		})();
+		</script>
+	</body>
+</html>

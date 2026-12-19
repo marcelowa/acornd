@@ -1,0 +1,23 @@
+{
+	"$schema": "../gen/schemas/mobile-schema.json",
+	"identifier": "mobile",
+	"description": "Mobile console window: native bridge commands for the gateway origin",
+	"platforms": [
+		"iOS",
+		"android"
+	],
+	"windows": [
+		"main",
+		"onboarding"
+	],
+	"permissions": [
+		"core:default",
+		"notification:default",
+		"allow-mobile-commands"
+	],
+	"remote": {
+		"urls": [
+			"https://*"
+		]
+	}
+}

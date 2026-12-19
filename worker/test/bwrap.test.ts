@@ -153,7 +153,11 @@ test("a timeout and an abort stop the command and say which happened", async () 
 test("a program the sandbox cannot start is a spawn failure, not an exit code", async () => {
 	const { client, fake } = await open();
 	try {
-		expect(client.exec(["not-a-program"], {})).rejects.toThrow("no such file or directory");
+		const failure = client.exec(["not-a-program"], {});
+		// Wait for the rejection before closing the fake: Bun's rejects matcher checks after
+		// settlement, so closing first turns the expected spawn error into ECONNRESET.
+		await failure.catch(() => undefined);
+		expect(failure).rejects.toThrow("no such file or directory");
 	} finally {
 		await fake.close();
 	}
@@ -179,9 +183,9 @@ test("files are read, written, and listed in the workspace", async () => {
 test("a config for another workspace is refused", async () => {
 	const { fake } = await open();
 	try {
-		expect(openSandbox("acornd-test", "/somewhere/else")).rejects.toThrow(
-			"is not the config for",
-		);
+		const failure = openSandbox("acornd-test", "/somewhere/else");
+		await failure.catch(() => undefined);
+		expect(failure).rejects.toThrow("is not the config for");
 	} finally {
 		await fake.close();
 	}
@@ -191,6 +195,7 @@ test("a sandbox that is not answering says so, and what to do, without guessing"
 	const { client, fake } = await open();
 	await fake.close();
 	const failure = client.exec("true", {});
+	await failure.catch(() => undefined);
 	expect(failure).rejects.toThrow("is not answering");
 	expect(failure).rejects.toThrow("restarting acornd starts it again");
 });

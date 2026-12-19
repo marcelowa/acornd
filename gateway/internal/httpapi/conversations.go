@@ -9,6 +9,8 @@ import (
 	"errors"
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"net/http"
+	"strconv"
+	"strings"
 )
 
 func (s *Server) conversations(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +40,32 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) {
 func (s *Server) policy(w http.ResponseWriter, r *http.Request) {
 	view(s, w, r, func(ctl *control.Control) (json.RawMessage, error) {
 		return ctl.Policy(r.Context(), r.PathValue("id"))
+	})
+}
+
+// conversationEntries reads one page of a conversation's transcript, before an entry id.
+// It is the page path behind the lazy desktop stream (ADR 0042): the same caller rules as
+// the other room reads, with the worker owning the durable scan.
+func (s *Server) conversationEntries(w http.ResponseWriter, r *http.Request) {
+	limit := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			http.Error(w, "limit must be a positive number", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	before := strings.TrimSpace(r.URL.Query().Get("before"))
+	if before != "" {
+		id, err := strconv.ParseUint(before, 10, 64)
+		if err != nil || id < 1 {
+			http.Error(w, "before must be an entry id", http.StatusBadRequest)
+			return
+		}
+	}
+	view(s, w, r, func(ctl *control.Control) (control.EntryPage, error) {
+		return ctl.Entries(r.Context(), r.PathValue("id"), before, limit)
 	})
 }
 

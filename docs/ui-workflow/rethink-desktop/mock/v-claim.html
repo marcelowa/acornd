@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Onboarding — claim the install</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>acornd</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span>09:12</span></div>
+			</div>
+
+			<div class="win" style="top: 120px; left: 50%; transform: translateX(-50%); width: 420px; bottom: auto">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">acornd</div>
+					<div class="right"></div>
+				</div>
+				<div class="ob">
+					<div class="ob-brand"><div class="mark">a</div><span>acornd</span></div>
+					<h1>Claim this install</h1>
+					<div class="ob-field">
+						<label>Setup code</label>
+						<div class="ob-input focus">K7QM-2XPD</div>
+					</div>
+					<div class="ob-field">
+						<label>Admin email</label>
+						<div class="ob-input">marcelo@example.com</div>
+					</div>
+					<div class="ob-field">
+						<label>Name</label>
+						<div class="ob-input">Marcelo</div>
+					</div>
+					<div class="btn primary ob-btn">Claim</div>
+					<div class="ob-foot">
+						<span class="btn ghost" style="padding: 0; height: auto; font-size: 11.5px">Sign in instead</span>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="u2-connect-errors.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 27 of 40">27 / 40</span>
+<a class="wnav-btn" data-nav-next href="v2-claim-errors.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'u2-connect-errors.html', next = 'v2-claim-errors.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

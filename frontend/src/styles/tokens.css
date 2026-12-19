@@ -1,0 +1,92 @@
+/* Design tokens. No colour literal belongs outside this file. */
+:root {
+	--font-ui: "Inter", system-ui, sans-serif;
+	--font-code: "JetBrains Mono", ui-monospace, monospace;
+	--font-mono: var(--font-code);
+
+	/* Type scale. UI chrome 14, meta 12, micro labels 11, reading text 15. */
+	--text-micro: 11px;
+	--text-meta: 12px;
+	--text-ui: 14px;
+	--text-reading: 15px;
+	--text-title: 16px;
+	--text-heading: 18px;
+
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 20px;
+	--space-6: 24px;
+	--space-7: 28px;
+
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 9px;
+	--radius-xl: 11px;
+
+	/* Hairline separators: 0.5 CSS px is one physical pixel on Retina displays. */
+	--hairline: 0.5px;
+	--rail-width: 272px;
+	--inspector-width: 284px;
+	--titlebar-height: 42px;
+	--statusbar-height: 28px;
+
+	/* Compatibility aliases for ported components that still name the old semantic tokens. */
+	--foreground: var(--fg);
+	--background: var(--bg);
+	--code-bg: #0d1117;
+	--code-fg: #e6edf3;
+
+	--traffic-red: #ff5f57;
+	--traffic-yellow: #febc2e;
+	--traffic-green: #28c840;
+}
+
+:root[data-theme="dark"] {
+	--bg: #101418;
+	--chrome: #141a1f;
+	--panel: #161d23;
+	--rail: #11161b;
+	--raised: #202a33;
+	--line: #2b3742;
+	--line-soft: #1e2830;
+	--fg: #eaf1f6;
+	--fg-dim: #a8b7c4;
+	--fg-faint: #7f91a1;
+	--accent: #2fb8a6;
+	--accent-fg: #07211d;
+	--accent-soft: rgba(47, 184, 166, 0.14);
+	--accent-line: rgba(47, 184, 166, 0.45);
+	--ok: #4fbf8a;
+	--warn: #d9a441;
+	--err: #e2685f;
+	--info: #6aa9e9;
+	--chip: #202a33;
+	--scrim: rgba(8, 10, 12, 0.46);
+	--shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme="light"] {
+	--bg: #f4f6f8;
+	--chrome: #e9eef2;
+	--panel: #ffffff;
+	--rail: #eff3f6;
+	--raised: #f3f6f9;
+	--line: #cfd9e0;
+	--line-soft: #e2e9ee;
+	--fg: #14202a;
+	--fg-dim: #4a5a66;
+	--fg-faint: #65747f;
+	--accent: #0e7c70;
+	--accent-fg: #ffffff;
+	--accent-soft: rgba(14, 124, 112, 0.1);
+	--accent-line: rgba(14, 124, 112, 0.36);
+	--ok: #2f8a5c;
+	--warn: #a4681a;
+	--err: #b4453f;
+	--info: #3f6bbd;
+	--chip: #e9eef2;
+	--scrim: rgba(24, 32, 38, 0.28);
+	--shadow: 0 30px 70px rgba(25, 45, 55, 0.18), 0 2px 6px rgba(25, 45, 55, 0.12);
+}

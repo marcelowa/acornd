@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — onboarding: claim errors and finish</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">Bad email</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<h1>Claim this install</h1>
+<div class="field"><label>Setup code</label><div class="ob-input mono">K7QM-2XPD</div></div>
+<div class="field"><label>Admin email</label><div class="ob-input focus">marcelo</div><div class="ob-err">&quot;marcelo&quot; is not an email address</div></div>
+<div class="field"><label>Name</label><div class="ob-input">Marcelo</div></div>
+<div class="ob-actions"><button class="mbtn primary wide">Claim</button></div>
+<div class="ob-link">Sign in instead</div>
+</div></div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Already claimed</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<h1>Claim this install</h1>
+<div class="field"><label>Setup code</label><div class="ob-input mono">K7QM-2XPD</div></div>
+<div class="field"><label>Admin email</label><div class="ob-input">marcelo@waisman.dev</div></div>
+<div class="field"><label>Name</label><div class="ob-input">Marcelo</div></div>
+<div class="ob-err" style="margin-bottom:10px">this install already has an owner: sign in instead of claiming it</div>
+<div class="ob-actions"><button class="mbtn primary wide">Claim</button></div>
+<div class="ob-link">Sign in instead</div>
+</div></div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Connected</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<h1>Connected</h1>
+<div class="grow"></div>
+<div class="ob-actions"><button class="mbtn primary" style="flex:1">Done</button></div>
+</div></div><div class="mhome"><i></i></div></div></div></div>
+</div>
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn" data-nav-prev href="mob-onboarding-errors.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 29 of 31">29/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-system-notifications.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'mob-onboarding-errors.html', next = 'mob-system-notifications.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

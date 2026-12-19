@@ -11,10 +11,10 @@ import type { CommandTable, WorkerContext } from "./worker.ts";
  */
 
 /** One file may be this big; the gateway's upload limit fits it with margin. */
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 /** One message may carry this many files and this many bytes in total. */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 20;
-export const MAX_ATTACHMENTS_TOTAL_BYTES = 100 * 1024 * 1024;
+export const MAX_ATTACHMENTS_TOTAL_BYTES = 500 * 1024 * 1024;
 /** A text file past this rides as a path, not inline: the context is not storage. */
 export const INLINE_TEXT_MAX_BYTES = 100 * 1024;
 

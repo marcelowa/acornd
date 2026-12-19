@@ -6,11 +6,15 @@ and does not copy them. The rules are in `docs/engineering/standards.md`.
 Three programs make one install:
 
 ```
- browser ──HTTP + SSE──► gateway (Go) ──JSONL on stdin/stdout──► worker (bun, one per workspace)
-   ui/                   gateway/                                   worker/
-                            │                                          │
-                            └── starts and supervises ──► sandbox ◄────┘ attaches with the engine's SDK
+ host (browser / Tauri) ──HTTP + SSE──► gateway (Go) ──JSONL on stdin/stdout──► worker (bun, one per workspace)
+   frontend/                              gateway/                                   worker/
+                                            │                                          │
+                                            └── starts and supervises ──► sandbox ◄────┘ attaches with the engine's SDK
 ```
+
+`desktop/` wraps the same view in Tauri: the desktop shell talks to the gateway through
+`bridgeTauri` and `acornd-core`; the mobile shell loads the gateway-served frontend at the
+gateway origin with the web bridge plus native Tauri commands (ADR 0043).
 
 ADR 0002 has the original layer table. Its HTTP table is v0; this file is current.
 
@@ -18,7 +22,7 @@ ADR 0002 has the original layer table. Its HTTP table is v0; this file is curren
 
 | Layer | Where | Job |
 |---|---|---|
-| UI | `ui/src` | Draws state, sends intents. Knows URLs only in `ui/src/app/client.ts`. |
+| UI | `frontend/src` | Draws state, sends intents through `AppBridge`. Only bridge implementations call `fetch` or Tauri commands. |
 | Edge | `gateway/internal/httpapi` | Turns HTTP into calls on `control`. Auth, routes, the SSE stream. Does not know what an engine is (ADR 0032). |
 | Domain | `gateway/internal/control` | Workspaces, conversations, defaults, secrets, the worker's life. The only package that knows both the edge's needs and the engines (G17). |
 | Engines | `gateway/internal/sandbox` and `sandbox/bwrap`, `sandbox/youki`, `sandbox/microsandbox` | Make, start and stop the sandbox a worker runs in (ADR 0012). |
@@ -76,20 +80,20 @@ then `Workspaces.mu`, then a `Control`'s `mu`, then the update hub's `mu`. Never
 
 | Hop | How | Where |
 |---|---|---|
-| UI to gateway | `fetch`; every command is a POST | `ui/src/app/client.ts`, routes in `gateway/internal/httpapi/routes.go` |
-| Gateway to UI | one SSE stream per client | `gateway/internal/httpapi/stream.go`, read by `ui/src/app/use-stream.ts` |
+| UI to gateway | `fetch`; every command is a POST | `frontend/src/bridgeWeb.ts`, routes in `gateway/internal/httpapi/routes.go` |
+| Gateway to UI | one SSE stream per client | `gateway/internal/httpapi/stream.go`, read by `frontend/src/bridgeWeb.ts` |
 | Control to worker | JSONL, one object per line, on stdin and stdout; stderr is diagnostics | `gateway/internal/workerpool/worker.go` |
 | Worker to sandbox | the engine's SDK | `SandboxEngine` in `worker/src/sandbox.ts` |
 
 The worker's wire is written once per language: `gateway/internal/protocol/protocol.go` and
-`worker/src/protocol.ts`. The UI's mirror of the HTTP shapes is `ui/src/app/wire.ts`. Change both
+`worker/src/protocol.ts`. The UI's mirror of the HTTP shapes is `frontend/src/wire.ts`. Change both
 sides in one commit (S6).
 
 **Fixtures hold them together.** `fixtures/wire/` has `commands.json`, `frames.json` and
 `state.json`. A Go test (`gateway/internal/control/wire_fixtures_test.go`) builds each from the real
 structs and fails if the file differs. `UPDATE_FIXTURES=1 go test ./internal/control` rewrites
-them. `worker/test/wire-fixtures.test.ts` and `ui/test/wire-fixtures.test.ts` read the same files
-against their own types. A field renamed on one side fails on the other.
+them. `worker/test/wire-fixtures.test.ts` reads the same files against its own types. A field renamed
+on one side fails on the other.
 
 **A state frame is a signal, not a transcript.** `control`'s update hub (`hub.go`, `updateHub`)
 keeps, per attached client, a queue of events plus two coalescing signals: one for "state moved",
@@ -118,13 +122,15 @@ One module per engine implements `SandboxEngine`: `microsandbox.ts`, `bwrap.ts`,
 
 ## The UI
 
-`usePlatform` (`ui/src/app/use-platform.ts`) is a composition of twelve hooks in
-`ui/src/app/use-*.ts`: `use-choices`, `use-conversation`, `use-draft`, `use-navigation`,
-`use-people`, `use-preferences`, `use-providers`, `use-remote`, `use-session`, `use-stream`,
-`use-update`, `use-workspaces`. Each owns its state and returns a slice; the `Platform` interface
-is the slices together. Screens and stories see one object. Frames land in the hooks that own
-them, and `use-stream` is built after those hooks so it can feed them. `map.ts` turns wire shapes
-into view models before a component sees them.
+`frontend/` is the single React/Vite view for every host. `frontend/src/bridgeContract.ts` is
+the `AppBridge` contract: `bridgeWeb.ts` talks to the gateway with same-origin fetch, cookies
+and SSE (browser and the Tauri mobile webview), `bridgeTauri.ts` uses Tauri invoke/events on
+desktop, and `bridgePreview.ts` serves fixtures.
+Features read gateway state through `gatewayData.ts` and call bridges through the contract.
+`routes.ts` maps route targets to URLs and native windows, `commands.ts` owns actions and
+shortcut availability, and `shells/` renders the wide and compact shells over the shared
+features. `make ui-build` builds `frontend/` into `gateway/web/dist`, which the gateway embeds
+and serves at `/`; the same output is the Tauri bundle.
 
 ## Sandbox engines
 
@@ -143,7 +149,7 @@ which is why there are two.
 
 | Tier | Command | Runs |
 |---|---|---|
-| Fast | `make check` | compiler, UI bundle, unit tests of worker, UI and gateway. No processes. |
+| Fast | `make check` | compiler, frontend bundle, unit tests of worker, frontend and gateway. No processes. |
 | Default | `make test` | `make lint` (static rules, `internal/arch`, analyzers), `make floors`, `make js-test`, then every Go suite with `-race`, feature suite included. No hypervisor. |
 | Coverage | `make cover` | the same suites instrumented, merged, judged against `.coveragefloors` |
 
@@ -153,8 +159,8 @@ that look like a fall and are not: a package split, code moved up into a shared 
 moved into a package that is new to the tree. Anything else that falls fails.
 
 **Only CI runs** (`.github/workflows/`): `make test-sandbox` (microVM, needs `/dev/kvm`),
-`make test-bwrap`, `make ui-check` (a browser against a real gateway), `make mutations` per
-package, the commit-message check, and the weekly security workflow (`govulncheck`, `gosec` and
+`make test-bwrap`, the frontend journeys and visual snapshots in Chromium, `make mutations`
+per package, the commit-message check, and the weekly security workflow (`govulncheck`, `gosec` and
 `gitleaks`, which `make security` runs in part on a machine). CI gets the default tier's Go suite and
 its coverage from one pass, `make test-suite COVER=1`.
 
@@ -172,7 +178,7 @@ needs cgo, so a machine without it cannot run the default tier's race pass.
    to `Bypassing` and `bypass` instead.
 3. A method on `Control` that calls `c.worker.Call` (see `Rename` in
    `gateway/internal/control/conversations.go`), a handler and a route in `gateway/internal/httpapi/`,
-   a function in `ui/src/app/client.ts`.
+   a function in `frontend/src/bridgeContract.ts` and its bridge implementations.
 4. The fixtures: a row in `wire_fixtures_test.go`, `UPDATE_FIXTURES=1 go test ./internal/control`,
    and a row in `commandShapes` in `worker/test/wire-fixtures.test.ts`.
 5. A row in `docs/features.md`.
@@ -197,8 +203,8 @@ needs cgo, so a machine without it cannot run the default tier's race pass.
 2. Read and write it only through `ChangeDefaults`. Resolution of the layers is in the same file.
 3. A setter on `Workspaces` (see `SetInstallThinking`) and a route in `gateway/internal/httpapi/routes.go` with its handler
    in `gateway/internal/httpapi/defaults.go`, behind `s.admin`.
-4. If the console shows it: the state shape in `control.go`, `ui/src/app/wire.ts`, a function in
-   `ui/src/app/client.ts`, and the hook in `ui/src/app/use-choices.ts`. Re-run the state fixture.
+4. If the console shows it: the state shape in `control.go`, `frontend/src/wire.ts`, and the
+   bridge implementation plus view state in `frontend/src/`. Re-run the state fixture.
 5. A row in `docs/features.md`.
 
 ## Known gaps

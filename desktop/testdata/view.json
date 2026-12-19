@@ -1,0 +1,95 @@
+{
+  "entries": [
+    {
+      "id": 1,
+      "kind": "acornd.message",
+      "model": [
+        {
+          "content": "Two clients on one workspace see different transcripts after a reconnect.",
+          "timestamp": 1765800000000
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "The reconnect starts from the last frame the client saw, so the queue has to keep the newest state and view together."
+            },
+            {
+              "type": "text",
+              "text": "That is the queue again, one level up: each client keeps its own cursor, and a reconnect starts from the last frame that client saw."
+            }
+          ],
+          "timestamp": 1765800001000
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "kind": "acornd.message",
+      "model": [
+        {
+          "content": "The hub drops the newest view when a client is slow. Make the queue coalesce, and add a regression test.",
+          "timestamp": 1765800010000
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "Read `hub.go`. The queue appends every event and `wake` is one buffered channel, so a slow client reads stale frames first \u2014 and the newest view, the one that says the run ended, is the frame that gets dropped.\n\nThe fix is one pending signal per kind, with the reader pulling the newest state and view. Storage stays the truth."
+            },
+            {
+              "type": "toolCall",
+              "id": "call-rg-1",
+              "name": "rg",
+              "arguments": {
+                "command": "-n \"updateHub|coalesce\" gateway/internal/control"
+              }
+            }
+          ],
+          "timestamp": 1765800011000
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "kind": "pi.tool-result",
+      "model": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "hub.go:41: type updateHub struct {\nhub.go:58: func (h *updateHub) attach() *client {\nhub.go:96: - c.queue = append(c.queue, ev)\nhub.go:96: + c.pending[ev.kind] = ev"
+            }
+          ],
+          "toolCallId": "call-rg-1",
+          "toolName": "rg",
+          "timestamp": 1765800012000
+        }
+      ]
+    }
+  ],
+  "docs": {
+    "pi.live": {
+      "tools": [
+        {
+          "callId": "call-test-2",
+          "name": "go test",
+          "output": "=== RUN   TestHubCoalesce",
+          "status": "running"
+        }
+      ]
+    }
+  }
+}

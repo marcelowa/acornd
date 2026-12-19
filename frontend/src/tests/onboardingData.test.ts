@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import {
+	allowlistUpdates,
+	allowedChoicesFromSelection,
+	completeHostname,
+	defaultModelKey,
+	doorPublished,
+	doorReportKeys,
+	doorReportState,
+	nextStep,
+	parseDoorReport,
+	parseRemoteEnable,
+	parseRemotePreview,
+	parseRemoteStatus,
+	parseSessionInfo,
+	preferredDefaultKey,
+	skipStep,
+	tunnelLine,
+} from "../onboardingData";
+
+describe("onboarding flow helpers", () => {
+	it("completes a hostname label with the zone and keeps a whole name", () => {
+		expect(completeHostname("console", "acornd.app")).toBe("console.acornd.app");
+		expect(completeHostname(" console.acornd.app ", "acornd.app")).toBe("console.acornd.app");
+		expect(completeHostname("https://Console.Acornd.App/", "acornd.app")).toBe(
+			"console.acornd.app",
+		);
+		expect(completeHostname("", "acornd.app")).toBe("");
+		expect(completeHostname("console", "")).toBe("console");
+	});
+
+	it("moves through optional steps and skips to finish", () => {
+		expect(nextStep("remote")).toBe("provider");
+		expect(nextStep("provider")).toBe("models");
+		expect(skipStep("remote")).toBe("provider");
+		expect(skipStep("provider")).toBe("models");
+		expect(skipStep("models")).toBe("finish");
+		expect(skipStep("connect")).toBe("connect");
+		expect(skipStep("claim")).toBe("claim");
+	});
+
+	it("parses the bridge session, remote and door shapes", () => {
+		expect(parseSessionInfo(null)).toEqual({
+			setup: false,
+			owner: "",
+			email: "",
+			signedIn: false,
+		});
+		expect(
+			parseSessionInfo({
+				setup: true,
+				owner: "owner@example.com",
+				email: "owner@example.com",
+				signedIn: true,
+			}),
+		).toEqual({
+			setup: true,
+			owner: "owner@example.com",
+			email: "owner@example.com",
+			signedIn: true,
+		});
+		expect(
+			parseRemoteStatus({
+				configured: true,
+				tokenStored: true,
+				hostname: "console.acornd.app",
+				restartRequired: true,
+				steps: [
+					{ name: "tunnel", created: true },
+					{ created: true },
+					{ name: "dns", created: false, moved: true, detail: "kept" },
+				],
+			}),
+		).toMatchObject({
+			configured: true,
+			tokenStored: true,
+			hostname: "console.acornd.app",
+			restartRequired: true,
+			steps: [
+				{ name: "tunnel", created: true },
+				{ name: "dns", created: false, moved: true, detail: "kept" },
+			],
+		});
+		expect(
+			parseRemotePreview({
+				zones: [
+					{ name: "acornd.app", id: "z1", accountId: "a1" },
+					{ name: "", id: "z2" },
+				],
+				teamDomain: "acornd.cloudflareaccess.com",
+			}),
+		).toEqual({
+			zones: [{ name: "acornd.app", id: "z1", accountId: "a1" }],
+			teamDomain: "acornd.cloudflareaccess.com",
+		});
+		expect(parseRemoteEnable({ restarting: true })).toEqual({ restarting: true });
+		expect(parseRemoteEnable(null)).toEqual({ restarting: false });
+		expect(
+			parseDoorReport({
+				guarded: true,
+				status: 302,
+				keys: true,
+				detail: "guarded",
+			}),
+		).toEqual({ guarded: true, status: 302, login: undefined, keys: true, detail: "guarded" });
+		expect(doorReportState({ guarded: true, status: 302, keys: true, detail: "" })).toBe(
+			"guarded · 302",
+		);
+		expect(doorReportState({ guarded: false, status: 200, keys: false, detail: "" })).toBe(
+			"not guarded · 200",
+		);
+		expect(doorReportKeys({ guarded: true, status: 302, keys: false, detail: "" })).toBe(
+			"keys unreachable",
+		);
+	});
+});
+
+describe("onboarding model allowlist helpers", () => {
+	const providers = [
+		{
+			id: "anthropic",
+			models: [{ id: "sonnet-4.5" }, { id: "haiku-4.5" }, { id: "opus-4.5" }],
+		},
+		{ id: "openai", models: [{ id: "gpt-5.2" }] },
+	];
+
+	it("derives allowed choices and preselects the install default when allowed", () => {
+		const selected = {
+			anthropic: ["sonnet-4.5", "haiku-4.5"],
+			openai: ["gpt-5.2"],
+		};
+		const choices = allowedChoicesFromSelection(providers, selected);
+		expect(choices.map((choice) => choice.key)).toEqual([
+			"anthropic/sonnet-4.5",
+			"anthropic/haiku-4.5",
+			"openai/gpt-5.2",
+		]);
+		expect(defaultModelKey(choices, "anthropic/haiku-4.5")).toBe("anthropic/haiku-4.5");
+		expect(defaultModelKey(choices, "openai/missing")).toBe("anthropic/sonnet-4.5");
+		expect(defaultModelKey([], "anthropic/sonnet-4.5")).toBe("");
+		expect(
+			preferredDefaultKey({
+				installDefaultsModel: { provider: "anthropic", modelId: "sonnet-4.5" },
+				defaultModel: { provider: "openai", modelId: "gpt-5.2" },
+			}),
+		).toBe("anthropic/sonnet-4.5");
+		expect(
+			preferredDefaultKey({ defaultModel: { provider: "openai", modelId: "gpt-5.2" } }),
+		).toBe("openai/gpt-5.2");
+		expect(preferredDefaultKey({})).toBe("");
+	});
+
+	it("writes only changed providers and clears an emptied provider", () => {
+		const initial = { anthropic: ["sonnet-4.5"], openai: ["gpt-5.2"] };
+		const selected = {
+			anthropic: ["sonnet-4.5", "haiku-4.5"],
+			openai: [],
+		};
+		expect(allowlistUpdates(providers, initial, selected)).toEqual([
+			{ provider: "anthropic", models: ["sonnet-4.5", "haiku-4.5"] },
+			{ provider: "openai", models: [] },
+		]);
+		expect(allowlistUpdates(providers, initial, initial)).toEqual([]);
+		expect(allowlistUpdates(providers, {}, { anthropic: ["opus-4.5"] })).toEqual([
+			{ provider: "anthropic", models: ["opus-4.5"] },
+		]);
+	});
+});
+
+describe("the door's publish check and connector line", () => {
+	const audience = "abc123";
+	it("reads the application audience out of Cloudflare's login redirect", () => {
+		expect(
+			doorPublished(
+				"https://team.cloudflareaccess.com/cdn-cgi/access/login/console.example.com?kid=abc123&redirect_url=%2F",
+				audience,
+			),
+		).toBe(true);
+		expect(
+			doorPublished(
+				"https://team.cloudflareaccess.com/cdn-cgi/access/login/console.example.com?kid=someone-else",
+				audience,
+			),
+		).toBe(false);
+		expect(doorPublished(undefined, audience)).toBe(false);
+		expect(doorPublished("https://team.cloudflareaccess.com/login", audience)).toBe(false);
+		expect(doorPublished("https://team.cloudflareaccess.com/login?kid=abc123", undefined)).toBe(
+			false,
+		);
+	});
+
+	it("turns each connector state into one sentence and keeps its detail", () => {
+		expect(tunnelLine("connected", undefined)).toBe("the tunnel is connected");
+		expect(tunnelLine("connecting", undefined)).toBe("the tunnel is connecting…");
+		expect(tunnelLine("starting", undefined)).toBe("the tunnel is connecting…");
+		expect(tunnelLine("restarting", undefined)).toBe("the tunnel is restarting");
+		expect(tunnelLine("stopped", undefined)).toBe("the tunnel is stopped");
+		expect(tunnelLine("not started", "no token")).toBe("the tunnel is not running: no token");
+		expect(tunnelLine("not started", "")).toBe("the tunnel is not running");
+		expect(tunnelLine(undefined, "detail")).toBe("");
+		expect(tunnelLine("unknown", undefined)).toBe("");
+	});
+});

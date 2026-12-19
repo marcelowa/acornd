@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"io"
+	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -244,10 +246,54 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.listingFor(callerOf(r)))
 }
 
-// page serves the client for a conversation route, so a reload and a shared link both
-// land on the same conversation.
+// runningRuns answers the Runs window with the stored running conversations across the
+// started workspaces the caller may access. It never starts a workspace.
+func (s *Server) runningRuns(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"runs": s.workspaces.RunningRuns(callerOf(r))})
+}
+
+// page serves the client for a page route, so a reload and a shared link both land where
+// someone was.
 func (s *Server) page(w http.ResponseWriter, _ *http.Request) {
-	file, err := s.static.Open("index.html")
+	s.serveIndex(w, s.static)
+}
+
+// frontend serves the built interface at `/`: a file that exists is served as itself, a missing
+// path with an extension is a 404 rather than the document, and every other non-API path is an
+// app route that gets the document. A missing asset must not turn into a 200 index, or a stale
+// bundle looks like a broken app instead of a failed download.
+func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
+	if s.static == nil {
+		http.Error(w, "client not found", http.StatusInternalServerError)
+		return
+	}
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+	rel := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if rel != "" && rel != "." {
+		if info, err := fs.Stat(s.static, rel); err == nil && !info.IsDir() {
+			request := r.Clone(r.Context())
+			request.URL.Path = "/" + rel
+			http.FileServerFS(s.static).ServeHTTP(w, request)
+			return
+		}
+		if path.Ext(rel) != "" {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	s.serveIndex(w, s.static)
+}
+
+// serveIndex writes the interface's index document, or the honest 500 when the build is absent.
+func (s *Server) serveIndex(w http.ResponseWriter, static fs.FS) {
+	if static == nil {
+		http.Error(w, "client not found", http.StatusInternalServerError)
+		return
+	}
+	file, err := static.Open("index.html")
 	if err != nil {
 		http.Error(w, "client not found", http.StatusInternalServerError)
 		return

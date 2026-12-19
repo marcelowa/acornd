@@ -1,0 +1,780 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { GatewayInfo, LayoutMode } from "../../src/bridge";
+import { defaultHostCapabilities } from "../../src/capabilities";
+import {
+	defaultGateways,
+	fakeGatewayCalls,
+	installFakeGateway,
+	openApp,
+	type FakeGatewayOptions,
+} from "./fake-gateway";
+
+const savedGateway: GatewayInfo = {
+	id: "coding",
+	name: "coding",
+	address: "https://coding.example.ts.net",
+	email: "marcelo@waisman.dev",
+	setup: false,
+};
+
+function conversation(
+	id: string,
+	title: string,
+	options: { running?: boolean; hidden?: boolean } = {},
+) {
+	return {
+		id,
+		title,
+		root: true,
+		hidden: options.hidden ?? false,
+		running: options.running ?? false,
+		lastEntryId: "0",
+		updatedAt: Date.now(),
+		tokens: 120,
+		cost: 0.42,
+	};
+}
+
+function workspace(personal = true) {
+	return {
+		name: "personal",
+		title: "Personal",
+		kind: personal ? "personal" : "room",
+		personal,
+		running: true,
+		status: "ready",
+		members: [{ email: "marcelo@waisman.dev", role: "owner" }],
+	};
+}
+
+function workspaceState(
+	conversations: ReturnType<typeof conversation>[],
+	options: { draft?: unknown; running?: boolean } = {},
+) {
+	const active = conversations[0];
+	return {
+		workspace: workspace(),
+		workspaces: [workspace()],
+		conversations,
+		...(active === undefined ? {} : { conversation: active }),
+		providers: [
+			{
+				id: "anthropic",
+				name: "Anthropic",
+				authenticated: true,
+				authType: "api_key",
+				authTypes: ["api_key"],
+				models: [
+					{
+						id: "sonnet-4.5",
+						name: "sonnet-4.5",
+						contextWindow: 200000,
+						thinkingLevels: ["off", "low", "medium", "high"],
+					},
+					{
+						id: "opus-4.5",
+						name: "opus-4.5",
+						contextWindow: 200000,
+						thinkingLevels: ["off", "low", "medium", "high"],
+					},
+				],
+			},
+		],
+		capabilities: { steer: true, subagents: true, sandbox: "bwrap" },
+		agent: {
+			provider: "anthropic",
+			modelId: "sonnet-4.5",
+			thinkingLevel: "medium",
+			definition: "general",
+		},
+		defaultModel: { provider: "anthropic", modelId: "sonnet-4.5" },
+		defaultThinking: "medium",
+		defaultAgent: "general",
+		inherited: { model: true, thinking: true, agent: true },
+		agents: [{ name: "general", description: "default", source: "built-in", layer: "global" }],
+		subagent: false,
+		admin: true,
+		role: "owner",
+		...(options.draft === undefined ? {} : { draft: options.draft }),
+		can: {
+			makeRoom: true,
+			create: true,
+			fork: true,
+			hide: true,
+			rename: true,
+			model: true,
+			administer: true,
+		},
+	};
+}
+
+function textEntry(id: number, text: string) {
+	return { id, kind: "acornd.message", model: [{ content: text }] };
+}
+
+async function openCompact(
+	page: Page,
+	options: FakeGatewayOptions = {},
+	path = "/",
+): Promise<void> {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		...options,
+	});
+	await openApp(page, path);
+}
+
+async function callsWith(page: Page, method: string) {
+	return (await fakeGatewayCalls(page)).filter((call) => call.method === method);
+}
+
+async function setLayout(page: Page, mode: LayoutMode): Promise<void> {
+	await page.evaluate((next) => {
+		const control = (
+			window as unknown as {
+				__ACORND_TEST_GATEWAY__?: { setLayout: (value: LayoutMode) => void };
+			}
+		).__ACORND_TEST_GATEWAY__;
+		control?.setLayout(next);
+	}, mode);
+}
+
+test("compact console shows waking, empty and workspace error states", async ({ page }) => {
+	const first = conversation("c1", "Empty session");
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first]) },
+		entries: { "personal/c1": [textEntry(1, "Existing transcript")] },
+		loadWorkspaceDelays: { personal: 500 },
+	});
+	await expect(page.getByTestId("workspace-waking")).toContainText("Opening Personal");
+	await expect(page.getByTestId("transcript")).toContainText("Existing transcript");
+
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		workspaceStates: { personal: workspaceState([]) },
+	});
+	await openApp(page);
+	await expect(page.getByTestId("empty-console")).toContainText("No sessions yet");
+	await page.getByTestId("empty-new-session").click();
+	await expect.poll(async () => (await callsWith(page, "create_conversation")).length).toBe(1);
+
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		workspaceStates: { personal: workspaceState([first]) },
+		loadWorkspaceErrors: { personal: "gateway is offline" },
+	});
+	await openApp(page);
+	await expect(page.getByTestId("workspace-error")).toContainText("gateway is offline");
+	const before = (await callsWith(page, "load_workspace")).length;
+	await page.getByTestId("workspace-error").getByRole("button", { name: "Retry" }).click();
+	await expect
+		.poll(async () => (await callsWith(page, "load_workspace")).length)
+		.toBeGreaterThan(before);
+});
+
+test("compact sessions lists, searches, shows hidden, restores and starts a new session", async ({
+	page,
+}) => {
+	const first = conversation("c1", "Visible alpha");
+	const second = conversation("c2", "Visible beta");
+	const hidden = conversation("c3", "Hidden notes", { hidden: true });
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first, second, hidden]) },
+		entries: {
+			"personal/c1": [textEntry(1, "Alpha transcript")],
+			"personal/c2": [textEntry(2, "Beta transcript")],
+		},
+	});
+	await page.getByTestId("compact-sessions").click();
+	await expect(page.getByTestId("compact-sessions")).toBeVisible();
+	await expect(page.getByTestId("conversation-c1")).toContainText("Visible alpha");
+	await page.getByLabel("Search sessions").fill("beta");
+	await expect(page.getByTestId("conversation-c1")).toHaveCount(0);
+	await expect(page.getByTestId("conversation-c2")).toBeVisible();
+	await page.getByLabel("Search sessions").fill("");
+	await page.getByTestId("hidden-filter").click();
+	await expect(page.getByTestId("hidden-c3")).toContainText("Hidden notes");
+	await page.getByTestId("restore-c3").click();
+	await expect
+		.poll(async () =>
+			(await callsWith(page, "hide_conversation")).some(
+				(call) =>
+					(call.args[0] as { conversation?: string; hidden?: boolean }).conversation ===
+						"c3" && (call.args[0] as { hidden?: boolean }).hidden === false,
+			),
+		)
+		.toBe(true);
+	await page.getByTestId("hidden-filter").click();
+	await page.getByTestId("conversation-c2").click();
+	await expect(page.locator(".mtitle")).toHaveText("Visible beta");
+	await expect(page.getByTestId("transcript")).toContainText("Beta transcript");
+
+	await page.getByTestId("compact-sessions").click();
+	await page.getByTestId("compact-workspace-switcher").click();
+	await expect(page.getByTestId("workspace-sheet")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.getByTestId("compact-gateway-chip").click();
+	await expect(page.getByTestId("gateway-sheet")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.getByTestId("new-session").click();
+	await expect.poll(async () => (await callsWith(page, "create_conversation")).length).toBe(1);
+});
+
+test("compact console runs, queues, steers, cancels queued rows, stops and wraps with compact sheets", async ({
+	page,
+}) => {
+	const running = conversation("c1", "Running session", { running: true });
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([running]) },
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+		streamEvents: {
+			"personal/c1": [
+				{
+					delayMs: 20,
+					kind: "frame",
+					data: {
+						type: "view",
+						conversationId: "c1",
+						value: {
+							entries: [textEntry(1, "Existing")],
+							docs: {
+								"pi.inbox": {
+									items: [
+										{ id: "u1", mode: "followUp", content: "Wait please" },
+										{ id: "u2", mode: "steer", content: "Now please" },
+									],
+								},
+							},
+						},
+					},
+				},
+			],
+		},
+		withdrawDelayMs: 60,
+	});
+	const input = page.getByTestId("composer-input");
+	await expect(page.getByTestId("composer-stop")).toBeVisible();
+	await expect(page.getByTestId("queued-cancel-u1")).toBeVisible();
+	await page.getByTestId("queued-cancel-u1").click();
+	await expect.poll(async () => (await callsWith(page, "withdraw_submission")).length).toBe(1);
+	await expect(page.getByTestId("queued-u1")).toHaveCount(0);
+
+	await input.fill("Steer this");
+	await page.getByTestId("steer-send").click();
+	await expect(input).toHaveValue("");
+	await input.fill("Queue this");
+	await page.getByTestId("queue-send").click();
+	await expect
+		.poll(async () => {
+			const sends = await callsWith(page, "send_message");
+			return sends.map((call) => call.args[0]);
+		})
+		.toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ text: "Steer this", whenBusy: "steer" }),
+				expect.objectContaining({ text: "Queue this", whenBusy: "followUp" }),
+			]),
+		);
+	await page.getByTestId("composer-stop").click();
+	await expect.poll(async () => (await callsWith(page, "abort_conversation")).length).toBe(1);
+
+	await page.getByTestId("compact-session-menu").click();
+	const menu = page.getByTestId("session-menu-sheet");
+	await expect(menu).toBeVisible();
+	await menu.getByRole("menuitem", { name: "Rename" }).click();
+	await expect(page.getByTestId("rename-sheet")).toBeVisible();
+	await page.getByTestId("rename-input").fill("Renamed compact");
+	await page.getByTestId("rename-save").click();
+	await expect
+		.poll(async () => {
+			const calls = await callsWith(page, "rename_conversation");
+			return calls.at(-1)?.args[0];
+		})
+		.toMatchObject({ title: "Renamed compact" });
+
+	await page.getByTestId("compact-session-menu").click();
+	await page
+		.getByTestId("session-menu-sheet")
+		.getByRole("menuitem", { name: "Compact…" })
+		.click();
+	await expect(page.getByTestId("compact-sheet")).toBeVisible();
+	await expect(page.getByTestId("compact-sheet")).toContainText("entries");
+	await page.getByTestId("compact-cancel").click();
+	await expect(page.getByTestId("compact-sheet")).toHaveCount(0);
+
+	await page.getByTestId("inspector-toggle").click();
+	await expect(page.getByTestId("inspector-sheet")).toBeVisible();
+	await expect(page.getByTestId("inspector")).toContainText("Usage");
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("inspector-sheet")).toHaveCount(0);
+});
+
+test("compact composer inserts newline on Enter, guards IME and sends with the button", async ({
+	page,
+}) => {
+	const first = conversation("c1", "Composer session");
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first]) },
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+	});
+	const input = page.getByTestId("composer-input");
+	await input.fill("Composing");
+	await input.dispatchEvent("keydown", {
+		key: "Enter",
+		code: "Enter",
+		keyCode: 229,
+		isComposing: true,
+	});
+	await page.waitForTimeout(30);
+	expect(await callsWith(page, "send_message")).toHaveLength(0);
+	await input.fill("Line one");
+	await input.press("Enter");
+	await input.type("Line two");
+	await expect(input).toHaveValue("Line one\nLine two");
+	expect(await callsWith(page, "send_message")).toHaveLength(0);
+	await page.getByTestId("send").click();
+	await expect(input).toHaveValue("");
+	await expect
+		.poll(async () => (await callsWith(page, "send_message")).map((call) => call.args[0]))
+		.toContainEqual(expect.objectContaining({ text: "Line one\nLine two" }));
+	expect(
+		(await callsWith(page, "send_message")).every(
+			(call) => (call.args[0] as { conversation?: string }).conversation === "c1",
+		),
+	).toBe(true);
+});
+
+test("compact attachments upload, save draft and send", async ({ page }) => {
+	const first = conversation("c1", "Upload session");
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first]) },
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+		uploadDelayMs: 80,
+	});
+	await page.getByTestId("attach-input").setInputFiles({
+		name: "notes.md",
+		mimeType: "text/markdown",
+		buffer: Buffer.from("hello"),
+	});
+	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("uploading");
+	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("5 B", {
+		timeout: 2500,
+	});
+	const input = page.getByTestId("composer-input");
+	await input.fill("See notes");
+	await expect
+		.poll(
+			async () => {
+				const calls = await callsWith(page, "save_draft");
+				return calls.at(-1)?.args[0];
+			},
+			{ timeout: 2500 },
+		)
+		.toMatchObject({
+			text: "See notes",
+			attachments: [expect.objectContaining({ name: "notes.md" })],
+		});
+	await page.getByTestId("send").click();
+	await expect(input).toHaveValue("");
+	await expect(page.locator(".att")).toHaveCount(0);
+	const sends = await callsWith(page, "send_message");
+	expect(sends.at(-1)?.args[0]).toMatchObject({
+		text: "See notes",
+		attachments: [expect.any(String)],
+	});
+});
+
+test("compact picker sheets change model, effort and agent", async ({ page }) => {
+	const first = conversation("c1", "Picker session");
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first]) },
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+	});
+	await page.getByTestId("model-chip").click();
+	await expect(page.getByTestId("model-popover")).toBeVisible();
+	await page.getByTestId("model-option-opus-4.5").click();
+	await expect
+		.poll(async () => (await callsWith(page, "set_conversation_agent")).length)
+		.toBeGreaterThan(0);
+	await expect(page.getByTestId("model-chip")).toContainText("opus-4.5");
+	await page.getByTestId("effort-high").click();
+	await expect(page.getByTestId("effort-chip")).toContainText("high");
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("model-popover")).toHaveCount(0);
+	await page.getByTestId("agent-chip").click();
+	await expect(page.getByTestId("agent-popover")).toBeVisible();
+	await page.getByTestId("agent-default").click();
+	await expect(page.getByTestId("agent-chip")).toBeVisible();
+});
+
+test("compact settings list opens real panes with counts and actions", async ({ page }) => {
+	const first = conversation("c1", "Settings session");
+	const providerCatalog = {
+		providers: [
+			{
+				id: "anthropic",
+				name: "Anthropic",
+				authenticated: true,
+				authType: "api_key",
+				authTypes: ["api_key"],
+				models: [
+					{
+						id: "sonnet-4.5",
+						name: "sonnet-4.5",
+						contextWindow: 200000,
+						thinkingLevels: ["off", "low", "medium", "high"],
+					},
+				],
+			},
+		],
+	};
+	await openCompact(
+		page,
+		{
+			workspaceStates: { personal: workspaceState([first]) },
+			entries: { "personal/c1": [textEntry(1, "Existing")] },
+			providerCatalog,
+			providerAllowlist: { anthropic: ["sonnet-4.5"] },
+		},
+		"/?view=settings",
+	);
+	await expect(page.getByTestId("settings")).toBeVisible();
+	await expect(page.getByTestId("settings-pane-defaults")).toBeVisible();
+	await expect(page.getByTestId("settings-pane-agents")).toContainText("Agents");
+	await page.getByTestId("settings-pane-defaults").click();
+	await expect(page.getByTestId("settings-defaults")).toBeVisible();
+	await expect(page.getByTestId("defaults-effective-model")).toBeVisible();
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-models").click();
+	await expect(page.getByTestId("settings-models")).toBeVisible();
+	await expect(page.getByTestId("provider-select-anthropic")).toBeVisible();
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-agents").click();
+	await expect(page.getByTestId("agent-row-general")).toBeVisible();
+	await page.getByTestId("agent-row-reviewer").click();
+	await expect(page.getByTestId("agent-detail")).toContainText("reviewer");
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-secrets").click();
+	await expect(page.getByTestId("secret-add")).toBeVisible();
+	await expect(page.getByText("GITHUB_TOKEN").first()).toBeVisible();
+	await page.getByTestId("secret-add").click();
+	await expect(page.getByTestId("secret-form")).toBeVisible();
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-people").click();
+	await expect(page.getByText("marcelo@waisman.dev").first()).toBeVisible();
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-remote").click();
+	await expect(page.getByTestId("remote-status")).toBeVisible();
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("settings-pane-updates").click();
+	await expect(page.getByTestId("update-status")).toBeVisible();
+	await expect(page.getByTestId("update-install")).toBeVisible();
+});
+
+test("compact workspaces list, detail, members and support sheet work", async ({ page }) => {
+	await openCompact(page, {}, "/?view=workspaces&workspace=acornd");
+	await expect(page.getByTestId("workspaces")).toBeVisible();
+	await expect(page.getByTestId("workspace-row-acornd")).toBeVisible();
+	const input = page.getByLabel("New workspace name");
+	await input.fill("Docs Site");
+	await page.getByTestId("create-workspace").click();
+	await expect(page.getByTestId("workspace-detail")).toBeVisible();
+	await expect(page.getByTestId("workspace-title")).toHaveValue("Docs Site");
+	expect((await callsWith(page, "create_workspace")).at(-1)?.args[0]).toEqual({
+		body: { name: "docs-site", title: "Docs Site", engine: "bwrap" },
+	});
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("workspace-row-acornd").click();
+	await expect(page.getByTestId("workspace-detail")).toBeVisible();
+	await expect(page.getByTestId("workspace-title")).toHaveValue("acornd");
+	await page.getByTestId("workspace-title").fill("Acorn");
+	await page.getByTestId("workspace-save").click();
+	await expect
+		.poll(async () => (await callsWith(page, "update_workspace")).length)
+		.toBeGreaterThan(0);
+	await page.getByRole("switch", { name: "Keep running when nobody watches" }).click();
+	await expect
+		.poll(async () =>
+			(await callsWith(page, "update_workspace")).some(
+				(call) =>
+					(call.args[0] as { patch?: { keep_alive?: boolean } }).patch?.keep_alive ===
+					true,
+			),
+		)
+		.toBe(true);
+	await page.getByTestId("workspace-invite-input").fill("ana@example.com");
+	await page.getByTestId("workspace-invite").click();
+	await expect(page.getByText("ana@example.com")).toBeVisible();
+	await page.getByTestId(`workspace-remove-ana@example.com`).click();
+	await expect(page.getByText("ana@example.com")).toHaveCount(0);
+	await page.getByTestId("workspace-support-preview").click();
+	await expect(page.getByTestId("workspace-support-panel")).toContainText("workspace/state.json");
+	await page.getByTestId("workspace-support-share").click();
+	await expect(page.getByTestId("workspace-support-sheet-path")).toContainText("Saved to");
+	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.getByTestId("workspace-row-site").click();
+	await page.getByTestId("forget-workspace").click();
+	await expect.poll(async () => (await callsWith(page, "remove_workspace")).length).toBe(1);
+});
+
+test("compact runs cards filter, search, refresh and show errors/empty", async ({ page }) => {
+	await openCompact(
+		page,
+		{
+			slice8: {
+				runs: [
+					{
+						workspace: "acornd",
+						conversationId: "conv-1",
+						title: "Refactor the SSE hub",
+						running: true,
+						updatedAt: Date.UTC(2026, 0, 2, 14, 2, 11),
+						tokens: 12300,
+						cost: 0.42,
+						model: "sonnet-4.5",
+						thinking: "medium",
+					},
+					{
+						workspace: "site",
+						conversationId: "conv-2",
+						title: "Budget page: images",
+						running: false,
+						updatedAt: Date.UTC(2026, 0, 2, 14, 3, 14),
+						tokens: 5400,
+						cost: 0.19,
+						model: "haiku-4.5",
+					},
+				],
+			},
+		},
+		"/?view=runs",
+	);
+	await expect(page.getByTestId("runs")).toBeVisible();
+	await expect(page.getByTestId("run-acornd-conv-1")).toContainText("Refactor the SSE hub");
+	await expect(page.getByTestId("run-site-conv-2")).toContainText("not running");
+	await page.getByRole("button", { name: /site/ }).click();
+	await expect(page.getByTestId("run-acornd-conv-1")).toHaveCount(0);
+	await page.getByLabel("Filter runs").fill("zzz");
+	await expect(page.getByText("No runs match")).toBeVisible();
+	await page.getByLabel("Filter runs").fill("");
+	await page.getByRole("button", { name: /All/ }).click();
+	const before = (await callsWith(page, "list_runs")).length;
+	await page.getByTestId("runs-refresh").click();
+	await expect
+		.poll(async () => (await callsWith(page, "list_runs")).length)
+		.toBeGreaterThan(before);
+
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		slice8: { errors: { listRuns: "gateway is offline" } },
+	});
+	await openApp(page, "/?view=runs");
+	await expect(page.getByTestId("runs-error")).toContainText("gateway is offline");
+	await page.getByTestId("runs-retry").click();
+
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		slice8: { runs: [] },
+	});
+	await openApp(page, "/?view=runs");
+	await expect(page.getByText("No runs running")).toBeVisible();
+});
+
+test("compact gateways list, detail, connect errors, switch and forget work", async ({ page }) => {
+	await openCompact(page, { gateways: defaultGateways }, "/?view=gateways");
+	await expect(page.getByTestId("gateways")).toBeVisible();
+	await expect(page.getByTestId("gateway-row-coding")).toContainText("coding");
+	await page.getByTestId("gateway-row-home").click();
+	await expect(page.getByTestId("gateway-detail-address")).toContainText(
+		"http://192.168.50.86:7777",
+	);
+	await page.getByTestId("gateway-check").click();
+	await expect.poll(async () => (await callsWith(page, "check_gateway")).length).toBe(1);
+	await page.getByTestId("gateway-replace-token").click();
+	await page.getByTestId("gateway-new-token").fill("new-token");
+	await page.getByTestId("gateway-save-token").click();
+	await expect.poll(async () => (await callsWith(page, "replace_token")).length).toBe(1);
+	await page.getByTestId("gateway-switch").click();
+	await expect(page.getByTestId("gateway-row-home")).toContainText("active");
+	await page.getByTestId("connect-gateway").click();
+	await expect(page.getByTestId("gateway-connect-sheet")).toBeVisible();
+	await page.getByTestId("gateway-connect-submit").click();
+	await expect(page.getByTestId("gateway-connect-error")).toContainText("Address is required");
+	await page.getByLabel("Gateway name").fill("lab");
+	await page.getByLabel("Gateway address").fill("https://lab.example.ts.net");
+	await page.getByLabel("Token or setup code").fill("good-token");
+	await page.getByTestId("gateway-connect-submit").click();
+	await expect(page.getByTestId("gateway-row-lab")).toBeVisible();
+	await page.getByTestId("gateway-row-home").click();
+	await page.getByTestId("gateway-forget").click();
+	await expect(page.getByTestId("gateway-row-home")).toHaveCount(0);
+});
+
+test("compact onboarding connects, claims with errors, connects provider and finishes", async ({
+	page,
+}) => {
+	const providerCatalog = {
+		providers: [
+			{
+				id: "anthropic",
+				name: "Anthropic",
+				authenticated: false,
+				authTypes: ["api_key"],
+				models: [
+					{
+						id: "sonnet-4.5",
+						name: "sonnet-4.5",
+						contextWindow: 200000,
+						thinkingLevels: ["off", "low", "medium", "high"],
+					},
+				],
+			},
+		],
+	};
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installFakeGateway(page, {
+		kind: "tauri",
+		layout: "compact",
+		host: "mobile",
+		session: { setup: true, setupCode: "K7QM-2XPD" },
+		providerCatalog,
+		providerAllowlist: {},
+		providerState: workspaceState([]),
+		providerAuthScripts: {
+			"anthropic:api_key": [
+				{
+					immediate: true,
+					event: {
+						kind: "prompt",
+						promptId: "p1",
+						promptType: "secret",
+						message: "API key",
+						placeholder: "sk-...",
+					},
+				},
+				{ delayMs: 50, event: { kind: "done", providerId: "anthropic" } },
+			],
+		},
+		claimErrors: { wrongCode: "that is not this install's setup code" },
+	});
+	await openApp(page, "/?view=onboarding");
+	await expect(page.getByTestId("compact-onboarding")).toBeVisible();
+	await page.getByLabel("Install address").fill("https://fresh.example.ts.net");
+	await page.getByLabel("Token or setup code").fill("K7QM-2XPD");
+	await page.getByTestId("onboarding-connect-submit").click();
+	await expect(page.getByRole("heading", { name: "Claim this install" })).toBeVisible();
+	await page.getByLabel("Setup code").fill("AAAA-AAAA");
+	await page.getByLabel("Admin email").fill("marcelo@example.com");
+	await page.getByLabel("Name").fill("Marcelo");
+	await page.getByTestId("onboarding-claim-submit").click();
+	await expect(page.getByTestId("onboarding-claim-error")).toContainText("setup code");
+	await page.getByLabel("Setup code").fill("K7QM-2XPD");
+	await page.getByTestId("onboarding-claim-submit").click();
+	await expect(page.getByRole("heading", { name: "Remote access" })).toBeVisible();
+	await page.getByRole("button", { name: "Skip" }).first().click();
+	await expect(page.getByRole("heading", { name: "Connect a provider" })).toBeVisible();
+	await page.getByTestId("onboarding-provider-connect-anthropic").click();
+	await expect(page.getByTestId("provider-login-dialog")).toBeVisible();
+	await expect(page.getByTestId("provider-method-api_key")).toHaveCount(0);
+	await page.getByLabel("API key").fill("sk-test");
+	await page.getByTestId("provider-prompt-answer").click();
+	await expect(page.getByTestId("provider-auth-done")).toHaveText("Anthropic connected.");
+	await page.getByTestId("provider-auth-close").click();
+	await page.getByTestId("onboarding-provider-continue").click();
+	await expect(page.getByRole("heading", { name: "Allow models" })).toBeVisible();
+	await page.getByTestId("onboarding-models-done").click();
+	await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
+});
+
+test("compact onboarding reports connect wrong token and unreachable address", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installFakeGateway(page, {
+		kind: "tauri",
+		layout: "compact",
+		host: "mobile",
+		session: { setup: false, signedIn: false, probeError: undefined },
+		connectErrors: { badToken: "that is not this install's token" },
+	});
+	// Open onboarding directly: probe is bypassed by the compact route.
+	await openApp(page, "/?view=onboarding");
+	await page.getByLabel("Install address").fill("https://fresh.example.ts.net");
+	await page.getByLabel("Token or setup code").fill("wrong");
+	await page.getByTestId("onboarding-connect-submit").click();
+	await expect(page.getByTestId("onboarding-connect-error")).toContainText("token");
+});
+
+test("browser shell switch keeps route, session and composer state", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installFakeGateway(page, {
+		kind: "preview",
+		layout: "compact",
+		host: "desktop",
+	});
+	await openApp(page);
+	await expect(page.getByTestId("compact-shell")).toBeVisible();
+	const input = page.getByTestId("composer-input");
+	await input.fill("draft survives resize");
+	await setLayout(page, "wide");
+	await expect(page.locator(".app")).toBeVisible();
+	await expect(page.getByTestId("composer-input")).toHaveValue("draft survives resize");
+	await setLayout(page, "compact");
+	await expect(page.getByTestId("compact-shell")).toBeVisible();
+	await expect(page.getByTestId("composer-input")).toHaveValue("draft survives resize");
+	await page.getByTestId("compact-sessions").click();
+	await expect(page.getByTestId("compact-sessions")).toBeVisible();
+	await page.getByTestId("new-session").click();
+	await expect(page.getByTestId("compact-shell")).toBeVisible();
+	await setLayout(page, "wide");
+	await expect(page.locator(".app")).toBeVisible();
+	await setLayout(page, "compact");
+	await expect(page.getByTestId("compact-shell")).toBeVisible();
+});
+
+test("wide-touch keeps actions visible, uses touch targets and leaves shortcuts unbound", async ({
+	page,
+}) => {
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "wide",
+		capabilities: defaultHostCapabilities("desktop"),
+		inputCapabilities: { touch: true, hover: false, pointer: "coarse" },
+		workspaceStates: { personal: workspaceState([conversation("c1", "Touch wide")]) },
+		entries: { "personal/c1": [textEntry(1, "Wide touch transcript")] },
+	});
+	await openApp(page);
+	await expect(page.locator(".app.touch-actions.touch-targets")).toBeVisible();
+	await expect(page.getByTestId("transcript")).toContainText("Wide touch transcript");
+	expect(await page.locator(".search .kbd").count()).toBe(0);
+	const actions = page.getByTestId("entry-1").locator(".entry-actions");
+	await expect
+		.poll(async () => await actions.evaluate((element) => getComputedStyle(element).opacity))
+		.toBe("1");
+	const sendBox = await page.getByTestId("send").boundingBox();
+	expect(sendBox?.width ?? 0).toBeGreaterThanOrEqual(36);
+	await page.keyboard.press("Control+K");
+	await expect(page.getByTestId("palette")).toHaveCount(0);
+	await page.getByTestId("composer-input").fill("Line one");
+	await page.getByTestId("composer-input").press("Enter");
+	await expect(page.getByTestId("composer-input")).toHaveValue("Line one\n");
+	expect(await callsWith(page, "send_message")).toHaveLength(0);
+	await page.getByTestId("send").click();
+	await expect.poll(async () => (await callsWith(page, "send_message")).length).toBe(1);
+});

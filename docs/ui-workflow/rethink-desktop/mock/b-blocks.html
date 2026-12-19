@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>B — blocks</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	</head>
+	<body>
+		<div class="desk wall-light t-light">
+			<div class="menubar">
+				<div class="l"><b>acornd</b><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span>1 running</span><span>14:06</span></div>
+			</div>
+
+			<div class="win">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">site — Budget page: images</div>
+					<div class="right"><span class="dot run"></span>1m 12s</div>
+				</div>
+
+				<div class="body">
+					<aside class="rail w224">
+						<div class="rail-head" style="padding-bottom: 2px">
+							<div class="ws">
+								<div class="name">site <span class="tri"></span></div>
+								<div class="mono" style="font-size: 10px; color: var(--fg-faint)">2 more</div>
+							</div>
+						</div>
+						<div class="rail-tabs"><span class="on">Sessions</span><span>Files</span><span>Runs</span></div>
+						<div class="rail-list">
+							<div class="grp">Now</div>
+							<div class="r2 sel"><span class="dot run"></span><span class="t">Budget page: images</span><span class="age">1m</span></div>
+							<div class="r2"><span class="dot idle"></span><span class="t">404 on /pricing</span><span class="age">18m</span></div>
+							<div class="grp">Earlier</div>
+							<div class="r2"><span class="dot ok"></span><span class="t">Sitemap and robots.txt</span><span class="age">2h</span></div>
+							<div class="r2"><span class="dot idle"></span><span class="t">Font subsets</span><span class="age">2h</span></div>
+							<div class="r2"><span class="dot err"></span><span class="t">Deploy: cache headers</span><span class="age">5h</span></div>
+							<div class="r2"><span class="dot ok"></span><span class="t">Staging env vars</span><span class="age">1d</span></div>
+							<div class="r2"><span class="dot idle"></span><span class="t">Landing copy pass</span><span class="age">1d</span></div>
+							<div class="r2"><span class="dot ok"></span><span class="t">Analytics snippet</span><span class="age">2d</span></div>
+						</div>
+						<div class="rail-foot">
+							<div class="r2" style="color: var(--fg-dim)"><span class="cross" style="opacity: .6"></span><span class="t">New session</span></div>
+						</div>
+					</aside>
+
+					<main class="conv">
+						<header class="conv-head">
+							<div class="ct">Budget page: images</div>
+							<div class="cm"><span>site</span><span>·</span><span>7 turns</span></div>
+							<div class="spacer"></div>
+							<div class="chip mono">sonnet-4.5</div>
+							<div class="chip mono">$0.19</div>
+							<div class="chip">Files 4</div>
+						</header>
+
+						<div class="blocks" style="padding: 12px 20px 0; -webkit-mask-image: linear-gradient(180deg, #000 90%, transparent); mask-image: linear-gradient(180deg, #000 90%, transparent)">
+							<div class="blk">
+								<div class="gutter"><span class="dot idle"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h"><span class="who">you</span><span class="spacer"></span><span>14:03</span></div>
+									<div class="you">
+										The hero images are 4 MB each. Make them responsive, keep the originals behind a URL, and do not touch the
+										design.
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot idle"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h"><span class="who">assistant</span><span class="spacer"></span><span>1.2k tok · $0.04</span></div>
+									<div class="you" style="font-size: 13px">
+										Four files in <span class="inline-code">assets/</span>, all 3200×1800. I will emit 1920/1280/640 WebP and leave the originals at
+										<span class="inline-code">assets/orig/</span>.
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot ok"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h">
+										<span class="who">run</span>
+										<span class="cmdline" style="font-size: 11px"><span class="p">$</span> <span class="c">sips -g pixelWidth -g pixelHeight assets/*.jpg</span></span>
+										<span class="spacer"></span>
+										<span class="exitcode ok">exit 0</span><span>0.4s</span>
+									</div>
+									<div class="lines">
+										<div class="ln"><span class="n">1</span>assets/hero.jpg</div>
+										<div class="ln"><span class="n">2</span>  pixelWidth: 3200</div>
+										<div class="ln"><span class="n">3</span>  pixelHeight: 1800</div>
+										<div class="ln"><span class="n">4</span>assets/team.jpg</div>
+										<div class="ln"><span class="n">5</span>  pixelWidth: 3200</div>
+										<div class="ln"><span class="n">6</span>  pixelHeight: 1800</div>
+										<div class="ln more">20 more lines <span class="tri" style="margin-left: 4px"></span></div>
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot ok"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h">
+										<span class="who">run</span>
+										<span class="cmdline" style="font-size: 11px"><span class="p">$</span> <span class="c">for f in assets/*.jpg; do cwebp -q 82 -resize 640 0 "$f" -o "${f%.jpg}-640.webp"; done</span></span>
+										<span class="spacer"></span>
+										<span class="exitcode ok">exit 0</span><span>6.1s</span>
+									</div>
+									<div class="lines">
+										<div class="ln"><span class="n">›</span>Saving file assets/hero-640.webp</div>
+										<div class="ln"><span class="n">›</span>File assets/hero-640.webp already exists. Overwrite ? (y/n)</div>
+										<div class="ln more">9 more lines <span class="tri" style="margin-left: 4px"></span></div>
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot idle"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h"><span class="who">assistant</span><span class="spacer"></span><span>3.4k tok · $0.11</span></div>
+									<div class="you" style="font-size: 13px">
+										Originals moved to <span class="inline-code">assets/orig/</span>. Three widths per image, WebP. The hero is now 96 kB at
+										1280. Nothing in the design changed.
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot ok"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h">
+										<span class="who">edit</span>
+										<span class="cmdline" style="font-size: 11px"><span class="c">src/pages/budget.tsx</span></span>
+										<span class="spacer"></span>
+										<span class="exitcode ok">+3 −1</span>
+									</div>
+									<div class="lines">
+										<div class="ln"><span class="n">68</span><span><span class="del">-  &lt;img src="/assets/hero.jpg" /&gt;</span></span></div>
+										<div class="ln"><span class="n">68</span><span><span class="add">+  &lt;img srcSet="/assets/hero-640.webp 640w, /assets/hero-1280.webp 1280w, /assets/hero-1920.webp 1920w"</span></span></div>
+										<div class="ln"><span class="n">69</span><span><span class="add">+       sizes="100vw" src="/assets/hero-1280.webp" width={1280} height={720} /&gt;</span></span></div>
+									</div>
+								</div>
+							</div>
+
+							<div class="blk">
+								<div class="gutter"><span class="dot run"></span><div class="line"></div></div>
+								<div class="blk-in">
+									<div class="blk-h">
+										<span class="who" style="color: var(--accent)">run</span>
+										<span class="cmdline" style="font-size: 11px"><span class="p">$</span> <span class="c">bun run build</span></span>
+										<span class="spacer"></span>
+										<span>1m 12s</span>
+										<div class="btn" style="height: 20px; padding: 0 8px; font-size: 11px">Stop</div>
+									</div>
+									<div class="lines">
+										<div class="ln"><span class="n">›</span>vite v8.3.8 building for production…</div>
+										<div class="ln"><span class="n">›</span>transforming (413) src/pages/budget.tsx</div>
+										<div class="ln" style="color: var(--fg)"><span class="n">›</span>rendering chunks<span class="cursor"></span></div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<div class="composer-wrap">
+							<div class="composer focus">
+								<div class="composer-in" style="color: var(--fg)">
+									<span class="mono" style="color: var(--accent); margin-right: 8px">›</span>keep going — and add a fallback for the 640 case<span class="cursor"></span>
+								</div>
+								<div class="composer-bar">
+									<div class="chip mono">sonnet-4.5</div>
+									<div class="chip">steer next run</div>
+									<div class="spacer"></div>
+									<div class="mono" style="font-size: 10px; color: var(--fg-faint); margin-right: 8px">enter sends · shift+enter newline</div>
+									<div class="send">↑</div>
+								</div>
+							</div>
+						</div>
+					</main>
+				</div>
+
+				<div class="statusbar">
+					<span class="live">● sse connected</span><span>site · main</span><span>4 files watch</span>
+					<span class="spacer"></span>
+					<span>queue 2</span><span>today $1.44</span><span>14:06:12</span>
+				</div>
+			</div>
+		</div>
+	</body>
+</html>

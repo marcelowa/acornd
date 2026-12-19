@@ -102,8 +102,25 @@ const commandShapes: { [K in Command["type"]]: Keys<CommandOf<K>> } = {
 		author: "optional",
 	},
 	open: { id: "required", type: "required", conversationId: "required", agent: "required" },
-	attach: { id: "required", type: "required", conversationId: "required" },
-	detach: { id: "required", type: "required", conversationId: "required" },
+	attach: {
+		id: "required",
+		type: "required",
+		conversationId: "required",
+		pages: "optional",
+	},
+	detach: {
+		id: "required",
+		type: "required",
+		conversationId: "required",
+		pages: "optional",
+	},
+	entries: {
+		id: "required",
+		type: "required",
+		conversationId: "required",
+		before: "optional",
+		limit: "optional",
+	},
 	prompt: {
 		id: "required",
 		type: "required",
@@ -122,6 +139,12 @@ const commandShapes: { [K in Command["type"]]: Keys<CommandOf<K>> } = {
 		tempPath: "required",
 	},
 	abort: { id: "required", type: "required", conversationId: "required", author: "optional" },
+	withdraw: {
+		id: "required",
+		type: "required",
+		conversationId: "required",
+		submissionId: "required",
+	},
 	agents: { id: "required", type: "required" },
 	commands: { id: "required", type: "required" },
 	expand: { id: "required", type: "required", text: "required" },
@@ -220,6 +243,7 @@ const frameShapes = {
 		conversationId: "required",
 		seq: "required",
 		value: "required",
+		pages: "optional",
 		acornd: "optional",
 	} satisfies Keys<ViewFrame>,
 	submission: {
@@ -304,7 +328,7 @@ describe("frames Go reads and forwards", () => {
 		const covered = new Set([
 			...Object.keys(frameShapes).filter((name) => name !== "auth"),
 			...Object.keys(authShapes).map((kind) => `auth_${kind}`),
-			// The interface's own frame: the worker never sends or reads it (ui/test/wire-fixtures.test.ts).
+			// The interface's own frame: the worker never sends or reads it.
 			"secret_event",
 		]);
 		expect(Object.keys(frames).filter((name) => !covered.has(name))).toEqual([]);
