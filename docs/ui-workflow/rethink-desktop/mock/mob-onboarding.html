@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Mobile 5 — onboarding</title>
+		<link rel="stylesheet" href="app.css" />
+		<link rel="stylesheet" href="mobile.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="mdesk">
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody"><div class="mob">
+							<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+							<h1>Connect to an install</h1>
+							<div class="field"><label>Install address</label><div class="ob-input focus">https://coding.tailed76ef.ts.net</div></div>
+							<div class="field"><label>Token or setup code</label><div class="ob-input ph">Paste a token or the setup code</div></div>
+							<div class="ob-actions"><div class="mbtn primary wide">Connect</div></div>
+						</div></div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody"><div class="mob">
+							<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+							<h1>Claim this install</h1>
+							<div class="field"><label>Setup code</label><div class="ob-input focus">K7QM-2XPD</div></div>
+							<div class="field"><label>Admin email</label><div class="ob-input">marcelo@waisman.dev</div></div>
+							<div class="field"><label>Name</label><div class="ob-input">Marcelo</div></div>
+							<div class="ob-actions"><div class="mbtn primary wide">Claim</div></div>
+							<div class="ob-link">Sign in instead</div>
+						</div></div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+			<div class="phone">
+				<div class="screen t-dark">
+					<div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div>
+					<div class="mbody"><div class="mob">
+							<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+							<h1>Connect a provider</h1>
+							<div class="mprovider">
+								<div class="info"><div class="nm">Anthropic</div><div class="st">not connected</div></div>
+								<div class="acts"><span class="mbtn small primary">Connect</span></div>
+							</div>
+							<div class="mprovider">
+								<div class="info"><div class="nm">OpenAI</div><div class="st">not connected</div></div>
+								<div class="acts"><span class="mbtn small primary">Connect</span></div>
+							</div>
+							<div class="mprovider">
+								<div class="info"><div class="nm">Google</div><div class="st">not connected</div></div>
+								<div class="acts"><span class="mbtn small primary">Connect</span></div>
+							</div>
+							<div class="grow"></div>
+							<div class="ob-actions" style="margin-bottom:8px">
+								<span class="mbtn ghost">Skip</span>
+								<span class="mbtn primary" style="flex:1">Continue</span>
+							</div>
+						</div></div>
+					<div class="mhome"><i></i></div>
+				</div>
+			</div>
+		</div>
+	
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn" data-nav-prev href="mob-gateways-switch.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 25 of 31">25/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-onboarding-remote.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'mob-gateways-switch.html', next = 'mob-onboarding-remote.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

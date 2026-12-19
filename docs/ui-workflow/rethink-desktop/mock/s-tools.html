@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Transcript — tool shapes</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="display: grid; grid-template-columns: 640px 640px; gap: 22px 26px" data-crop>
+			<div class="col">
+				<div class="cap"><b>A</b>running</div>
+				<div class="frame">
+					<div class="tstack">
+						<div class="tool live">
+							<div class="tool-head">
+								<span class="dot run"></span><span class="cmd">go test</span><span class="args">./internal/control -run TestHubCoalesce</span>
+								<span class="spacer"></span><span class="meta">1m 02s</span>
+							</div>
+							<div class="tool-body">
+								<div>=== RUN   TestHubCoalesce</div>
+								<div>--- PASS: TestHubCoalesce (0.31s)</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="col">
+				<div class="cap"><b>B</b>done, quiet</div>
+				<div class="frame">
+					<div class="tstack">
+						<div class="tool">
+							<div class="tool-head">
+								<span class="tri r" style="color: var(--fg-faint)"></span>
+								<span class="cmd">rg</span><span class="args">-n "updateHub|coalesce" gateway/internal/control</span>
+								<span class="spacer"></span><span class="meta">14 results</span><span class="meta">0.08s</span><div class="hact">Copy</div>
+							</div>
+						</div>
+						<div class="tool">
+							<div class="tool-head">
+								<span class="dot ok"></span><span class="cmd">write</span><span class="args">internal/control/hub.go</span>
+								<span class="spacer"></span><span class="meta">0.01s</span><div class="hact">Copy</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="col">
+				<div class="cap"><b>C</b>done, open, folded</div>
+				<div class="frame">
+					<div class="tstack">
+						<div class="tool">
+							<div class="tool-head">
+								<span class="dot ok"></span><span class="cmd">rg</span><span class="args">-n "updateHub|coalesce" gateway/internal/control</span>
+								<span class="spacer"></span><span class="meta">14 results</span><span class="meta">0.08s</span><div class="hact">Copy</div>
+							</div>
+							<div class="tool-body">
+								<div><span class="hl">hub.go:41</span> type updateHub struct {</div>
+								<div><span class="hl">hub.go:58</span> func (h *updateHub) attach() *client {</div>
+								<div><span class="hl">hub.go:96</span> <span class="del">-       c.queue = append(c.queue, ev)</span></div>
+								<div><span class="hl">hub.go:96</span> <span class="add">+       c.pending[ev.kind] = ev</span></div>
+							</div>
+							<div class="tool-foot">10 more lines <span class="tri" style="margin-left: 6px"></span></div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="col">
+				<div class="cap"><b>D</b>failed</div>
+				<div class="frame">
+					<div class="tstack">
+						<div class="tool" style="border-color: color-mix(in srgb, var(--err) 36%, transparent)">
+							<div class="tool-head">
+								<span class="dot err"></span><span class="cmd">go test</span><span class="args">./internal/control</span>
+								<span class="spacer"></span><span class="tag" style="color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent)">2 errors</span><span class="meta">3.4s</span><div class="hact">Copy</div>
+							</div>
+							<div class="tool-body">
+								<div><span class="hl">--- FAIL: TestHubCoalesce (0.31s)</span></div>
+								<div><span class="hl">    hub_test.go:88:</span> <span class="del">want 1 pending signal, got 2</span></div>
+								<div><span class="hl">--- FAIL: TestForkKeepsBindings (0.10s)</span></div>
+								<div><span class="hl">    conversations_test.go:42:</span> <span class="del">want provider anthropic, got ""</span></div>
+								<div><span class="del">FAIL	acornd/internal/control	0.6s</span></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="r-actions.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 3 of 40">3 / 40</span>
+<a class="wnav-btn" data-nav-next href="t-blocks.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'r-actions.html', next = 't-blocks.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

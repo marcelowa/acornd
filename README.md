@@ -138,11 +138,11 @@ running, it installs to disk and takes effect at the next start.
   can come back from the rail.
 - **Drafts.** A half-typed message stays in its conversation, across reloads, workspaces, and
   machines.
-- **Attachments.** Send files and images with a message: 10 MB per file, 20 files and 100 MB per
+- **Attachments.** Send files and images with a message: 100 MB per file, 20 files and 500 MB per
   message.
 - **Rich replies.** Markdown with code, tables, callouts, checklists, steps, bar charts,
   sparklines, matrices, trees, and Mermaid diagrams. A toggle shows the raw text.
-- **A URL per conversation** (`/c/1276`), so tabs, reloads, and links work.
+- **A URL per conversation** (`/c/<workspace>/<conversation>`), so tabs, reloads, and links work.
 - **Usage.** Token and cost totals per provider, model, and tool, and spend per conversation and
   per workspace.
 - **The inspector.** The prompt sections and tool definitions the last request sent, estimated
@@ -474,7 +474,7 @@ remote access is configured, it listens on 127.0.0.1 only. A flag wins over `ACO
 - `unzip` for the bun installer, and `procps` for `pgrep`, which two end-to-end tests use.
 - `git` with an `origin/main` ref. `make test` compares the coverage and mutation minimums
   against it, so a single-branch clone fails until `git fetch origin main`.
-- A browser for `make ui` and `make ui-check`, at `CHROME_PATH` (default `/usr/bin/chromium`).
+- A browser for the frontend journeys and visual suites (`cd frontend && npx playwright install chromium`).
 - About 6 GB of disk for `make tools`. On a machine with 2 GB of RAM, use
   `GOGC=20 GOMAXPROCS=1 make tools`, or the compiler is killed partway through gosec.
 - A provider key, or the dev provider.
@@ -486,7 +486,7 @@ remote access is configured, it listens on 127.0.0.1 only. A flag wins over `ACO
 curl -fsSL https://bun.sh/install | bash   # bun, into ~/.bun/bin
 sudo apt install make gcc                  # Debian/Ubuntu build tools
 
-make deps     # bun install in worker/, ui/, tools/
+make deps     # bun install in worker/, npm install in frontend/
 make tools    # the six Go linters, compiled from source
 make build    # -> ./bin/acornd
 ```
@@ -518,10 +518,11 @@ release would have downloaded, and a dev build never fetches one.
 | `make test-sandbox` | The microVM boundary: live driver, SDK, and four end-to-end tests. Needs `/dev/kvm`. |
 | `make test-bwrap` | The bubblewrap engine end to end. Fetches an image, so `make test` skips it. |
 | `make test-youki` | The youki engine end to end. Fetches its runtime and an image; needs user namespaces and a delegated cgroup v2 (a systemd user's slice is delegated; run it in a `systemd-run --user --scope` or a service). |
-| `make ui` | Drives the real console in headless Chromium. Needs a running gateway. |
-| `make ui-check` | The browser suite. Builds, starts its own gateway, stops it after. |
 | `make modernize` | The Go idiom analyzer. A daily workflow runs it; the gate does not. |
 | `make mutations` | Mutation testing for one package: `PKG=./internal/control`. |
+
+The frontend browser checks are `cd frontend && npm run test:journeys` and
+`cd frontend && npx playwright test --project=chromium`.
 
 `make test` runs the end-to-end tests with the sandbox tier forced off, so the tools take the
 refusal path. `make test-sandbox` runs them against real microVMs. The end-to-end tests need bun
@@ -541,6 +542,6 @@ observe, and the test that covers each.
 | `gateway/` | Go: HTTP server, control, worker supervision, the embedded console. |
 | `gateway/web/` | The built console bundle the gateway serves. |
 | `worker/` | TypeScript: the agent loop, tools, skills, credentials. |
-| `ui/` | The console: React, theme, Storybook. Built by `make ui-build`. |
-| `tools/` | Browser-driven checks. |
+| `frontend/` | The console: React, Vite, tokens, wide and compact shells. Built by `make ui-build` into `gateway/web/dist`. |
+| `desktop/` | Tauri desktop/mobile hosts and Rust core (`core/`: gateway client, lifecycle, native traits; `src-tauri/`: commands, capabilities, Android project). |
 | `scripts/install.sh` | The release installer. |

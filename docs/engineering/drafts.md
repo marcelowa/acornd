@@ -64,7 +64,7 @@ make every one of them as heavy as the paste.
 
 At any moment there are three copies of one draft: the edit this machine just made that may not
 have landed, the server's copy from the last state event, and the last value the server took
-from this machine. `ui/src/app/draft.ts` decides which one the composer shows, and the order is
+from this machine. `frontend/src/draft.ts` decides which one the composer shows, and the order is
 the whole rule:
 
 1. **This machine's own edit wins** while it is on its way. The person is typing on this

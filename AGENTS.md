@@ -1,7 +1,7 @@
 # Acornd
 
 A local agent console: a Go gateway (`gateway/`), a bun worker per workspace (`worker/`), and a
-React interface (`ui/`). The layers and the wire between them are ADR 0002.
+React interface (`frontend/`). The layers and the wire between them are ADR 0002.
 
 ## Before you change something
 
@@ -12,13 +12,22 @@ React interface (`ui/`). The layers and the wire between them are ADR 0002.
 - Decisions are `docs/adr/`. If a change goes against one, say so before you make it.
 - The gateway's import boundary is `gateway/internal/arch`. Adding a row there is a decision, so
   say why in the row.
+- Every UI change supports three independent axes: layout mode (wide/compact), input capability
+  (touch, hover, pointer) and host capability. Wide does not mean mouse; compact does not mean
+  phone-only. See `docs/multi-platform-plan.md` D4/D6 and rule T15 in `docs/engineering/standards.md`.
 
 ## Before you say it is done
 
-- `make check` is the fast tier: compiler, bundle, unit tests.
+- `make check` is the fast tier: compiler, frontend bundle, unit tests.
 - `make test` is the default tier: lint, coverage and mutation floors, every suite. Floors only
   move up.
 - When the work is finished, run the `deslop` prompt (`.agents/prompts/deslop.md`) on it.
+
+## UI mocks
+
+- Mocks under `docs/ui-workflow/rethink-desktop/` follow `docs/ui-workflow/rethink-desktop/AGENTS.md`:
+  no explanatory text inside a mock, only words the product would show; label and cover layout
+  mode, input capability and host capability.
 
 ## Commits and words
 

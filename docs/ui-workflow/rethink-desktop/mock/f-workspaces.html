@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>F — workspaces window</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>Workspaces</b><span>File</span><span>Edit</span><span>Workspace</span><span>View</span><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span class="live">● 3 running</span><span>14:09</span></div>
+			</div>
+
+			<div class="win" style="top: 58px; left: 140px; right: 140px; bottom: 58px">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">Workspaces</div>
+					<div class="right">4 workspaces · 2 running</div>
+				</div>
+
+				<div class="toolbar" style="height: 42px">
+					<div class="btn primary">+ New workspace</div>
+					<div class="search" style="width: 200px; height: 26px"><span>Filter workspaces</span></div>
+					<div class="spacer"></div>
+					<div class="chip"><span class="tri"></span>all engines</div>
+					<div class="chip">show stopped 2</div>
+				</div>
+
+				<div class="body">
+					<div class="wslist">
+						<div class="grp" style="padding: 6px 8px 4px">Your rooms</div>
+						<div class="wsrow">
+							<span class="dot ok"></span>
+							<div>
+								<div class="nm">personal</div>
+								<div class="sub plain">your room &middot; bwrap</div>
+							</div>
+							<span class="pill ok">up</span>
+						</div>
+						<div class="wsrow">
+							<span class="dot run"></span>
+							<div>
+								<div class="nm">acornd</div>
+								<div class="sub plain">room &middot; bwrap &middot; 1 member</div>
+							</div>
+							<span class="pill ok">2 run</span>
+						</div>
+						<div class="wsrow on">
+							<span class="dot ok"></span>
+							<div>
+								<div class="nm">site</div>
+								<div class="sub plain">room &middot; bwrap &middot; 1 member</div>
+							</div>
+							<span class="pill ok">up</span>
+						</div>
+						<div class="wsrow">
+							<span class="dot warn"></span>
+							<div>
+								<div class="nm">infra</div>
+								<div class="sub plain">opening &mdash; pulling node:26-alpine</div>
+							</div>
+							<span class="pill warn">opening</span>
+						</div>
+						<div class="wsrow">
+							<span class="dot err"></span>
+							<div>
+								<div class="nm">old-site</div>
+								<div class="sub plain">failed &mdash; bwrap has no /dev/kvm</div>
+							</div>
+							<span class="pill err">failed</span>
+						</div>
+					</div>
+
+					<div class="detail">
+						<div class="dhead">
+							<div>
+								<div class="ttl">site</div>
+								<div class="path">room &nbsp;·&nbsp; bwrap &nbsp;·&nbsp; 1 member</div>
+							</div>
+							<div class="spacer"></div>
+							<div class="pill ok">ready</div>
+							<div class="btn primary" style="height: 28px">Open</div>
+							<div class="btn" style="width: 28px; justify-content: center; padding: 0">···</div>
+						</div>
+
+						<div class="fields" style="padding: 0">
+							<div class="fgrid">
+								<div class="fcell">
+									<div class="lbl">Name</div>
+									
+									<div class="ctl"><div class="input" style="color: var(--fg)">site</div></div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Sandbox engine</div>
+									
+									<div class="ctl">
+										<div class="select">bwrap <span class="pill">isolated</span><span class="tri"></span></div>
+										<span class="mono" style="font-size: 10px; color: var(--fg-faint)">2 others</span>
+									</div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Image</div>
+									
+									<div class="ctl"><div class="input">node:26-alpine</div></div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Network</div>
+									
+									<div class="ctl"><div class="seg"><span class="on">On</span><span>Off</span></div></div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Private networks</div>
+									
+									<div class="ctl"><div class="sw"></div><span class="mono" style="font-size: 10.5px; color: var(--fg-faint)">off</span></div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Keep sandbox running</div>
+									
+									<div class="ctl"><div class="sw"></div><span class="mono" style="font-size: 10.5px; color: var(--fg-faint)">off</span></div>
+								</div>
+								<div class="fcell" style="border-bottom: 0">
+									<div class="lbl">Host devices</div>
+									
+									<div class="ctl"><div class="sw on"><i></i></div><span class="mono" style="font-size: 10.5px; color: var(--fg-faint)">granted</span></div>
+								</div>
+								<div class="fcell" style="border-bottom: 0">
+									<div class="lbl">Kind</div>
+									
+									<div class="ctl"><span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">room</span><span style="font-size: 10.5px; color: var(--fg-faint)">owned by you</span></div>
+								</div>
+							</div>
+
+							<div style="padding: 0 18px">
+								<div class="sec-h" style="margin: 14px 0 4px">Members</div>
+								<div class="frow" style="padding: 7px 0">
+									<div class="fl" style="width: 120px"><div class="lbl">Owner</div></div>
+									<div class="fv"><div class="mrow"><span class="avatar">MW</span>marcelo@waisman.dev<span class="pill">owner</span></div></div>
+								</div>
+								<div class="frow" style="padding: 7px 0">
+									<div class="fl" style="width: 150px"><div class="lbl">Guests</div></div>
+									<div class="fv">
+										<div class="mrow"><span class="avatar">+</span><span style="color: var(--fg-faint)">nobody yet</span></div>
+										<div class="input" style="flex: none; width: 180px">name@example.com</div>
+										<div class="btn" style="height: 26px">Invite</div>
+									</div>
+								</div>
+								<div class="sec-h" style="margin: 10px 0 2px">Support</div>
+								<div class="frow" style="padding: 7px 0; border-bottom: 0">
+									<div class="fl" style="width: 120px"><div class="lbl">Support bundle</div></div>
+									<div class="fv"><div class="btn" style="height: 26px">Preview</div><span class="mono" style="font-size: 10px; color: var(--fg-faint)">preview first</span></div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="statusbar">
+					<span>4 workspaces</span><span class="live">2 running</span><span>1 opening</span><span>1 failed</span>
+					<span class="spacer"></span>
+					
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="m-agents.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 20 of 40">20 / 40</span>
+<a class="wnav-btn" data-nav-next href="c-runs.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'm-agents.html', next = 'c-runs.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

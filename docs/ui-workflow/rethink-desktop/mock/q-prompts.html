@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Composer — mid-run prompts</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="gap: 28px; align-items: flex-start" data-crop>
+			<div class="col">
+				<div class="cap"><b>A</b>a run asks for a secret</div>
+				<div class="frame">
+					<div style="padding: 16px; width: 560px">
+						<div class="composer focus">
+							<div style="padding: 11px 12px 4px; display: flex; align-items: center; gap: 9px">
+								<span class="dot run"></span>
+								<div style="font-size: 12.5px; font-weight: 600">Needs a secret</div>
+								<span class="mono" style="font-size: 11px; color: var(--fg)">GITHUB_TOKEN</span>
+								<div class="spacer" style="flex: 1"></div>
+								<span class="tag">restart required</span>
+							</div>
+							<div style="padding: 0 12px; font-size: 11.5px; color: var(--fg-dim)">push to the repo and read issues &middot; <span class="mono">api.github.com</span></div>
+							<div style="padding: 10px 12px 0; display: flex; gap: 8px; align-items: center">
+								<div class="input" style="color: var(--fg)">ghp_&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</div>
+								<div class="seg"><span class="on">This workspace</span><span>Install</span></div>
+							</div>
+							<div class="composer-bar" style="padding: 10px 12px 10px">
+								<div class="chip mono">enters the sandbox as env</div>
+								<div class="spacer"></div>
+								<div class="btn">Cancel</div>
+								<div class="btn primary">Save</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="col">
+				<div class="cap"><b>B</b>a provider sign-in</div>
+				<div class="frame">
+					<div style="padding: 16px; width: 560px">
+						<div class="composer focus">
+							<div style="padding: 11px 12px 4px; display: flex; align-items: center; gap: 9px">
+								<span class="dot run"></span>
+								<div style="font-size: 12.5px; font-weight: 600">Sign in to Anthropic</div>
+								<div class="spacer" style="flex: 1"></div>
+								<span class="mono" style="font-size: 10px; color: var(--fg-faint)">waiting</span>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; align-items: center; gap: 10px">
+								<div style="flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--rail)">
+									<div class="mono" style="font-size: 9px; color: var(--fg-faint)">CODE</div>
+									<div class="mono" style="font-size: 17px; letter-spacing: 0.1em; margin-top: 2px">ABCD-1234</div>
+								</div>
+								<div style="flex: 1.4; border: 1px solid var(--line-soft); border-radius: 6px; padding: 8px 10px; background: var(--rail)">
+									<div class="mono" style="font-size: 9px; color: var(--fg-faint)">URL</div>
+									<div class="mono" style="font-size: 11px; margin-top: 4px; color: var(--fg-dim)">claude.ai/device</div>
+								</div>
+							</div>
+							<div class="composer-bar" style="padding: 10px 12px 10px">
+								<div class="chip">browser opened</div>
+								<div class="spacer"></div>
+								<div class="btn">Cancel</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="p2-agent-picker.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 9 of 40">9 / 40</span>
+<a class="wnav-btn" data-nav-next href="dd-draft.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'p2-agent-picker.html', next = 'dd-draft.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

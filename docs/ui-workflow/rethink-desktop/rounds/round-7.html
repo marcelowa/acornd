@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>acornd — archive — Round 7 — onboarding</title>
+		<script type="module" src="../mock/fonts.js"></script>
+		<link rel="stylesheet" href="../gallery.css" />
+	</head>
+	<body>
+		<div class="wrap">
+			<div class="eyebrow">Archive</div>
+			<h1>acornd — archive</h1>
+			<div class="sub">Round 7 — onboarding</div>
+<nav class="topnav"><a href="../index.html#wide">Wide</a><a href="../index.html#compact">Compact</a><a href="../index.html#side-by-side">Side by side</a><a class="on" href="../rounds.html">Archive</a></nav>
+			<div class="bar"><span class="axes">wide · mouse/keyboard · desktop host</span><span>Historical round mock, kept for the record; old notes preserved.</span></div>
+<h2>Round 7 — onboarding</h2>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">U</span>
+					<span class="name">Connect to an install</span>
+					<span class="idea">the first window: an install address and a token or setup code</span>
+				</div>
+				<a class="shot" href="../shots/u-connect.png"><img src="../shots/u-connect.png" alt="connect to an install" /></a>
+				<div class="meta"><span><b>route</b> GET /api/session answers setup, owner, email, signedIn; POST /api/session turns a token or setup code into a session</span><span><b>next</b> setup true opens the claim form; otherwise the same call signs in</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">U2</span>
+					<span class="name">Connect errors</span>
+					<span class="idea">what the server says stays as written</span>
+				</div>
+				<a class="shot" href="../shots/u2-connect-errors.png"><img src="../shots/u2-connect-errors.png" alt="connect errors" /></a>
+				<div class="meta"><span><b>wrong token</b> the 401 body from POST /api/session</span><span><b>no answer</b> the client could not reach the address</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">V</span>
+					<span class="name">Claim the install</span>
+					<span class="idea">the setup code, the admin email and a name</span>
+				</div>
+				<a class="shot" href="../shots/v-claim.png"><img src="../shots/v-claim.png" alt="claim the install" /></a>
+				<div class="meta"><span><b>route</b> POST /api/setup/claim with code, email, name; the code stops working once an admin exists</span><span><b>effect</b> the book records the admin, rooms created before the claim are handed over, and the browser gets its cookie</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">V2</span>
+					<span class="name">Claim errors</span>
+					<span class="idea">wrong code, bad email, already claimed</span>
+				</div>
+				<a class="shot" href="../shots/v2-claim-errors.png"><img src="../shots/v2-claim-errors.png" alt="claim errors" /></a>
+				<div class="meta"><span><b>wrong code</b> 401 from POST /api/setup/claim</span><span><b>bad email</b> 400 from people.Address</span><span><b>claimed</b> 409, and the form offers Sign in instead</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">Y</span>
+					<span class="name">Remote access <span class="opt">optional</span></span>
+					<span class="idea">open the door during onboarding: the Cloudflare token, the address, then Make the door</span>
+				</div>
+				<a class="shot" href="../shots/y-remote.png"><img src="../shots/y-remote.png" alt="remote access setup" /></a>
+				<div class="meta"><span><b>route</b> POST /api/remote/preview (Check the token) lists zones and the team domain; nothing is stored until apply</span><span><b>apply</b> POST /api/remote/apply with token, zone, hostname creates the tunnel, DNS, app and group</span><span><b>skip</b> optional; the install stays reachable on its address</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">Y2</span>
+					<span class="name">Remote access states</span>
+					<span class="idea">the door is made and wants a restart, then it is open</span>
+				</div>
+				<a class="shot" href="../shots/y2-remote-states.png"><img src="../shots/y2-remote-states.png" alt="remote access states" /></a>
+				<div class="meta"><span><b>open it</b> POST /api/remote/enable answers and restarts; the screen says the address moves to the hostname</span><span><b>status</b> GET /api/remote: hostname, team domain, audience, tunnel, API token stored 0600</span><span><b>check</b> POST /api/remote/check asks the public hostname from outside</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">W</span>
+					<span class="name">Connect a provider <span class="opt">optional</span></span>
+					<span class="idea">each provider offers the methods it supports; OAuth runs in place with a code and a link</span>
+				</div>
+				<a class="shot" href="../shots/w-provider.png"><img src="../shots/w-provider.png" alt="connect a provider" /></a>
+				<div class="meta"><span><b>data</b> GET .../state providers, each with authTypes (api_key, oauth)</span><span><b>route</b> POST .../providers/login with providerId and authType; auth frames carry device_code, auth_url, prompt, progress, done, error</span><span><b>skip</b> optional; the empty states cover what happens until it is done</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">W2</span>
+					<span class="name">API key, allow models, default model <span class="opt">optional</span></span>
+					<span class="idea">an api_key login asks for the key; then the admin allows models and picks the default, or skips both</span>
+				</div>
+				<a class="shot" href="../shots/w2-key-models.png"><img src="../shots/w2-key-models.png" alt="api key prompt and model allowlist" /></a>
+				<div class="meta"><span><b>key</b> the prompt frame type secret, answered with POST .../auth/answer</span><span><b>allowlist</b> nothing is allowed until named; PUT /api/providers/allowlist</span><span><b>skip</b> both allowlist and default can be skipped</span><span><b>default</b> POST /api/defaults/model, only from allowed models</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">X</span>
+					<span class="name">First session</span>
+					<span class="idea">after setup: the personal workspace, no sessions, one New session button</span>
+				</div>
+				<a class="shot" href="../shots/x-empty.png"><img src="../shots/x-empty.png" alt="empty console" /></a>
+				<div class="meta"><span><b>workspace</b> the install's own room exists on first run</span><span><b>route</b> POST .../conversations creates the first session; its title is New conversation until the first prompt names it</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">X2</span>
+					<span class="name">Empty states</span>
+					<span class="idea">a new session, no provider, no model allowed</span>
+				</div>
+				<a class="shot" href="../shots/x2-states.png"><img src="../shots/x2-states.png" alt="empty states" /></a>
+				<div class="meta"><span><b>no provider</b> every provider in state is unauthenticated; prompts would fail with no authenticated provider</span><span><b>no model allowed</b> the allowlist is empty; picks and turns are refused until the admin allows one</span><span><b>buttons</b> open Settings at Models &amp; providers</span></div>
+			</div>
+			<div class="footnav">
+				<a href="../index.html#wide">Wide</a>
+				<a href="../index.html#compact">Compact</a>
+				<a href="../index.html#side-by-side">Side by side</a>
+				<a href="../rounds.html">Archive</a>
+			</div>
+		</div>
+	</body>
+</html>

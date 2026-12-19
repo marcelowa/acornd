@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>acornd — archive — Round 8 — palette, shell, drafts</title>
+		<script type="module" src="../mock/fonts.js"></script>
+		<link rel="stylesheet" href="../gallery.css" />
+	</head>
+	<body>
+		<div class="wrap">
+			<div class="eyebrow">Archive</div>
+			<h1>acornd — archive</h1>
+			<div class="sub">Round 8 — palette, shell, drafts</div>
+<nav class="topnav"><a href="../index.html#wide">Wide</a><a href="../index.html#compact">Compact</a><a href="../index.html#side-by-side">Side by side</a><a class="on" href="../rounds.html">Archive</a></nav>
+			<div class="bar"><span class="axes">wide · mouse/keyboard · desktop host</span><span>Historical round mock, kept for the record; old notes preserved.</span></div>
+<h2>Round 8 — palette, shell, drafts</h2>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">Z</span>
+					<span class="name">Command palette</span>
+					<span class="idea">⌘K over any window: sessions, actions, workspaces, keyboard only</span>
+				</div>
+				<a class="shot" href="../shots/z-palette.png"><img src="../shots/z-palette.png" alt="command palette" /></a>
+				<div class="meta"><span><b>data</b> sessions from state.conversations, workspaces from state.workspaces, panes and actions fixed</span><span><b>actions</b> each row calls the same route as its button: new session, settings, inspector, compact, hide, stop run</span><span><b>rail search</b> its shortcut is now ⌘F; ⌘K is the palette everywhere</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">Z2</span>
+					<span class="name">Palette states</span>
+					<span class="idea">filtered by text, and no matches</span>
+				</div>
+				<a class="shot" href="../shots/z2-palette-states.png"><img src="../shots/z2-palette-states.png" alt="palette states" /></a>
+				<div class="meta"><span><b>filter</b> matches session titles, workspace names and action labels</span><span><b>empty</b> one line: No matches</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">AA</span>
+					<span class="name">acornd menu</span>
+					<span class="idea">the app menu only: About, Settings, Hide, Quit</span>
+				</div>
+				<a class="shot" href="../shots/aa-menus.png"><img src="../shots/aa-menus.png" alt="app menu" /></a>
+				<div class="meta"><span><b>menubar</b> acornd, Window, Help — nothing else</span><span><b>why</b> session actions live in the UI and the ⌘K palette; a menu that repeats them is a second way to break the same thing</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">AA2</span>
+					<span class="name">Every menu</span>
+					<span class="idea">three menus: acornd, Window, Help</span>
+				</div>
+				<a class="shot" href="../shots/aa2-menus.png"><img src="../shots/aa2-menus.png" alt="all app menus" /></a>
+				<div class="meta"><span><b>acornd</b> About, Settings ⌘,, Hide, Hide Others, Show All, Quit</span><span><b>Window</b> Minimise, Zoom, Full Screen, Close window, window list</span><span><b>Help</b> Keyboard shortcuts ⌘/ only</span><span><b>dropped</b> File, Edit, Session, Run, View and a tray menu; those actions are in the UI, ⌘K or plain keyboard shortcuts</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">BB</span>
+					<span class="name">Keyboard shortcuts</span>
+					<span class="idea">one sheet from Help or ⌘/, three columns: sessions, composer, windows</span>
+				</div>
+				<a class="shot" href="../shots/bb-shortcuts.png"><img src="../shots/bb-shortcuts.png" alt="keyboard shortcuts" /></a>
+				<div class="meta"><span><b>sessions</b> ⌘N new, ⌘K palette, ⌘F search, ⌘I inspector, ↵ rename, ⇧⌘F fork, ⌘. stop</span><span><b>composer</b> ↵ send, ⇧↵ line, ⌘↵ steer, / commands, ⌘V paste a file</span><span><b>windows</b> ⌘, settings, ⌘/ shortcuts, ⌘W, ⌘M, ⌘H, ⌥⌘R runs, ⇧⌘W workspaces, ⌘Q</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">CC</span>
+					<span class="name">Tray, notifications, window states</span>
+					<span class="idea">the parts that live outside the console window</span>
+				</div>
+				<a class="shot" href="../shots/cc-shell.png"><img src="../shots/cc-shell.png" alt="tray and shell states" /></a>
+				<div class="meta"><span><b>tray</b> running, finished, needs you, update ready; Open runs ⌥⌘R; window can be closed</span><span><b>notifications</b> run finished; update v0.14.4 available</span><span><b>worker stopped</b> strip and statusbar, composer dimmed</span><span><b>update</b> strip with Notes / Install, then Restart (POST /api/update/apply, /restart)</span></div>
+			</div>
+
+			<div class="card">
+				<div class="head">
+					<span class="letter">DD</span>
+					<span class="name">Saved draft</span>
+					<span class="idea">unsent text and files come back when the session opens, on any machine</span>
+				</div>
+				<a class="shot" href="../shots/dd-draft.png"><img src="../shots/dd-draft.png" alt="saved draft" /></a>
+				<div class="meta"><span><b>route</b> POST .../conversations/{id}/draft {text, attachments}; the answer carries the stamp shown as draft · 14:02</span><span><b>clear</b> sending clears the draft for its author; empty text and no files clear it too</span><span><b>scope</b> per person and session, so two people typing in a room do not overwrite each other</span></div>
+			</div>
+			<div class="footnav">
+				<a href="../index.html#wide">Wide</a>
+				<a href="../index.html#compact">Compact</a>
+				<a href="../index.html#side-by-side">Side by side</a>
+				<a href="../rounds.html">Archive</a>
+			</div>
+		</div>
+	</body>
+</html>

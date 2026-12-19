@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — transcript blocks, tools, actions</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">Blocks and notices</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mhead">
+<button class="micon" aria-label="Sessions"><span class="hamb"><i></i><i></i><i></i></span></button>
+<div class="mtitle-wrap"><div class="mtitle">Refactor the SSE hub</div><div class="msub"><span class="dot run"></span> acornd</div></div>
+<button class="micon" aria-label="Inspector"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></button>
+<button class="micon" aria-label="Session menu"><span class="dots3"><i></i><i></i><i></i></span></button>
+</header>
+<div class="mscroll tight">
+<div class="mturn">
+<div class="msender"><span class="tag">reviewer</span><span class="tag">task</span><span class="sender-title">Fixture drift in wire tests</span></div>
+<div class="mmsg"><div class="mmsg-text">Check the wire tests after the hub fix.</div></div>
+<div class="mauthor">Sofia</div>
+<div class="mmsg rtl"><div class="mmsg-text" dir="rtl">שלום, תסביר לי את השינוי האחרון</div></div>
+<div class="mnotice">marcelo stopped the run</div>
+<div class="mnotice">Folded 41 entries (18 turns) into one note.</div>
+<div class="mnotice">context reset</div>
+</div>
+</div>
+<div class="mcomposer-wrap">
+<div class="mcomposer focus">
+
+<div class="minput">Ask for a change, or paste a path…<span class="mcursor"></span></div>
+
+<div class="mbar">
+<span class="mattach">+</span>
+<div class="mchip">general <span class="tri"></span></div>
+<div class="mchip mono">sonnet-4.5 <span class="tri"></span></div>
+<div class="mchip">medium <span class="tri"></span></div>
+<span class="spacer"></span>
+<div class="msend">&#8593;</div>
+</div>
+</div></div>
+</div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Tools and provider error</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mhead">
+<button class="micon" aria-label="Sessions"><span class="hamb"><i></i><i></i><i></i></span></button>
+<div class="mtitle-wrap"><div class="mtitle">Refactor the SSE hub</div><div class="msub"><span class="dot run"></span> acornd</div></div>
+<button class="micon" aria-label="Inspector"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></button>
+<button class="micon" aria-label="Session menu"><span class="dots3"><i></i><i></i><i></i></span></button>
+</header>
+<div class="mscroll tight">
+<div class="mturn">
+<div class="mtool"><div class="mtool-head"><span class="dot ok"></span><span class="cmd">rg</span><span class="args">-n "updateHub|coalesce" gateway/internal/control</span><span class="spacer"></span><span class="meta">14 results · 0.08s</span><span class="mmeta-copy">Copy</span></div><div class="mtool-foot">10 more lines <span class="tri"></span></div></div>
+<div class="mtool"><div class="mtool-head"><span class="dot ok"></span><span class="cmd">go test</span><span class="args">./internal/control -run TestHubCoalesce</span><span class="spacer"></span><span class="meta">1m 02s</span><span class="mmeta-copy">Copy</span></div><div class="mtool-body"><div>=== RUN   TestHubCoalesce</div><div>--- PASS: TestHubCoalesce (0.31s)</div><div>ok  acornd/internal/control  0.4s</div></div></div>
+<div class="mtool failed"><div class="mtool-head"><span class="dot err"></span><span class="cmd">go test</span><span class="args">./internal/control</span><span class="spacer"></span><span class="tag">2 errors</span><span class="meta">3.4s</span><span class="mmeta-copy">Copy</span></div><div class="mtool-body"><div>--- FAIL: TestHubCoalesce (0.31s)</div><div>    hub_test.go:88: want 1 pending signal, got 2</div><div>FAIL  acornd/internal/control  0.6s</div></div></div>
+<div class="m-errbox"><div class="eh"><span class="dot err"></span><span>Provider error</span><span class="spacer"></span><span class="hact">Copy</span></div><div>401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}</div></div>
+</div>
+</div>
+<div class="mcomposer-wrap">
+<div class="mcomposer focus">
+
+<div class="minput">Ask for a change, or paste a path…<span class="mcursor"></span></div>
+
+<div class="mbar">
+<span class="mattach">+</span>
+<div class="mchip">general <span class="tri"></span></div>
+<div class="mchip mono">sonnet-4.5 <span class="tri"></span></div>
+<div class="mchip">medium <span class="tri"></span></div>
+<span class="spacer"></span>
+<div class="msend">&#8593;</div>
+</div>
+</div></div>
+</div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Message actions</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mhead">
+<button class="micon" aria-label="Sessions"><span class="hamb"><i></i><i></i><i></i></span></button>
+<div class="mtitle-wrap"><div class="mtitle">Refactor the SSE hub</div><div class="msub"><span class="dot run"></span> acornd</div></div>
+<button class="micon" aria-label="Inspector"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg></button>
+<button class="micon" aria-label="Session menu"><span class="dots3"><i></i><i></i><i></i></span></button>
+</header>
+<div class="mscroll tight">
+<div class="mturn">
+<div class="mmsg sel"><div class="mmsg-text" dir="auto">The hub drops the newest view when a client is slow. Make the queue coalesce, and add a regression test.</div></div>
+</div>
+</div>
+<div class="msheet-scrim"></div>
+<div class="msheet" style="padding-bottom:0">
+<div class="mgrabber"></div>
+<div class="msheet-h"><span class="msheet-title">Message</span><button class="micon small" aria-label="Close">&times;</button></div>
+<div class="msheet-list">
+<button class="msheet-row"><span>Copy</span></button>
+<button class="msheet-row"><span>Fork</span></button>
+</div>
+<div class="mhome"><i></i></div>
+</div>
+</div><div class="mhome"><i></i></div></div></div></div>
+</div>
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn" data-nav-prev href="mob-console-files.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 6 of 31">6/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-sheets.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'mob-console-files.html', next = 'mob-sheets.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

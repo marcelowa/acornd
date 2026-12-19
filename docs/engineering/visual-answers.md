@@ -84,10 +84,10 @@ These already render; the skill below is what makes the agent reach for them.
 
 ## What a new form costs
 
-A renderer hook in `render-markdown.ts` — or, when the form is not HTML, a kind in
-`markdown-blocks.ts` and a component of its own — styles beside it, unit tests in `ui/test/`, a
-story in Storybook, and, when it is the stylesheet that makes the form readable, a check in
-`tools/check-ui.mjs`, the only tier that sees painted pixels.
+A renderer hook in `frontend/src/transcript/render-markdown.ts` — or, when the form is not HTML,
+a kind in `frontend/src/transcript/markdown-blocks.ts` and a component of its own — styles beside
+it, unit tests in `frontend/src/tests/`, and, when it is the stylesheet that makes the form
+readable, a browser check in `frontend/tests/journeys/parity.spec.ts`.
 
 Not built, and what each would cost:
 
@@ -99,19 +99,15 @@ Not built, and what each would cost:
 
 ## Evidence
 
-- `ui/test/render-markdown.test.ts` — the marker rules, the boxes, the count, the plan's dots, the
-  grid, the tiles, the tree, and the sanitiser on a callout body and on a step.
-- `ui/test/markdown-blocks.test.ts`, `ui/test/chart-source.test.ts` and
-  `ui/test/spark-source.test.ts` — where the split happens, and which fence is a chart or a
-  sparkline at all.
-- `Conversation/Markdown/CalloutsAndChecklists`, `Conversation/Markdown/Steps`,
-  `Conversation/Markdown/WithChart`, `Conversation/Markdown/WithSpark`,
-  `Conversation/Markdown/WithMatrixAndTree`, `Conversation/Chart` and `Conversation/Spark` — the
-  stories: all five labels, a plan with its count, a plan with a blocked step, a drawn chart and a
-  refused one, a rising line, a falling one, a flat one, a grid with its failures tinted, a row of
-  facts, and a tree.
-- `tools/check-ui.mjs` — "a callout is drawn and tinted", "a checklist is drawn, boxed and
-  counted", "a plan is drawn down its dots, with the one in hand ringed", "a chart draws a bar per
-  number, scaled to the longest", "a matrix tints its failures", "a stats fence draws its facts as
-  tiles", "a tree draws the directories once", "a spark draws a line through its numbers, with its
-  ends named", and the dev provider sentence that answers a request for the visual forms.
+Updated 2026-12-19 for the root `frontend/` (old `ui/` is retired).
+
+- `frontend/src/tests/renderMarkdown.test.ts` — the marker rules, the boxes, the count, the
+  plan's dots, the grid, the tiles, the tree, and the sanitiser on a callout body and on a step.
+- `frontend/src/tests/markdownBlocks.test.ts` and
+  `frontend/src/tests/chartSparkSources.test.ts` — where the split happens, and which fence is a
+  chart or a sparkline at all.
+- `frontend/src/tests/mermaidDiagram.test.tsx` and `frontend/src/tests/svgGuard.test.ts` —
+  Mermaid rendering, refusal of broken drawings, and the SVG guard.
+- `frontend/tests/journeys/parity.spec.ts` — rich Markdown, callouts, checklists, custom fences,
+  diagrams, refused broken charts, open fences, and the Raw toggle; the visual snapshots check
+  rendered states in dark and light.

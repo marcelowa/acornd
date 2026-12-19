@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>C — runs</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>acornd</b><span>Window</span><span>Help</span></div>
+				<div class="r tray">
+					<span class="live" style="display: inline-flex; gap: 4px"><span class="dot run"></span><span class="dot warn"></span><span class="dot ok"></span></span>
+					<span>14:07</span>
+				</div>
+			</div>
+
+			<div class="win" style="top: 132px">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">Runs — all workspaces</div>
+					<div class="right"><span class="dot run"></span>3 running<span style="opacity: .4">·</span>1 waiting</div>
+				</div>
+
+				<div class="toolbar">
+					<div class="seg"><span class="on">All</span><span>Running 3</span><span>Waiting 1</span><span>Failed 1</span></div>
+					<div class="chip mono">last 24h</div>
+					<div class="spacer"></div>
+					<div class="search" style="width: 220px; height: 26px"><span>Filter by session, command…</span><span class="kbd">⌘F</span></div>
+					<div class="chip"><span class="tri"></span>group by workspace</div>
+				</div>
+
+				<div class="tbl-wrap">
+					<table class="runs">
+						<thead>
+							<tr>
+								<th style="width: 150px">Status</th>
+								<th>Session</th>
+								<th style="width: 110px">Workspace</th>
+								<th style="width: 90px">Engine</th>
+								<th style="width: 110px">Started</th>
+								<th style="width: 110px">Elapsed</th>
+								<th style="width: 80px">Cost</th>
+								<th style="width: 110px"></th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr class="on">
+								<td><span class="st"><span class="dot run"></span>running</span></td>
+								<td>Refactor the SSE hub</td>
+								<td class="mono">acornd</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">14:02:11</td>
+								<td class="mono">2m 14s</td>
+								<td class="mono">$0.42</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">go test…</span></td>
+							</tr>
+							<tr>
+								<td><span class="st"><span class="dot run"></span>running</span></td>
+								<td>Budget page: images</td>
+								<td class="mono">site</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">14:05:04</td>
+								<td class="mono">1m 12s</td>
+								<td class="mono">$0.19</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">bun run build</span></td>
+							</tr>
+							<tr>
+								<td><span class="st"><span class="dot run"></span>running</span></td>
+								<td>Nightly docs build</td>
+								<td class="mono">infra</td>
+								<td class="mono">youki</td>
+								<td class="mono">14:01:40</td>
+								<td class="mono">2m 40s</td>
+								<td class="mono">$0.08</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">make docs</span></td>
+							</tr>
+							<tr>
+								<td><span class="st"><span class="dot warn"></span>waiting</span></td>
+								<td>ADR 0041 review</td>
+								<td class="mono">acornd</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">13:58:22</td>
+								<td class="mono">6m 03s</td>
+								<td class="mono">$2.71</td>
+								<td><div class="btn primary" style="height: 20px; padding: 0 8px; font-size: 11px">Approve</div></td>
+							</tr>
+							<tr>
+								<td><span class="st"><span class="dot err"></span>failed · exit 2</span></td>
+								<td>Sandbox wake hang</td>
+								<td class="mono">acornd</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">13:41:07</td>
+								<td class="mono">4m 51s</td>
+								<td class="mono">$0.63</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">retry</span></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Fixture drift in wire tests</td>
+								<td class="mono">acornd</td>
+								<td class="mono">host</td>
+								<td class="mono">13:20:44</td>
+								<td class="mono">3m 02s</td>
+								<td class="mono">$1.18</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">open</span></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Sitemap and robots.txt</td>
+								<td class="mono">site</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">12:10:19</td>
+								<td class="mono">41s</td>
+								<td class="mono">$0.07</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Font subsets</td>
+								<td class="mono">site</td>
+								<td class="mono">host</td>
+								<td class="mono">11:40:02</td>
+								<td class="mono">22s</td>
+								<td class="mono">$0.04</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot idle"></span>stopped</span></td>
+								<td>Vault rotation notes</td>
+								<td class="mono">acornd</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">11:02:51</td>
+								<td class="mono">8s</td>
+								<td class="mono">$0.01</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Landing copy pass</td>
+								<td class="mono">site</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">10:31:12</td>
+								<td class="mono">1m 19s</td>
+								<td class="mono">$0.22</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Staging env vars</td>
+								<td class="mono">site</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">10:12:33</td>
+								<td class="mono">58s</td>
+								<td class="mono">$0.11</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Deploy: cache headers</td>
+								<td class="mono">site</td>
+								<td class="mono">bwrap</td>
+								<td class="mono">09:44:08</td>
+								<td class="mono">2m 07s</td>
+								<td class="mono">$0.38</td>
+								<td><span class="mono" style="font-size: 10px; color: var(--fg-faint)">see log</span></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>ADR 0039 reindex</td>
+								<td class="mono">acornd</td>
+								<td class="mono">youki</td>
+								<td class="mono">09:11:52</td>
+								<td class="mono">1m 44s</td>
+								<td class="mono">$0.29</td>
+								<td></td>
+							</tr>
+							<tr class="mute">
+								<td><span class="st"><span class="dot ok"></span>done</span></td>
+								<td>Vault rewrap dry run</td>
+								<td class="mono">infra</td>
+								<td class="mono">host</td>
+								<td class="mono">08:30:19</td>
+								<td class="mono">12s</td>
+								<td class="mono">$0.02</td>
+								<td></td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+
+				<div class="statusbar">
+					<span>14 runs</span><span class="live">3 running</span><span>1 waiting on you</span><span>1 failed</span>
+					<span class="spacer"></span>
+					<span>today 41 runs · $6.14</span>
+				</div>
+			</div>
+
+			<!-- notification -->
+			<div class="notif" style="top: 34px">
+				<div class="ic">◆</div>
+				<div>
+					<div class="nt">Run finished</div>
+					<div class="nb">Fixture drift in wire tests — 3m 02s, exit 0. Fixtures updated, 2 tests added.</div>
+					<div class="nw" style="margin-top: 3px">now · click to open</div>
+				</div>
+			</div>
+
+			<!-- tray popover -->
+			<div class="tray-pop">
+				<div class="ph"><span>acornd</span><span class="mono" style="font-size: 10px">3 running</span></div>
+				<div class="pi"><span class="dot run"></span><span style="flex: 1">Refactor the SSE hub</span><span class="sub">2m 14s</span></div>
+				<div class="pi"><span class="dot run"></span><span style="flex: 1">Budget page: images</span><span class="sub">1m 12s</span></div>
+				<div class="pi"><span class="dot run"></span><span style="flex: 1">Nightly docs build</span><span class="sub">2m 40s</span></div>
+				<div class="pi"><span class="dot warn"></span><span style="flex: 1">ADR 0041 review</span><span class="sub">needs you</span></div>
+				<div class="pf"><span>Open runs</span><span class="mono" style="font-size: 10px">⌥⌘R</span></div>
+			</div>
+			<div class="tray-arrow"></div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="f-workspaces.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 21 of 40">21 / 40</span>
+<a class="wnav-btn" data-nav-next href="ee-gateway-switch.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'f-workspaces.html', next = 'ee-gateway-switch.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

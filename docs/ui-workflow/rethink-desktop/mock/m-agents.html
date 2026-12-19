@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>M — settings, agents</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>Settings</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span class="live">● 3 running</span><span>14:15</span></div>
+			</div>
+
+			<div class="win" style="top: 58px; left: 120px; right: 120px; bottom: 58px">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">Settings</div>
+					<div class="right">acornd</div>
+				</div>
+
+				<div class="body">
+					<aside class="side">
+						<div class="sgroup">Session</div>
+						<div class="sitem">Defaults</div>
+						<div class="sitem">Models &amp; providers</div>
+						<div class="sitem on">Agents <span class="cnt">3</span></div>
+						<div class="sgroup">Access</div>
+						<div class="sitem">Secrets <span class="cnt">2</span></div>
+						<div class="sitem">People <span class="cnt">3</span></div>
+						<div class="sgroup">Install</div>
+						<div class="sitem">Remote access</div>
+						<div class="sitem">Updates <span class="cnt">1</span></div>
+					</aside>
+
+					<div class="pane">
+						<div class="pane-h" style="display: flex; align-items: center; gap: 12px">
+							<div style="flex: 1">
+								<div class="h">Agents</div>
+								</div>
+							<div class="btn" style="height: 26px">Reload from disk</div>
+						</div>
+
+						<div class="pane-b">
+							<div class="body">
+								<div class="alist">
+									<div class="grp" style="padding: 8px 9px 4px">This workspace</div>
+									<div class="arow on">
+										<div class="nm">general <span class="tag">built-in</span></div>
+										<div class="ds">The agent every conversation has.</div>
+									</div>
+									<div class="arow">
+										<div class="nm">reviewer <span class="tag">workspace</span></div>
+										<div class="ds">Reads a diff and writes notes, never edits.</div>
+									</div>
+									<div class="arow">
+										<div class="nm">tester <span class="tag">global</span></div>
+										<div class="ds">Runs the suite and reports what failed.</div>
+									</div>
+								</div>
+
+								<div class="pane" style="background: var(--panel)">
+									<div style="padding: 14px 18px 0">
+										<div style="display: flex; align-items: baseline; gap: 10px">
+											<div style="font-size: 15px; font-weight: 600">general</div>
+											<span class="tag">built-in</span>
+											<span class="tag ok">default</span>
+											<span style="flex: 1"></span>
+											<span class="mono" style="font-size: 10px; color: var(--fg-faint)">no file of its own</span>
+										</div>
+										
+
+										<div class="fgrid" style="padding: 0; margin-top: 6px">
+											<div class="fcell">
+												<div class="lbl">Model</div>
+												<div class="ctl"><span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">sonnet-4.5</span><span class="tag mute">from defaults</span></div>
+											</div>
+											<div class="fcell">
+												<div class="lbl">Thinking</div>
+												<div class="ctl"><span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">medium</span><span class="tag">global</span></div>
+											</div>
+											<div class="fcell">
+												<div class="lbl">Delegation</div>
+												<div class="ctl">
+													<span class="tag ok">child yes</span><span class="tag ok">peer yes</span>
+													<span class="mono" style="font-size: 10px; color: var(--fg-faint)">max 4 &middot; depth 2</span>
+												</div>
+											</div>
+											<div class="fcell">
+												<div class="lbl">Skills &amp; tools</div>
+												<div class="ctl"><span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">all skills &middot; all tools</span></div>
+											</div>
+										</div>
+
+										<div class="sec-h" style="margin: 14px 0 6px">Guards</div>
+										<div class="trace">
+											<div class="tr">
+												<span class="k">guard</span>
+												<span class="mono" style="font-size: 11px; color: var(--fg)">never push to main</span>
+												<span class="tag">workspace</span>
+											</div>
+										</div>
+
+										<div class="sec-h" style="margin: 14px 0 6px">Where each field came from</div>
+										<div class="trace">
+											<div class="tr mute">
+												<span class="k">built-in</span>
+												<span class="p">no file &middot; the base definition</span>
+												<span class="tag mute">lowest</span>
+											</div>
+											<div class="tr">
+												<span class="k">global</span>
+												<span class="p">agents/general.md</span>
+												<span class="tag">model, thinking</span>
+											</div>
+											<div class="tr">
+												<span class="k">workspace</span>
+												<span class="p">.acornd/agents/general.md</span>
+												<span class="tag">instructions, 1 guard</span>
+											</div>
+										</div>
+
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="statusbar">
+					<span>3 agents</span><span>1 built-in</span><span>2 from files</span>
+					
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="l-panes.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 19 of 40">19 / 40</span>
+<a class="wnav-btn" data-nav-next href="f-workspaces.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'l-panes.html', next = 'f-workspaces.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

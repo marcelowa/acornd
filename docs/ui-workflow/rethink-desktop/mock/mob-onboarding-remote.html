@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — onboarding: remote access and sign in</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">Remote form, preview, apply error</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<div class="ob-head"><h1>Remote access</h1><span class="mtag mute">optional</span></div>
+<div class="ob-step">
+<div class="ob-step-h"><span class="ob-num">1</span><span>Connect your Cloudflare account</span></div>
+<div class="field"><label>API token</label><div class="ob-input masked">••••••••••••••••••••••••</div></div>
+<div class="ob-foot" style="margin-top:0"><button class="mbtn small">Check the token</button><span class="ob-meta">Team domain acornd.cloudflareaccess.com</span></div>
+</div>
+<div class="ob-step">
+<div class="ob-step-h"><span class="ob-num">2</span><span>Choose the address</span></div>
+<div class="field" style="margin-bottom:8px"><label>Zone</label><div class="ob-select">acornd.app <span class="tri"></span></div></div>
+<div class="field" style="margin-bottom:4px"><label>Hostname</label><div class="ob-input mono focus">console</div><span class="ob-meta">Answers at console.acornd.app</span></div>
+</div>
+<div class="merr" style="margin-bottom:8px">The zone token is missing Zone·DNS·Edit, so the record cannot be made. Add the permission in Cloudflare, then press again.</div>
+<div class="ob-foot"><button class="mbtn ghost">Skip</button><span class="spacer"></span><button class="mbtn primary">Make the door</button></div>
+</div></div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Restart required, check, forget</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<div class="ob-head"><h1>Remote access</h1><span class="mtag warn">restart required</span><span class="mtag warn">restarting</span></div>
+<div class="ob-kv"><span class="k">hostname</span><span class="v">console.acornd.app</span></div>
+<div class="ob-kv"><span class="k">team domain</span><span class="v">acornd.cloudflareaccess.com</span></div>
+<div class="ob-kv"><span class="k">tunnel</span><span class="v">connected</span></div>
+<div class="ob-kv"><span class="k">API token</span><span class="v">stored</span></div>
+<div class="ob-step" style="margin-top:10px">
+<div class="ob-steps-list">
+<div><b>tunnel</b> created &middot; acornd</div>
+<div><b>ingress</b> created &middot; http://127.0.0.1:7777</div>
+<div><b>dns</b> created &middot; console.acornd.app</div>
+<div><b>access group</b> kept &middot; 2 addresses</div>
+</div>
+</div>
+<div class="ob-meta">guarded &middot; 302 &middot; keys reachable</div>
+<div class="ob-foot"><button class="mbtn small">Check</button><button class="mbtn small">Forget token</button><span class="spacer"></span><button class="mbtn primary">Opening&hellip;</button></div>
+<div class="ob-meta">Restarting the console&hellip;</div>
+</div></div><div class="mhome"><i></i></div></div></div></div><div class="mcol"><div class="mlabel">Sign in instead</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>14:04</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="mob">
+<div class="mob-brand"><span class="mob-mark">A</span><span class="nm">acornd</span></div>
+<h1>Sign in</h1>
+<div class="field"><label>Install token or setup code</label><div class="ob-input mono focus masked">••••••••••••••••</div></div>
+<div class="ob-actions"><button class="mbtn primary wide">Sign in</button></div>
+</div></div><div class="mhome"><i></i></div></div></div></div>
+</div>
+
+
+<!-- gallery-nav -->
+<nav class="mgnav t-dark" aria-label="Sheet navigation">
+<a class="mgnav-btn" data-nav-prev href="mob-onboarding.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 26 of 31">26/31</span>
+<a class="mgnav-btn" data-nav-next href="mob-onboarding-provider-models.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-sep"></span>
+<span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'mob-onboarding.html', next = 'mob-onboarding-provider-models.html', exitHref = '../index.html#compact';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.mgnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

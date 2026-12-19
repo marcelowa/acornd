@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>J — settings, defaults</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="desk wall-dark t-dark">
+			<div class="menubar">
+				<div class="l"><b>Settings</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>
+				<div class="r tray"><span class="live">● 3 running</span><span>14:12</span></div>
+			</div>
+
+			<div class="win" style="top: 58px; left: 120px; right: 120px; bottom: 58px">
+				<div class="titlebar">
+					<div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+					<div class="title">Settings</div>
+					<div class="right">acornd</div>
+				</div>
+
+				<div class="body">
+					<aside class="side">
+						<div class="sgroup">Session</div>
+						<div class="sitem on">Defaults</div>
+						<div class="sitem">Models &amp; providers</div>
+						<div class="sitem">Agents</div>
+						<div class="sgroup">Access</div>
+						<div class="sitem">Secrets <span class="cnt">2</span></div>
+						<div class="sitem">People <span class="cnt">3</span></div>
+						<div class="sgroup">Install</div>
+						<div class="sitem">Remote access</div>
+						<div class="sitem">Updates <span class="cnt">1</span></div>
+					</aside>
+
+					<div class="pane">
+						<div class="pane-h">
+							<div class="h">Defaults</div>
+							</div>
+
+						<div class="pane-b">
+							<div class="fgrid" style="padding: 0 18px">
+								<div class="fcell">
+									<div class="lbl">Model</div>
+									<div class="ctl">
+										<div class="select">sonnet-4.5 <span class="tri"></span></div>
+										<span class="mono" style="font-size: 10px; color: var(--fg-faint)">anthropic</span>
+									</div>
+								</div>
+								<div class="fcell">
+									<div class="lbl">Thinking</div>
+									<div class="ctl">
+										<div class="seg"><span>off</span><span>low</span><span class="on">medium</span><span>high</span></div>
+									</div>
+								</div>
+								<div class="fcell" style="border-bottom: 0">
+									<div class="lbl">Agent</div>
+									<div class="ctl">
+										<div class="select">default <span class="tri"></span></div>
+										<span class="mono" style="font-size: 10px; color: var(--fg-faint)">built in</span>
+									</div>
+								</div>
+								<div class="fcell" style="border-bottom: 0">
+									<div class="lbl">When a model cannot honour the level</div>
+									<div class="ctl">
+										<span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">asked high &middot; ran medium</span>
+									</div>
+								</div>
+							</div>
+
+							<div style="padding: 6px 18px 0">
+								<div class="sec-h" style="margin: 12px 0 6px">Scope</div>
+								<div class="scope"><span class="k">install</span><span class="v">sonnet-4.5 · medium · default agent</span><span style="flex: 1"></span><span class="tag ok">these values</span></div>
+								<div class="scope"><span class="k">workspace acornd</span><span class="v">inherits</span><span style="flex: 1"></span><div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Override</div></div>
+								<div class="scope"><span class="k">a session</span><span class="v">pins its own on the first change</span><span style="flex: 1"></span></div>
+
+								<div class="sec-h" style="margin: 18px 0 6px">Default sandbox engine</div>
+								<div class="erow on">
+									<span class="radio on"></span>
+									<div style="flex: 1">
+										<div class="nm">bwrap <span class="tag">default</span></div>
+										
+									</div>
+									<span class="tag ok">installed</span>
+									<span class="mono" style="font-size: 10px; color: var(--fg-faint)">0.11.0</span>
+								</div>
+								<div class="erow">
+									<span class="radio"></span>
+									<div style="flex: 1">
+										<div class="nm">youki</div>
+										
+									</div>
+									<span class="tag ok">installed</span>
+								</div>
+								<div class="erow" style="opacity: 0.6">
+									<span class="radio"></span>
+									<div style="flex: 1">
+										<div class="nm">microsandbox</div>
+										
+									</div>
+									<span class="tag warn">not installed</span>
+									<span class="mono" style="font-size: 10px; color: var(--fg-faint)">needs /dev/kvm</span>
+								</div>
+								<div class="erow" style="opacity: 0.6">
+									<span class="radio"></span>
+									<div style="flex: 1">
+										<div class="nm">host</div>
+										<div class="ds">no isolation</div>
+									</div>
+									<span class="tag ok">installed</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="statusbar">
+					<span>install defaults</span>
+					<span class="spacer"></span>
+					<span>1.0.0</span>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="i-compact-ways.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 16 of 40">16 / 40</span>
+<a class="wnav-btn" data-nav-next href="k-models.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'i-compact-ways.html', next = 'k-models.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>

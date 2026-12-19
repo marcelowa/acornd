@@ -1,5 +1,9 @@
 # Mermaid rendering: the plan
 
+> Historical shipped plan (2026-10-13). Paths and commands below refer to the retired old `ui/`
+> and `tools/check-ui.mjs`; the current renderer is in `frontend/src/transcript/` with tests in
+> `frontend/src/tests/` and `frontend/tests/journeys/parity.spec.ts`.
+
 The proposal that follows the investigation in `mermaid.md` and the parser comparison in
 `markdown-parsers.md`. It keeps `marked`, adds one dependency, and changes five files in `ui/`.
 Nothing crosses the wire differently, and no server code changes: the console already parses

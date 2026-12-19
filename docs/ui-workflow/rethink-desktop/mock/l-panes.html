@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Settings — the other four panes</title>
+		<link rel="stylesheet" href="app.css" />
+		<script type="module" src="fonts.js"></script>
+	<script>if (navigator.webdriver) document.documentElement.classList.add("is-shot");</script>
+</head>
+	<body>
+		<div class="cmp fit t-dark" style="display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 28px" data-crop>
+			<!-- Secrets -->
+			<div class="panel">
+				<div class="ph">Secrets <span class="sub">acornd</span><span class="spacer"></span></div>
+				<div class="pb">
+					<div class="prow">
+						<div class="grow">
+							<div class="nm mono" style="font-size: 11.5px">GITHUB_TOKEN</div>
+							<div class="st">push to the repo and read issues &middot; hosts api.github.com</div>
+						</div>
+						<span class="tag">env</span>
+						<span class="tag ok">set</span>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Rotate</div>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Delete</div>
+					</div>
+					<div class="prow">
+						<div class="grow">
+							<div class="nm mono" style="font-size: 11.5px">SENTRY_DSN</div>
+							<div class="st">error reports &middot; hosts sentry.io &middot; the guest holds a placeholder</div>
+						</div>
+						<span class="tag">substitute</span>
+						<span class="tag ok">set</span>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Rotate</div>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Delete</div>
+					</div>
+					<div class="prow" style="background: transparent; border-style: dashed">
+						<div class="grow">
+							<div class="nm">Add a secret</div>
+							
+						</div>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Add&hellip;</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- People -->
+			<div class="panel">
+				<div class="ph">People<span class="spacer"></span><span class="tag">3</span></div>
+				<div class="pb">
+					<div class="prow">
+						<div class="avatar">MW</div>
+						<div class="grow">
+							<div class="nm">marcelo@waisman.dev</div>
+							<div class="st">you &middot; last seen 2m ago</div>
+						</div>
+						<span class="tag">admin</span>
+						<span class="tag ok">active</span>
+						<span class="tag mute">all models</span>
+					</div>
+					<div class="prow">
+						<div class="avatar">A</div>
+						<div class="grow">
+							<div class="nm">ana@example.com</div>
+							<div class="st">invited 2 days ago &middot; cannot make rooms</div>
+						</div>
+						<span class="tag">member</span>
+						<span class="tag warn">invited</span>
+						<span class="tag">2 models</span>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Revoke</div>
+					</div>
+					<div class="prow" style="opacity: 0.65">
+						<div class="avatar">O</div>
+						<div class="grow">
+							<div class="nm">old@example.com</div>
+							<div class="st">revoked 3 weeks ago</div>
+						</div>
+						<span class="tag">member</span>
+						<span class="tag mute">revoked</span>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Restore</div>
+					</div>
+					<div class="prow" style="background: transparent; border-style: dashed">
+						<div class="grow">
+							<div class="nm">Add a person</div>
+							
+						</div>
+						<div class="input" style="flex: none; width: 170px">name@example.com</div>
+						<div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Add</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- Remote access -->
+			<div class="panel">
+				<div class="ph">Remote access<span class="spacer"></span><span class="tag warn">not running</span></div>
+				<div class="pb">
+					<div class="fcell">
+						<div class="lbl">Door</div>
+						
+						<div class="ctl"><span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">127.0.0.1:7777 &larr; cloudflared</span></div>
+					</div>
+					<div class="fcell">
+						<div class="lbl">Hostname</div>
+						
+						<div class="ctl"><div class="input">acornd.waisman.dev</div></div>
+					</div>
+					<div class="fcell" style="border-bottom: 0">
+						<div class="lbl">API token</div>
+						
+						<div class="ctl"><span class="tag ok">on file</span><span class="mono" style="font-size: 10px; color: var(--fg-faint)">saved 2 days ago</span><div class="btn" style="height: 22px; padding: 0 8px; font-size: 11px">Forget</div></div>
+					</div>
+					<div style="display: flex; gap: 6px; margin-top: 8px">
+						<div class="btn" style="height: 26px">Preview changes</div>
+						<div class="btn primary" style="height: 26px">Apply</div>
+						<div class="btn" style="height: 26px">Check</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- Updates -->
+			<div class="panel">
+				<div class="ph">Updates<span class="spacer"></span><span class="tag warn">1 available</span></div>
+				<div class="pb">
+					<div style="display: flex; gap: 10px; align-items: stretch; margin-bottom: 10px">
+						<div style="flex: 1; border: 1px solid var(--line-soft); border-radius: 7px; padding: 9px 11px; background: var(--rail)">
+							<div class="mono" style="font-size: 10px; color: var(--fg-faint)">running</div>
+							<div class="mono" style="font-size: 13px; margin-top: 2px">v0.14.2</div>
+						</div>
+						<div style="flex: 1; border: 1px solid var(--accent-line); border-radius: 7px; padding: 9px 11px; background: var(--accent-soft)">
+							<div class="mono" style="font-size: 10px; color: var(--fg-faint)">latest</div>
+							<div class="mono" style="font-size: 13px; margin-top: 2px; color: var(--accent)">v0.14.4</div>
+						</div>
+					</div>
+					<div style="display: flex; gap: 6px; margin-bottom: 10px">
+						<div class="btn primary" style="height: 26px">Install</div>
+						<div class="btn" style="height: 26px">Check now</div>
+						<div class="btn" style="height: 26px">Notes</div>
+						<div class="btn" style="height: 26px">Rollback</div>
+					</div>
+					<div class="fcell" style="border-bottom: 0; padding-bottom: 4px">
+						<div class="lbl">Check automatically</div>
+						
+						<div class="ctl"><div class="tgl on"><i></i></div><span class="mono" style="font-size: 10.5px; color: var(--fg-faint)">on</span></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	
+
+<!-- gallery-nav -->
+<nav class="wnav t-dark" aria-label="Wide mock navigation">
+<a class="wnav-btn" data-nav-prev href="k-models.html" aria-label="Previous mock" title="Previous mock (left arrow)"><span class="wnav-arrow prev" aria-hidden="true"></span>Previous</a>
+<span class="wnav-count" data-nav-count aria-label="Mock 18 of 40">18 / 40</span>
+<a class="wnav-btn" data-nav-next href="m-agents.html" aria-label="Next mock" title="Next mock (right arrow)">Next<span class="wnav-arrow next" aria-hidden="true"></span></a>
+<span class="wnav-sep"></span>
+<a class="wnav-btn wnav-exit" data-nav-exit href="../index.html#wide" aria-label="Back to gallery" title="Back to gallery (Escape)"><span class="x">&times;</span>Gallery</a>
+</nav>
+<script src="gallery-order.js"></script>
+<script>
+(function () {
+  var prev = 'k-models.html', next = 'm-agents.html', exitHref = '../index.html#wide';
+  var order = window.GALLERY_SIDE_ORDER || [];
+  var params = new URLSearchParams(location.search);
+  if (params.get('from') === 'side-by-side' && order.length) {
+    var idx = parseInt(params.get('i'), 10);
+    if (!isNaN(idx) && idx >= 0 && idx < order.length) {
+      prev = idx > 0 ? order[idx - 1] + '?from=side-by-side&i=' + (idx - 1) : '';
+      next = idx < order.length - 1 ? order[idx + 1] + '?from=side-by-side&i=' + (idx + 1) : '';
+      exitHref = '../index.html#side-by-side';
+      var nav = document.querySelector('.wnav');
+      if (nav) {
+        var prevEl = nav.querySelector('[data-nav-prev]');
+        var nextEl = nav.querySelector('[data-nav-next]');
+        var countEl = nav.querySelector('[data-nav-count]');
+        var exitEl = nav.querySelector('[data-nav-exit]');
+        function setLink(el, href) {
+          if (!el) return;
+          if (href) {
+            el.setAttribute('href', href);
+            el.classList.remove('disabled');
+            el.removeAttribute('aria-disabled');
+          } else {
+            el.removeAttribute('href');
+            el.classList.add('disabled');
+            el.setAttribute('aria-disabled', 'true');
+          }
+        }
+        setLink(prevEl, prev);
+        setLink(nextEl, next);
+        if (countEl) {
+          countEl.textContent = (idx + 1) + ' / ' + order.length;
+          countEl.setAttribute('aria-label', 'Mock ' + (idx + 1) + ' of ' + order.length);
+        }
+        if (exitEl) {
+          exitEl.setAttribute('href', exitHref);
+          exitEl.setAttribute('title', 'Back to side by side (Escape)');
+        }
+      }
+    }
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" && prev) location.href = prev;
+    else if (event.key === "ArrowRight" && next) location.href = next;
+    else if (event.key === "Escape") location.href = exitHref;
+  });
+})();
+</script>
+<!-- /gallery-nav -->
+
+</body>
+</html>
