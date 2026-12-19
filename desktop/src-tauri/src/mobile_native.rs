@@ -197,8 +197,10 @@ mod ios {
     #[link(name = "Network", kind = "framework")]
     extern "C" {}
 
+    // dispatch_get_main_queue is an inline header function on Apple SDKs; the
+    // exported object behind it is _dispatch_main_q, which is what dispatch2 uses.
     extern "C" {
-        fn dispatch_get_main_queue() -> *mut c_void;
+        static _dispatch_main_q: u8;
     }
 
     pub(super) fn start_network(
@@ -216,7 +218,7 @@ mod ios {
             // NWPathStatus.satisfied is 1; only a satisfied path is reported online.
             lifecycle.network(status == 1);
         });
-        let queue = unsafe { dispatch_get_main_queue() };
+        let queue = unsafe { std::ptr::addr_of!(_dispatch_main_q).cast_mut().cast::<c_void>() };
         let _: () = unsafe { msg_send![&*monitor, setPathUpdateHandler: &*block] };
         let _: () = unsafe { msg_send![&*monitor, startWithQueue: queue] };
         // The monitor and its handler live for the app lifetime.
