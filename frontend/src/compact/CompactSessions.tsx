@@ -3,7 +3,7 @@ import type { HostCapabilities } from "../bridge";
 import type { NavigationHost } from "../routes";
 import type { ConsoleController } from "../consoleController";
 import { Dot } from "../components/primitives";
-import { KebabIcon, SettingsIcon } from "../components/icons";
+import { CloseIcon, KebabIcon, SettingsIcon } from "../components/icons";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
 import type { AnchorRect } from "../lib/anchor";
@@ -126,6 +126,16 @@ export function CompactSessions({
 					data-testid="compact-sessions-menu"
 				>
 					<KebabIcon />
+				</button>
+				<button
+					type="button"
+					className="micon"
+					aria-label="Close sessions"
+					title="Close sessions"
+					onClick={close}
+					data-testid="compact-sessions-close"
+				>
+					<CloseIcon />
 				</button>
 			</header>
 			<div className="mpad">
@@ -417,18 +427,6 @@ export function CompactSessions({
 						data-testid="sessions-menu-gateways"
 					>
 						<span>Gateways…</span>
-					</button>
-					<button
-						type="button"
-						role="menuitem"
-						className="mcontext-row"
-						onClick={() => {
-							setMenuAnchor(null);
-							close();
-						}}
-						data-testid="sessions-menu-close"
-					>
-						<span>Close sessions</span>
 					</button>
 				</AnchoredMenu>
 			) : null}

@@ -182,6 +182,71 @@ test("compact console shows waking, empty and workspace error states", async ({ 
 		.toBeGreaterThan(before);
 });
 
+test("compact sessions close button returns to the selected session and header fits the phone width", async ({
+	page,
+}) => {
+	const first = conversation("c1", "First session");
+	const second = conversation("c2", "Second session");
+	await openCompact(page, {
+		workspaceStates: { personal: workspaceState([first, second]) },
+		entries: {
+			"personal/c1": [textEntry(1, "First transcript")],
+			"personal/c2": [textEntry(2, "Second transcript")],
+		},
+	});
+	await page.getByTestId("compact-sessions").click();
+	await page.getByTestId("conversation-c2").click();
+	await expect(page.locator(".mtitle")).toHaveText("Second session");
+	await expect(page.getByTestId("transcript")).toContainText("Second transcript");
+	const selectionsBefore = (await callsWith(page, "select_conversation")).length;
+
+	await page.getByTestId("compact-sessions").click();
+	const close = page.getByTestId("compact-sessions-close");
+	await expect(close).toBeVisible();
+	await expect(close).toHaveAttribute("aria-label", "Close sessions");
+	await expect(close.locator("svg")).toHaveCount(1);
+
+	await page.getByTestId("compact-sessions-menu").click();
+	const menu = page.getByTestId("sessions-menu");
+	await expect(menu).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Gateways…" })).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Close sessions" })).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+
+	await page.setViewportSize({ width: 360, height: 800 });
+	const header = page.locator(".compact-sessions-head");
+	const headerBox = await header.boundingBox();
+	expect(headerBox).not.toBeNull();
+	expect(headerBox!.x).toBeGreaterThanOrEqual(0);
+	expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
+	expect(await header.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+		true,
+	);
+	const controls = [
+		page.getByTestId("compact-workspace-switcher"),
+		page.getByTestId("settings-open"),
+		page.getByTestId("compact-sessions-menu"),
+		close,
+	];
+	for (const control of controls) {
+		const box = await control.boundingBox();
+		expect(box).not.toBeNull();
+		expect(box!.x).toBeGreaterThanOrEqual(0);
+		expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+	}
+	const closeBox = await close.boundingBox();
+	expect(closeBox!.width).toBeGreaterThanOrEqual(40);
+	expect(closeBox!.height).toBeGreaterThanOrEqual(40);
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await close.click();
+	await expect(page.locator(".compact-sessions-screen")).toHaveCount(0);
+	await expect(page.locator(".mtitle")).toHaveText("Second session");
+	await expect(page.getByTestId("transcript")).toContainText("Second transcript");
+	expect((await callsWith(page, "select_conversation")).length).toBe(selectionsBefore);
+});
+
 test("compact sessions lists, searches, shows hidden, restores and starts a new session", async ({
 	page,
 }) => {
