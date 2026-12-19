@@ -13,11 +13,18 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
-// SupportBundle collects a workspace's diagnosis. The caller must be the install's admin or
-// the room's owner: a guest can read the room, but a bundle carries the machine's logs and
-// process groups, which are not the room's to give.
+// SupportBundle collects a workspace's diagnosis. The caller must be a member of the room, and
+// either the install's admin or the room's owner: a guest can read the room, but a bundle carries
+// the machine's logs and process groups, which are not the room's to give. Owning the install is
+// not membership, so an admin invited to no room gets the same not-found as a nonexistent one.
 func (c *Control) SupportBundle(ctx context.Context, caller Caller) (*support.Bundle, error) {
 	_ = ctx
+	c.mu.RLock()
+	workspace := c.opts.Workspace
+	c.mu.RUnlock()
+	if !workspace.Allows(caller) {
+		return nil, ErrNoWorkspace
+	}
 	if !caller.Admin && !c.May(caller, ActionAdminister) {
 		return nil, ErrNotAllowed
 	}

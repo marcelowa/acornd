@@ -6,8 +6,10 @@ import (
 	"testing"
 )
 
-// A bundle is the room owner's or the install admin's. A guest is in the room and can read it;
-// a support bundle names the machine's cgroups and logs, which the room does not own.
+// A bundle is the room owner's or an install admin who is in the room. A guest is in the room
+// and can read it, but the machine's logs and process groups are not the room's to give; owning
+// the install is not membership, so an admin outside the room gets the same not-found as one
+// asking for a room that does not exist (ADR 0032 §4, ADR 0034 §1).
 func TestSupportBundleIsTheOwnersAct(t *testing.T) {
 	control := New(Options{
 		Workspace: Workspace{
@@ -17,6 +19,7 @@ func TestSupportBundleIsTheOwnersAct(t *testing.T) {
 			Members: []Member{
 				{Email: "owner@example.com", Role: RoleOwner},
 				{Email: "guest@example.com", Role: RoleGuest},
+				{Email: "invited-admin@example.com", Role: RoleGuest},
 			},
 		},
 		DataDir: t.TempDir(),
@@ -25,11 +28,13 @@ func TestSupportBundleIsTheOwnersAct(t *testing.T) {
 		name   string
 		caller Caller
 		ok     bool
+		want   error
 	}{
-		{"owner", Caller{Email: "owner@example.com"}, true},
-		{"admin", Caller{Admin: true, Email: "admin@example.com"}, true},
-		{"guest", Caller{Email: "guest@example.com"}, false},
-		{"stranger", Caller{Email: "nobody@example.com"}, false},
+		{"owner", Caller{Email: "owner@example.com"}, true, nil},
+		{"the admin invited to the room", Caller{Admin: true, Email: "invited-admin@example.com"}, true, nil},
+		{"the admin outside the room", Caller{Admin: true, Email: "admin@example.com"}, false, ErrNoWorkspace},
+		{"guest", Caller{Email: "guest@example.com"}, false, ErrNotAllowed},
+		{"stranger", Caller{Email: "nobody@example.com"}, false, ErrNoWorkspace},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			preview, err := control.SupportPreview(context.Background(), test.caller)
@@ -51,8 +56,8 @@ func TestSupportBundleIsTheOwnersAct(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, ErrNotAllowed) {
-				t.Fatalf("want ErrNotAllowed, got %v", err)
+			if !errors.Is(err, test.want) {
+				t.Fatalf("want %v, got %v", test.want, err)
 			}
 		})
 	}

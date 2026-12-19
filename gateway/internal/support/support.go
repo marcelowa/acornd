@@ -311,7 +311,8 @@ func systemctlVersion() ([]byte, error) {
 }
 
 type registryFile struct {
-	Workspaces []struct {
+	WorkspacesDir string `json:"workspacesDir"`
+	Workspaces    []struct {
 		Name   string `json:"name"`
 		Path   string `json:"path"`
 		Title  string `json:"title"`
@@ -651,7 +652,7 @@ func (b *Bundle) gatewayLog(opts Options, add func(string, []byte)) {
 		b.Warnings = append(b.Warnings, "no gateway log at "+path)
 		return
 	}
-	add("logs/acornd.log", []byte(lifecycleLines(string(data))))
+	add("logs/acornd.log", []byte(workspaceLogLines(string(data), opts)))
 }
 
 // lifecycleLines keeps the gateway's own start, stop, and sandbox lines. The worker's lines
@@ -667,6 +668,150 @@ func lifecycleLines(text string) string {
 		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
+}
+
+// workspaceLogLines keeps the lines that belong to one workspace's diagnosis and generic gateway
+// lines, never another workspace's name or path. A bundle for one room is handed to that room's
+// owner, and the install's log names every room that started, stopped, or changed (ADR 0032 §4).
+func workspaceLogLines(text string, opts Options) string {
+	var registry registryFile
+	if data, err := os.ReadFile(layout.Registry(opts.DataDir)); err == nil {
+		_ = json.Unmarshal(data, &registry)
+	}
+	refs := logRefsFor(opts, registry)
+	var kept []string
+	for line := range strings.SplitSeq(lifecycleLines(text), "\n") {
+		if refs.other(line) || refs.sharedWorkspaceLine(line) {
+			continue
+		}
+		if refs.requested(line) || !workspaceLine(line) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// logRefs is what a gateway log line may name: this bundle's workspace, and every other
+// workspace's identifiers that must not leave with it.
+type logRefs struct {
+	requestedNames   []string
+	requestedPaths   []string
+	requestedSandbox string
+	otherRaw         []string
+	workspaces       string
+}
+
+func logRefsFor(opts Options, registry registryFile) logRefs {
+	requestedPath := filepath.Clean(opts.WorkspacePath)
+	refs := logRefs{
+		requestedNames:   []string{opts.Workspace},
+		requestedPaths:   []string{opts.WorkspacePath, requestedPath},
+		requestedSandbox: sandbox.Name(opts.WorkspacePath),
+		workspaces:       registry.WorkspacesDir,
+	}
+	seen := map[string]bool{}
+	addOther := func(value string) {
+		if value == "" || value == "." || seen[value] {
+			return
+		}
+		seen[value] = true
+		refs.otherRaw = append(refs.otherRaw, value)
+	}
+	for _, workspace := range registry.Workspaces {
+		if workspace.Name == opts.Workspace {
+			continue
+		}
+		addOther(workspace.Name)
+		if filepath.Clean(workspace.Path) == requestedPath {
+			// A record sharing the requested folder is another name for the same workspace, not
+			// a second workspace whose path may be named.
+			continue
+		}
+		addOther(workspace.Path)
+		addOther(filepath.Clean(workspace.Path))
+		addOther(layout.State(opts.DataDir, workspace.Name))
+		addOther(sandbox.Name(workspace.Path))
+	}
+	return refs
+}
+
+// other says whether the line names a workspace this bundle is not for. Every form is matched
+// as a substring on purpose: a room's name inside a derived sandbox slug still names it.
+func (r logRefs) other(line string) bool {
+	for _, token := range r.otherRaw {
+		if strings.Contains(line, token) {
+			return true
+		}
+	}
+	return r.workspaces != "" && strings.Contains(line, r.workspaces) && !r.requested(line)
+}
+
+// requested says whether the line names the workspace this bundle is for. Names and paths match
+// on a token boundary, while the sandbox's derived slug with a hash is matched whole.
+func (r logRefs) requested(line string) bool {
+	for _, name := range r.requestedNames {
+		if containsToken(line, name) {
+			return true
+		}
+	}
+	for _, path := range r.requestedPaths {
+		if containsToken(line, path) {
+			return true
+		}
+	}
+	return r.requestedSandbox != "" && strings.Contains(line, r.requestedSandbox)
+}
+
+// sharedWorkspaceLine names more than one workspace or describes the install's whole registry,
+// so keeping it for one room would still carry another room's name.
+func (r logRefs) sharedWorkspaceLine(line string) bool {
+	lower := strings.ToLower(line)
+	return strings.Contains(lower, "workspaces:") ||
+		strings.HasPrefix(lower, "migrated ") ||
+		strings.Contains(lower, "removing orphaned ")
+}
+
+// workspaceLine is a gateway line about a workspace, in any of control's messages. A line that
+// gets this far names neither the requested workspace nor a known other one, so it is dropped
+// rather than risk carrying an unknown room's name.
+func workspaceLine(line string) bool {
+	lower := strings.ToLower(line)
+	for _, marker := range []string{
+		"workspace", "sandbox for ", "stopping the sandbox", "discarding the sandbox",
+		"removing the sandbox", "secrets for ", "secrets ", "apply stored secrets to ",
+		"apply install defaults to ", "stopped: its record changed", "migrated ", "removing orphaned ",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return strings.HasPrefix(lower, "sandbox ")
+}
+
+// containsToken reports whether token appears in text without being part of a longer name or path.
+func containsToken(text, token string) bool {
+	if token == "" {
+		return false
+	}
+	for offset := 0; ; {
+		index := strings.Index(text[offset:], token)
+		if index < 0 {
+			return false
+		}
+		index += offset
+		before := index == 0 || !tokenByte(text[index-1])
+		end := index + len(token)
+		after := end == len(text) || !tokenByte(text[end])
+		if before && after {
+			return true
+		}
+		offset = index + 1
+	}
+}
+
+func tokenByte(value byte) bool {
+	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' ||
+		value >= '0' && value <= '9' || value == '.' || value == '_' || value == '+' || value == '-'
 }
 
 func cleanName(name string) string {

@@ -259,3 +259,69 @@ func TestBundleNamesTheCgroupOwner(t *testing.T) {
 		t.Fatalf("the ancestor chain should say who owns each cgroup: %q", ancestors)
 	}
 }
+
+// A bundle is one workspace's diagnosis, so the gateway log it carries may name that workspace
+// and generic install facts, never another room's name or folder — including a room this
+// caller was not invited to, whose lines share the same log (ADR 0032 §4).
+func TestBundleForOneWorkspaceNeverNamesAnother(t *testing.T) {
+	opts := fixture(t)
+	workspacePath := opts.WorkspacePath
+	betaPath := filepath.Join(t.TempDir(), "beta")
+	hiddenPath := filepath.Join(t.TempDir(), "unshared-room")
+	registry, err := json.Marshal(map[string]any{
+		"workspacesDir": filepath.Dir(workspacePath),
+		"workspaces": []map[string]any{
+			{"name": "youki", "path": workspacePath, "title": "Youki", "engine": "youki"},
+			{"name": "beta", "path": betaPath, "title": "Beta", "engine": "youki"},
+			{"name": "unshared-room", "path": hiddenPath, "title": "Unshared", "engine": "youki"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(opts.DataDir, "workspaces.json"), registry, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := strings.Join([]string{
+		"workspace youki started (" + workspacePath + ")",
+		"sandbox for youki: started",
+		"workspace beta started (" + betaPath + ")",
+		"sandbox for beta: failed",
+		"workspace unshared-room started (" + hiddenPath + ")",
+		"secrets unshared-room: rotation failed",
+		"workspaces: renamed \"beta\" to \"unshared-room\", with its state folder",
+		"workspace ghost-room started (/tmp/ghost-room)",
+		"acornd listening on http://127.0.0.1:7777",
+		"ready: bun is satisfied",
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(opts.DataDir, "acornd.log"), []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := Collect(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, file := range bundle.Files {
+		files[file.Name] = string(file.Data)
+	}
+	for name, data := range files {
+		for _, secret := range []string{"beta", "unshared-room", "Unshared", betaPath, hiddenPath, "ghost-room"} {
+			if strings.Contains(data, secret) {
+				t.Errorf("%s leaked another workspace's %q", name, secret)
+			}
+		}
+	}
+	record := files["workspace/record.json"]
+	if !strings.Contains(record, "youki") || !strings.Contains(record, workspacePath) {
+		t.Errorf("workspace/record.json lost the requested workspace: %s", record)
+	}
+	gatewayLog := files["logs/acornd.log"]
+	if !strings.Contains(gatewayLog, "workspace youki started") || !strings.Contains(gatewayLog, "sandbox for youki") {
+		t.Errorf("logs/acornd.log lost the requested workspace's lines: %q", gatewayLog)
+	}
+	if !strings.Contains(gatewayLog, "acornd listening") || !strings.Contains(gatewayLog, "ready: bun") {
+		t.Errorf("logs/acornd.log lost generic install lines: %q", gatewayLog)
+	}
+}
