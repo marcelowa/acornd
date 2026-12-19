@@ -548,8 +548,8 @@ P1 contract + capabilities + route/window host (frontend + Rust)
         └── P7 push notifications (skipped by owner; nothing implemented, no stub code)
 P8 old UI parity + single build + retire old ui/ (done 2026-12-19; frontend/ at repo root)
 P9 Windows/Linux desktop + release/signing/CI (later per owner; signed builds/signing open)
-P10 build workflow + PR/version release channels (policy agreed 2026-12-19 in
-    docs/engineering/builds.md; not started)
+P10 build workflow + PR/version release channels (build.yml + pr-close.yml added
+    2026-12-19; first platform CI compile and signing secrets open)
 ```
 
 ### P0 — Complete the mobile mocks
@@ -921,9 +921,12 @@ surfaced in app; old ui retired; CI covers agreed targets.
 
 ### P10 — Build workflows and release channels
 
-Status: not started. The policy is agreed in `docs/engineering/builds.md` (2026-12-19). The
-current `release.yml` already sets 1-day artifact retention, waits for `worker-sources`, and
-deletes artifacts after a successful publish. Platform builds are not in CI yet.
+Status: in progress (2026-12-19). The policy is in `docs/engineering/builds.md`.
+`.github/workflows/build.yml` now owns the shared frontend/worker/gateway jobs and one job per
+platform target, creates the draft PR or version release, writes `sha256sums.txt` and runs the
+cleanup job; `.github/workflows/pr-close.yml` removes a closed PR's release, tag and caches.
+`release.yml` is retired and folded into the build workflow. The first platform compile run
+and signed release builds remain open; signing secrets are collected one platform at a time.
 
 Owner: release/platform agents. Depends on P5/P9 for the platform packaging and signing inputs;
 the shared build jobs and PR test releases can start before every platform package exists.

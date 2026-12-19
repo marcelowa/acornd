@@ -6,7 +6,7 @@ DATA ?= $(HOME)/.acornd
 HOST ?= 0.0.0.0
 PORT ?= 7777
 
-.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui-build run dev fmt clean release release-branch sast security desktop-install desktop-check desktop-gallery
+.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui-build run dev fmt clean release release-branch build-check sast security desktop-install desktop-check desktop-gallery
 
 # The linters, installed into the Go and bun toolchains rather than vendored. `make lint` runs
 # whichever are present and names the ones that are not, so a missing tool is a message and
@@ -425,6 +425,16 @@ release-branch: ## tag origin/<BRANCH> as V (V must carry a -suffix; NOTES=relea
 	git tag -a $(V) origin/$(BRANCH) -m "$${NOTES:-Release $(V).}"
 	@test "$$(git rev-parse '$(V)^{commit}')" = "$$(git rev-parse origin/$(BRANCH))" || (echo "tag missed origin/$(BRANCH)"; exit 2)
 	git push origin $(V)
+
+build-check: ## validate build workflows, release scripts and version helpers
+	@if command -v actionlint >/dev/null 2>&1; then actionlint .github/workflows/*.yml; \
+	else echo "actionlint: not installed"; fi
+	@for script in .github/scripts/*.sh; do bash -n "$$script" || exit 1; done
+	@EVENT_NAME=pull_request PR_NUMBER=1 SHA=0123456789abcdef REF_NAME=refs/pull/1/merge REF_TYPE=branch \
+		bash .github/scripts/version.sh >/dev/null
+	@EVENT_NAME=push REF_NAME=v0.1.0 REF_TYPE=tag SHA=0123456789abcdef \
+		bash .github/scripts/version.sh >/dev/null
+	@echo "build-check: workflows and scripts are valid"
 
 # Desktop spike: Tauri v2 shell (Rust) and TypeScript view.
 .PHONY: desktop-install desktop-check desktop-gallery
