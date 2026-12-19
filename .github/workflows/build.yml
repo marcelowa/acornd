@@ -559,7 +559,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.13846066"
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;29.0.13846066"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
@@ -686,7 +686,11 @@ jobs:
           SECRET_APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
         run: |
           signed=false
-          CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
+          # CFBundleVersion only accepts dot-separated numbers, so the iOS
+          # override keeps the numeric base while the top-level version still
+          # carries the PR number and short SHA.
+          base_version="${APP_VERSION%%-*}"
+          CONFIG_JSON=$(printf '{"version":"%s","bundle":{"iOS":{"bundleVersion":"%s"}},"build":{"beforeBuildCommand":""}}' "$APP_VERSION" "$base_version")
           cd desktop
           if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_IOS_CERTIFICATE" ] && [ -n "$SECRET_IOS_CERTIFICATE_PASSWORD" ] && [ -n "$SECRET_IOS_MOBILE_PROVISION" ]; then
             export IOS_CERTIFICATE="$SECRET_IOS_CERTIFICATE"
