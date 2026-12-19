@@ -339,7 +339,7 @@ test("disabling shortcuts hides hints and leaves shortcut keys unbound", async (
 	await page.keyboard.press("Control+K");
 	await expect(page.getByTestId("palette")).toHaveCount(0);
 	await page.keyboard.press("Control+I");
-	await expect(page.getByTestId("inspector")).toBeVisible();
+	await expect(page.getByTestId("inspector")).toHaveCount(0);
 	await page.keyboard.press("Control+N");
 	await expect.poll(async () => (await callsWith(page, "create_conversation")).length).toBe(0);
 });

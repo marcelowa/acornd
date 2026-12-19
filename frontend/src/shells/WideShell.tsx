@@ -16,6 +16,7 @@ import { runState, useNow } from "../lib/clock";
 import { useUpdates } from "../useUpdates";
 import { touchTargetsFor, visibleActionsFor } from "../commands";
 import type { ConsoleController } from "../consoleController";
+import { KebabIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
 
 function workspaceTone(workspace: { status: string; running: boolean }): string {
 	if (workspace.status === "failed") return "err";
@@ -98,6 +99,7 @@ export function WideShell({
 		openSessionMenu,
 		commands,
 	} = controller;
+	const activeConversationId = realMode ? real.selectedConversationId : selectedId;
 	const railPrefs = useRailPreferences();
 	const now = useNow();
 	const updates = useUpdates(realMode, gateway?.id, real.updateSummary);
@@ -512,6 +514,7 @@ export function WideShell({
 																		type="button"
 																		className={`srow-kebab${sessionMenu?.id === conversation.id ? " open" : ""}`}
 																		aria-label="Session actions"
+																		title="Session actions"
 																		data-testid={`session-menu-${conversation.id}`}
 																		onClick={(event) => {
 																			event.stopPropagation();
@@ -530,9 +533,7 @@ export function WideShell({
 																			}
 																		}}
 																	>
-																		<span aria-hidden="true">
-																			···
-																		</span>
+																		<KebabIcon />
 																	</button>
 																</>
 															)}
@@ -690,14 +691,60 @@ export function WideShell({
 							)}
 							<div className="spacer" />
 							{realMode ? null : <span className="chip mono">go 1.25</span>}
-							<button
-								type="button"
-								className="chip"
-								onClick={() => void commands.run("view.inspector")}
-								data-testid="inspector-toggle"
-							>
-								Inspector
-							</button>
+							<div className="conv-tools">
+								<button
+									type="button"
+									className="icon-btn"
+									aria-label="Settings"
+									title="Settings"
+									onClick={() => void commands.run("view.settings")}
+									data-testid="settings-open"
+								>
+									<SettingsIcon />
+								</button>
+								<button
+									type="button"
+									className={`icon-btn${inspectorOpen ? " on" : ""}`}
+									aria-label="Inspector"
+									title="Inspector"
+									aria-pressed={inspectorOpen}
+									onClick={() => void commands.run("view.inspector")}
+									data-testid="inspector-toggle"
+								>
+									<ScanSearchIcon />
+								</button>
+								<button
+									type="button"
+									className={`icon-btn${sessionMenu?.id === activeConversationId ? " open" : ""}`}
+									aria-label="Session menu"
+									title="Session menu"
+									aria-haspopup="menu"
+									aria-expanded={sessionMenu?.id === activeConversationId}
+									disabled={
+										activeConversationId === undefined ||
+										activeConversationId === ""
+									}
+									onClick={(event) => {
+										if (
+											activeConversationId === undefined ||
+											activeConversationId === ""
+										) {
+											return;
+										}
+										if (sessionMenu?.id === activeConversationId) {
+											setSessionMenu(null);
+										} else {
+											openSessionMenu(
+												activeConversationId,
+												event.currentTarget,
+											);
+										}
+									}}
+									data-testid="desktop-session-menu"
+								>
+									<KebabIcon />
+								</button>
+							</div>
 						</header>
 
 						{realMode && real.workspaceError !== null ? (
@@ -1022,6 +1069,31 @@ export function WideShell({
 								</span>
 							</button>
 						))}
+						<div className="gw-foot">
+							<button
+								type="button"
+								className="gw-act"
+								onClick={() => {
+									setWorkspaceMenuOpen(false);
+									void commands.run("view.workspaces");
+								}}
+								data-testid="workspace-new-action"
+							>
+								<span className="cross" aria-hidden="true" />
+								<span>New workspace…</span>
+							</button>
+							<button
+								type="button"
+								className="gw-act"
+								onClick={() => {
+									setWorkspaceMenuOpen(false);
+									void commands.run("view.workspaces");
+								}}
+								data-testid="workspace-manage-action"
+							>
+								<span>Manage workspaces…</span>
+							</button>
+						</div>
 					</div>
 				</>
 			) : null}
@@ -1110,7 +1182,7 @@ export function WideShell({
 				</>
 			) : null}
 
-			{realMode && sessionMenu !== null && menuConversation !== undefined ? (
+			{sessionMenu !== null && menuConversation !== undefined ? (
 				<>
 					<div className="smenu-scrim" onClick={() => setSessionMenu(null)} />
 					<div

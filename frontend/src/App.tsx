@@ -227,7 +227,6 @@ function AppBody() {
 	currentRouteRef.current = currentRoute;
 	const shortcutsOn = shortcutsEnabled(capabilities, input);
 	const initialInspectorOpen =
-		desktopBridge().layoutMode() === "wide" ||
 		initialRoute(desktopBridge().kind, viewForLocation(desktopBridge().kind), {
 			gatewayId: initialGatewayId,
 		}).kind === "inspector";

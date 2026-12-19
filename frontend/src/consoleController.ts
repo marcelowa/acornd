@@ -176,9 +176,27 @@ export function useConsoleController({
 		: allSessions;
 	const hiddenCount = realMode ? real.conversations.filter((item) => item.hidden).length : 2;
 	const menuConversation =
-		realMode && sessionMenu !== null
-			? real.conversations.find((item) => item.id === sessionMenu.id)
-			: undefined;
+		sessionMenu === null
+			? undefined
+			: realMode
+				? real.conversations.find((item) => item.id === sessionMenu.id)
+				: (() => {
+						const item = allSessions.find((session) => session.id === sessionMenu.id);
+						return item === undefined
+							? undefined
+							: { id: item.id, title: item.title, running: item.tone === "run" };
+					})();
+
+	const activeSessionId = realMode ? (real.selectedConversationId ?? "") : selectedId;
+	const lastSessionIdRef = useRef(activeSessionId);
+	useEffect(() => {
+		if (lastSessionIdRef.current === activeSessionId) return;
+		const previous = lastSessionIdRef.current;
+		lastSessionIdRef.current = activeSessionId;
+		// Loading the first restored conversation is not a session switch: a /inspector link stays open.
+		if (previous === "") return;
+		setInspectorOpen(false);
+	}, [activeSessionId]);
 
 	const openSessionMenu = (id: string, button: HTMLButtonElement): void => {
 		const rect = button.getBoundingClientRect();
@@ -262,6 +280,7 @@ export function useConsoleController({
 
 	const startNewSession = async (): Promise<void> => {
 		setPaletteOpen(false);
+		setInspectorOpen(false);
 		if (realMode) {
 			const created = await real.newConversation();
 			if (created) {
@@ -291,6 +310,7 @@ export function useConsoleController({
 
 	const selectConversation = (id: string): void => {
 		setPaletteOpen(false);
+		setInspectorOpen(false);
 		if (realMode) {
 			real.selectConversation(id);
 		} else {

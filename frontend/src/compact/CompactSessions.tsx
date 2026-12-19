@@ -3,6 +3,7 @@ import type { HostCapabilities } from "../bridge";
 import type { NavigationHost } from "../routes";
 import type { ConsoleController } from "../consoleController";
 import { Dot } from "../components/primitives";
+import { KebabIcon, SettingsIcon } from "../components/icons";
 import { activeGateway, gatewayStateLabel, switchGateway, useGatewayStore } from "../gateways";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
@@ -103,6 +104,16 @@ export function CompactSessions({
 					/>
 					{gatewayRow?.name ?? "No gateway"}
 					{multiGateway ? <span className="tri" /> : null}
+				</button>
+				<button
+					type="button"
+					className="micon"
+					aria-label="Settings"
+					title="Settings"
+					onClick={() => void commands.run("view.settings")}
+					data-testid="settings-open"
+				>
+					<SettingsIcon />
 				</button>
 				<button type="button" className="micon" aria-label="Close sessions" onClick={close}>
 					×
@@ -246,10 +257,11 @@ export function CompactSessions({
 													type="button"
 													className="msrow-more"
 													aria-label="Session actions"
+													title="Session actions"
 													onClick={() => setMenuId(id)}
 													data-testid={`session-menu-${id}`}
 												>
-													···
+													<KebabIcon />
 												</button>
 											) : null}
 										</div>
@@ -296,6 +308,28 @@ export function CompactSessions({
 								<span className="k">{workspace.meta}</span>
 							</button>
 						))}
+						<button
+							type="button"
+							className="msheet-row"
+							onClick={() => {
+								setWorkspaceSheet(false);
+								void commands.run("view.workspaces");
+							}}
+							data-testid="workspace-new-action"
+						>
+							<span>New workspace…</span>
+						</button>
+						<button
+							type="button"
+							className="msheet-row"
+							onClick={() => {
+								setWorkspaceSheet(false);
+								void commands.run("view.workspaces");
+							}}
+							data-testid="workspace-manage-action"
+						>
+							<span>Manage workspaces…</span>
+						</button>
 					</div>
 				</BottomSheet>
 			) : null}

@@ -166,7 +166,13 @@ export function CompactWorkspaces({
 
 	useEffect(() => {
 		setTitleDraft(current?.title ?? "");
+	}, [current?.name, current?.title]);
+
+	useEffect(() => {
 		setImageDraft(current?.image ?? "");
+	}, [current?.image]);
+
+	useEffect(() => {
 		setImageAttempt(undefined);
 		setImageError(null);
 		setInviteDraft("");
@@ -174,7 +180,7 @@ export function CompactWorkspaces({
 		setSupportPreview(null);
 		setSupportReceipt(null);
 		setActionError(null);
-	}, [current?.name, current?.title, current?.image]);
+	}, [current?.name]);
 
 	const error = loadError ?? actionError;
 	const committedImage = current?.image ?? "";

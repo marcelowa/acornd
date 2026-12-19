@@ -581,9 +581,12 @@ function RealWorkspaces({
 
 	useEffect(() => {
 		setImageDraft(current?.image ?? "");
+	}, [current?.image]);
+
+	useEffect(() => {
 		setImageAttempt(undefined);
 		setImageError(null);
-	}, [current?.name, current?.image]);
+	}, [current?.name]);
 
 	useEffect(() => {
 		setSupportPreview(null);

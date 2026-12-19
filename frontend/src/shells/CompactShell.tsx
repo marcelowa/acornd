@@ -12,7 +12,8 @@ import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { retryGateway } from "../gateways";
 import { Transcript } from "../transcript/Transcript";
-import { BottomSheet, ScanSearchIcon } from "../compact/BottomSheet";
+import { BottomSheet } from "../compact/BottomSheet";
+import { KebabIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
 import { CompactGateways } from "../compact/CompactGateways";
 import { CompactRuns } from "../compact/CompactRuns";
 import {
@@ -310,8 +311,20 @@ function CompactConsole({
 				</div>
 				<button
 					type="button"
+					className="micon"
+					aria-label="Settings"
+					title="Settings"
+					onClick={() => void commands.run("view.settings")}
+					data-testid="settings-open"
+				>
+					<SettingsIcon />
+				</button>
+				<button
+					type="button"
 					className={`micon${inspectorOpen ? " on" : ""}`}
 					aria-label="Inspector"
+					title="Inspector"
+					aria-pressed={inspectorOpen}
 					onClick={() => void commands.run("view.inspector")}
 					data-testid="inspector-toggle"
 				>
@@ -321,14 +334,11 @@ function CompactConsole({
 					type="button"
 					className="micon"
 					aria-label="Session menu"
+					title="Session menu"
 					onClick={() => setSessionMenuOpen(true)}
 					data-testid="compact-session-menu"
 				>
-					<span className="dots3">
-						<i />
-						<i />
-						<i />
-					</span>
+					<KebabIcon />
 				</button>
 			</header>
 
