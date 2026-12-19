@@ -149,16 +149,6 @@ func (h *updateHub) release(id int) (key viewKey, left bool, empty bool) {
 	return key, true, h.modeAttachments[key] == 0
 }
 
-// unsubscribe releases one client. Left is the conversation it watched, and empty is true when
-// it was the last watcher of a named conversation in that mode.
-func (h *updateHub) unsubscribe(id int) (left string, empty bool) {
-	key, watched, empty := h.release(id)
-	if !watched {
-		return "", false
-	}
-	return key.conversation, empty
-}
-
 // ticket is the next number from the subscriber counter, for an id that must not collide with
 // one already handed out.
 func (h *updateHub) ticket() int {

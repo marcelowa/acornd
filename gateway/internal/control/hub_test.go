@@ -166,19 +166,19 @@ func TestHubCountsWatchersPerConversation(t *testing.T) {
 		t.Errorf("watched = %v, want a and b", got)
 	}
 
-	if left, empty := hub.unsubscribe(one.ID); left != "a" || empty {
-		t.Errorf("first release = %q empty=%v, want a with a watcher left", left, empty)
+	if key, watched, empty := hub.release(one.ID); !watched || key.conversation != "a" || empty {
+		t.Errorf("first release = %+v watched=%v empty=%v, want a with a watcher left", key, watched, empty)
 	}
-	if left, empty := hub.unsubscribe(two.ID); left != "a" || !empty {
-		t.Errorf("last release = %q empty=%v, want a and empty", left, empty)
+	if key, watched, empty := hub.release(two.ID); !watched || key.conversation != "a" || !empty {
+		t.Errorf("last release = %+v watched=%v empty=%v, want a and empty", key, watched, empty)
 	}
-	if left, empty := hub.unsubscribe(two.ID); left != "" || empty {
-		t.Errorf("a second release of one id = %q empty=%v, want nothing", left, empty)
+	if key, watched, empty := hub.release(two.ID); watched || key != (viewKey{}) || empty {
+		t.Errorf("a second release of one id = %+v watched=%v empty=%v, want nothing", key, watched, empty)
 	}
 	if got := hub.watched(); len(got) != 1 || got[0] != "b" {
 		t.Errorf("watched after release = %v, want only b", got)
 	}
-	hub.unsubscribe(none.ID)
+	hub.release(none.ID)
 	if hub.attached() {
 		t.Error("attached with nobody subscribed")
 	}
@@ -221,7 +221,7 @@ func TestHubPublishNeverBlocksOnAStalledClient(t *testing.T) {
 				hub.publish(viewFrame("a", int64(worker+index%2)))
 				hub.announce("s")
 				extra, _ := hub.subscribe("a")
-				hub.unsubscribe(extra.ID)
+				hub.release(extra.ID)
 			}
 		})
 	}
