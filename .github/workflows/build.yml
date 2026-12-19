@@ -212,6 +212,7 @@ jobs:
         env:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
         run: |
+          set -o pipefail
           echo "signed=false" >> "$GITHUB_OUTPUT"
           CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
           cd desktop
@@ -294,6 +295,7 @@ jobs:
         env:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
         run: |
+          set -o pipefail
           echo "signed=false" >> "$GITHUB_OUTPUT"
           CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
           cd desktop
@@ -382,6 +384,7 @@ jobs:
           SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SECRET_APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
         run: |
+          set -o pipefail
           signed=false
           if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
             export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
@@ -479,6 +482,7 @@ jobs:
           SECRET_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SECRET_APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
         run: |
+          set -o pipefail
           signed=false
           if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
             export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
@@ -586,6 +590,7 @@ jobs:
           CHANNEL: ${{ needs.meta.outputs.channel }}
           NDK_VERSION: 29.0.13846066
         run: |
+          set -o pipefail
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
@@ -685,6 +690,7 @@ jobs:
           SECRET_IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
           SECRET_APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
         run: |
+          set -o pipefail
           signed=false
           # CFBundleVersion only accepts dot-separated numbers, so the iOS
           # override keeps the numeric base while the top-level version still
