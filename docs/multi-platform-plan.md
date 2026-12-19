@@ -548,8 +548,8 @@ P1 contract + capabilities + route/window host (frontend + Rust)
         └── P7 push notifications (skipped by owner; nothing implemented, no stub code)
 P8 old UI parity + single build + retire old ui/ (done 2026-12-19; frontend/ at repo root)
 P9 Windows/Linux desktop + release/signing/CI (later per owner; signed builds/signing open)
-P10 build workflow + PR/version release channels (build.yml + pr-close.yml added
-    2026-12-19; first platform CI compile and signing secrets open)
+P10 build workflow + PR/version release channels (build.yml green on PR #102, PR
+    channel live 2026-12-19, CI green; version tag path, PR-close and signing secrets open)
 ```
 
 ### P0 — Complete the mobile mocks
@@ -922,11 +922,14 @@ surfaced in app; old ui retired; CI covers agreed targets.
 ### P10 — Build workflows and release channels
 
 Status: in progress (2026-12-19). The policy is in `docs/engineering/builds.md`.
-`.github/workflows/build.yml` now owns the shared frontend/worker/gateway jobs and one job per
+`.github/workflows/build.yml` owns the shared frontend/worker/gateway jobs and one job per
 platform target, creates the draft PR or version release, writes `sha256sums.txt` and runs the
 cleanup job; `.github/workflows/pr-close.yml` removes a closed PR's release, tag and caches.
-`release.yml` is retired and folded into the build workflow. The first platform compile run
-and signed release builds remain open; signing secrets are collected one platform at a time.
+`release.yml` is retired and folded into the build workflow. `build.yml` is green on PR #102
+and the PR channel is live, with CI green on PR #102. Open items: version tag path untested,
+`pr-close.yml` untested, signing secrets. Owner decision (2026-12-19): there is no Apple Developer Program account, so
+macOS builds stay unsigned/ad-hoc and iOS stays an unsigned simulator `.zip`; signing secrets
+for other platforms are still collected one at a time.
 
 Owner: release/platform agents. Depends on P5/P9 for the platform packaging and signing inputs;
 the shared build jobs and PR test releases can start before every platform package exists.
@@ -980,19 +983,25 @@ parallel and meet the speed rules in `docs/engineering/builds.md`.
 **Open (still undecided: hardware builds and signing)**
 
 - **Hardware builds and signing**: signed artifacts and builds come later; they need the target
-  machines (Mac with Xcode for iOS/macOS, Windows when enabled). This server cannot build iOS
-  or Windows. Android debug APK is built here with the debug key.
+  machines (Mac with Xcode for iOS/macOS, Windows when enabled). There is no Apple Developer
+  Program account (owner decision 2026-12-19), so macOS and iOS stay unsigned/ad-hoc and
+  simulator-only. This server cannot build iOS or Windows. Android debug APK is built here with
+  the debug key.
 - **Required transcript follow-up tasks (owner decision 2026-12-19)**: turn grouping, "Latest" jump pill and transcript
   virtualization are required, not yet done, and sequenced one at a time in the order: "Latest" jump pill, turn grouping, virtualization; not part of the required P8 parity bar.
 
 ### Status updates (2026-12-19)
 
-The 2026-12-18 decisions above stand as history. Current state: P3-P6 and P8 landed; the
+The 2026-12-18 decisions above stand as history. Owner decision (2026-12-19): there is no Apple
+Developer Program account, so Apple signing remains blocked and macOS/iOS stay unsigned/ad-hoc
+and simulator-only. Current state: P3-P6 and P8 landed; the
 frontend is at root `frontend/`; the gateway serves it at `/`; old `ui/` is retired; `gen/android`
 is generated and the Android debug APK builds; `gen/apple` still needs a Mac. P7 push is
 skipped with nothing implemented and no stub code (push ownership is only needed if the owner
 resumes it). P9 Windows/Linux desktop and packaging are later per the owner; release signing
-and iOS/Mac builds remain open. Tablet/landscape layouts are later. The three transcript
+and iOS/Mac builds remain open. P10 `build.yml` is green on PR #102 and the PR channel is live; CI is green on PR #102.
+version tag path, `pr-close.yml` and signing secrets remain open. Tablet/landscape layouts are
+later. The three transcript
 follow-up tasks (turn grouping, "Latest" jump pill, virtualization) are required, not yet done,
 and sequenced one at a time in the order: "Latest" jump pill, turn grouping, virtualization
 (owner decision 2026-12-19).
