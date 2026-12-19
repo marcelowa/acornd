@@ -34,7 +34,8 @@ jobs:
       - name: govulncheck
         # Reachable only: the call graph decides, so a CVE in a dependency this build never calls
         # does not hold a release. It found eleven reachable standard-library vulnerabilities on
-        # `go 1.27.1`, all fixed by 1.27.2 and 1.27.3 — which is why the module pins 1.27.3.
+        # `go 1.27.1`, all fixed by 1.27.2 and 1.27.3 — which is why the module pins the current
+        # patch release.
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd gateway && govulncheck ./...

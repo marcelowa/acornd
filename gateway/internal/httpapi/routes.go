@@ -180,13 +180,16 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 func (s *Server) nextRedirects(mux *http.ServeMux) {
 	redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/next")
-		if rest == "" {
-			rest = "/"
-		}
-		target := rest
+		// A path beginning with // or /\ would be a scheme-relative URL in Location, so strip
+		// every leading slash or backslash before redirecting: /next can only leave for a path
+		// on this server.
+		target := "/" + strings.TrimLeft(rest, "/\\")
 		if r.URL.RawQuery != "" {
 			target += "?" + r.URL.RawQuery
 		}
+		// target is a path on this server: the leading slashes and backslashes that could make
+		// it scheme-relative were stripped above, and the query cannot change the host.
+		// #nosec G710 -- redirect target is normalized to a single-slash path on this host.
 		http.Redirect(w, r, target, http.StatusMovedPermanently)
 	})
 	mux.Handle("GET /next", redirect)
