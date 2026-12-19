@@ -11,7 +11,8 @@ set -u
 tag="pr-${PR_NUMBER}"
 
 if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
-  gh release delete "$tag" --repo "$GH_REPO" --yes --cleanup-tag
+  # --cleanup-tag fails when a draft has no tag yet, so delete the tag separately.
+  gh release delete "$tag" --repo "$GH_REPO" --yes
 else
   echo "pr-close: release $tag not found; skipping"
 fi

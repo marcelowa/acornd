@@ -19,9 +19,10 @@ printf 'Draft build; the publish job fills the notes and checksums.\n' > "$note"
 if [ "$CHANNEL" = "pr" ]; then
   : "${SOURCE_SHA:?SOURCE_SHA is required for pull request builds}"
   if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
-    gh release delete "$TAG" --repo "$GH_REPO" --yes --cleanup-tag
-  else
-    # A tag can outlive its release if an earlier run was interrupted.
+    gh release delete "$TAG" --repo "$GH_REPO" --yes
+  fi
+  # A tag can outlive its release if an earlier run was interrupted.
+  if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
     gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1 || true
   fi
   gh release create "$TAG" \
