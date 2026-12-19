@@ -22,13 +22,25 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version})
 }
 
-func (s *Server) updateStatus(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) updateStatus(w http.ResponseWriter, r *http.Request) {
 	if s.update == nil {
 		http.Error(w, "updates are not configured", http.StatusServiceUnavailable)
 		return
 	}
 	status := s.update.Status()
-	runs := s.update.Runs()
+	allRuns := s.update.Runs()
+	caller := callerOf(r)
+	runs := make([]update.Running, 0, len(allRuns))
+	for _, run := range allRuns {
+		if s.workspaces == nil {
+			continue
+		}
+		workspace, ok := s.workspaces.Get(run.Workspace)
+		if !ok || !workspace.Allows(caller) {
+			continue
+		}
+		runs = append(runs, run)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current":         status.Current,
 		"latest":          status.Latest,
@@ -42,7 +54,7 @@ func (s *Server) updateStatus(w http.ResponseWriter, _ *http.Request) {
 		"failed":          status.Failed,
 		"restartRequired": status.RestartRequired,
 		"backups":         s.update.Backups(),
-		"runsActive":      len(runs) > 0,
+		"runsActive":      len(allRuns) > 0,
 		"runs":            runs,
 	})
 }

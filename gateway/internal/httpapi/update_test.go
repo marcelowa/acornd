@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/update"
 )
 
@@ -206,5 +208,88 @@ func TestHealthNamesVersion(t *testing.T) {
 	}
 	if body["ok"] != true || body["version"] != "v0.8.0" {
 		t.Fatalf("bad health body %v", body)
+	}
+}
+
+// The update dialog's runs list names rooms, so it follows workspace membership like the Runs
+// window: the admin is not exempt, and hidden rooms neither appear nor turn the list into null.
+// runsActive stays a whole-install boolean because an update must still stop at a hidden run.
+func TestUpdateStatusRunsOnlyShowRoomsTheCallerIsIn(t *testing.T) {
+	workspaces := control.NewWorkspaces(control.WorkspacesOptions{
+		DataDir: t.TempDir(), AdminEmail: "me@example.com", WorkspacesDir: t.TempDir(),
+	})
+	for _, room := range []control.Workspace{
+		{Name: "alpha", Path: filepath.Join(t.TempDir(), "alpha"), Kind: control.KindRoom,
+			Members: []control.Member{
+				{Email: "ana@example.com", Role: control.RoleOwner},
+				{Email: "me@example.com", Role: control.RoleGuest},
+			}},
+		{Name: "beta", Path: filepath.Join(t.TempDir(), "beta"), Kind: control.KindRoom,
+			Members: []control.Member{{Email: "bo@example.com", Role: control.RoleOwner}}},
+	} {
+		if err := workspaces.Add(room); err != nil {
+			t.Fatalf("add %s: %v", room.Name, err)
+		}
+	}
+	dataDir := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "acornd")
+	if err := os.WriteFile(bin, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager := update.New(dataDir, bin)
+	manager.Running = func() []update.Running {
+		return []update.Running{
+			{Workspace: "alpha", Runs: 2},
+			{Workspace: "beta", Runs: 3},
+			{Workspace: "ghost", Runs: 1},
+		}
+	}
+	server := New(workspaces, nil, manager, Gate{})
+
+	cases := []struct {
+		name   string
+		caller control.Caller
+		want   []update.Running
+	}{
+		{"a member of alpha", control.Caller{Email: "ana@example.com"}, []update.Running{{Workspace: "alpha", Runs: 2}}},
+		{"the admin invited to alpha", control.Caller{Admin: true, Email: "me@example.com"}, []update.Running{{Workspace: "alpha", Runs: 2}}},
+		{"the admin in no room", control.Caller{Admin: true, Email: "admin@example.com"}, []update.Running{}},
+		{"a member of beta", control.Caller{Email: "bo@example.com"}, []update.Running{{Workspace: "beta", Runs: 3}}},
+		{"a caller with no rooms", control.Caller{Email: "eve@example.com"}, []update.Running{}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/api/update/status", nil)
+			request = request.WithContext(withCaller(request.Context(), test.caller))
+			recorder := httptest.NewRecorder()
+			server.updateStatus(recorder, request)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d %s", recorder.Code, recorder.Body.String())
+			}
+			var body struct {
+				RunsActive bool             `json:"runsActive"`
+				Runs       []update.Running `json:"runs"`
+			}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatalf("body = %s: %v", recorder.Body.String(), err)
+			}
+			if !body.RunsActive {
+				t.Error("runsActive should stay true while any room has a run")
+			}
+			if body.Runs == nil {
+				t.Error("runs must be an array, not null")
+			}
+			if !slices.Equal(body.Runs, test.want) {
+				t.Errorf("runs = %+v, want %+v", body.Runs, test.want)
+			}
+			for _, hidden := range []string{"beta", "ghost"} {
+				if test.caller.Email == "bo@example.com" && hidden == "beta" {
+					continue
+				}
+				if strings.Contains(recorder.Body.String(), hidden) {
+					t.Errorf("response names hidden workspace %q: %s", hidden, recorder.Body.String())
+				}
+			}
+		})
 	}
 }
