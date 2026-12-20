@@ -391,7 +391,7 @@ func TestABrokenWorkspaceFileIsReportedAndHeals(t *testing.T) {
 		if c.state("personal").WorkerUp {
 			break
 		}
-		time.Sleep(time.Second)
+		time.Sleep(50 * time.Millisecond)
 	}
 	if !c.state("personal").WorkerUp {
 		t.Fatalf("the harness should come back once the file is fixed, still: %q", c.state("personal").WorkerError)

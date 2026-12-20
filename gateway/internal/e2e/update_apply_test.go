@@ -58,6 +58,7 @@ func publishedRelease(t *testing.T, tag string) string {
 // that ran and the suite's own build must not be the one swapped out from under it.
 func TestTheGatewayInstallsAndRollsBackAnUpdate(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	tag := "v9.9.9"
 	s := start(t, withOwnBinary(), withUpdateURL(publishedRelease(t, tag)), withSetup(func(t *testing.T, s *system) {
 		// What this build runs. A development build has nothing to compare a release against.

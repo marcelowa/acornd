@@ -175,8 +175,14 @@ analyze: ## complexity, duplication, dead code, error shape: fails on any findin
 #
 # It is a report with a floor, not a gate on every push: a survivor is a test to write, and the
 # floor in .mutationfloors is where a package is today, moving only up.
-MUTATIONS_WORKERS ?= 8
+# One worker per core: on a 4-CPU runner, 8 workers took 29.6s and timed out 2 of 18 mutants
+# in internal/control where 4 workers took 26.8s with none timed out.
+MUTATIONS_WORKERS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 MUTATION_TIMEOUT ?= 500
+# A CI matrix can split one package over several runners by file group; the verdict job sums
+# the shard JSON files and applies the package floor once. A one-shard run is the full gate.
+MUTATIONS_SHARDS ?= 1
+MUTATIONS_SHARD ?= 0
 
 floors: ## the ratchet: coverage and mutation floors may only move up (BASE=origin/main)
 	@# S10 in docs/engineering/standards.md, as a check. The two floor files are edited by the same
@@ -193,14 +199,22 @@ mutations: ## mutation testing for one package (PKG=./internal/control), against
 	killed=$$(awk -v p="$$pkg" '$$1==p {print $$3}' .mutationfloors); \
 	if [ ! -x "$(GREMLINS)" ]; then echo "gremlins: not installed (make tools)"; exit 0; fi; \
 	subdirs=$$(cd gateway/$$pkg 2>/dev/null && find . -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | paste -sd'|' -); \
+	shard_exclude=$$(bun scripts/mutation-shards.mjs exclude "$$pkg" "$(MUTATIONS_SHARD)" "$(MUTATIONS_SHARDS)"); \
 	exclude=""; [ -n "$$subdirs" ] && exclude="--exclude-files=^($$subdirs)/"; \
-	echo "mutations: $$pkg$${subdirs:+ (excluding $$subdirs)}"; \
+	[ -n "$$shard_exclude" ] && exclude="$$exclude --exclude-files=$$shard_exclude"; \
+	label=""; [ "$(MUTATIONS_SHARDS)" -gt 1 ] && label=" shard $(MUTATIONS_SHARD)/$(MUTATIONS_SHARDS)"; \
+	echo "mutations: $$pkg$${subdirs:+ (excluding $$subdirs)}$$label"; \
 	out=$$(mktemp); \
+	threshold=""; if [ "$(MUTATIONS_SHARDS)" -eq 1 ] && [ -n "$$efficacy" ]; then threshold="--threshold-efficacy $$efficacy"; fi; \
+	output=""; if [ -n "$$MUTATIONS_OUTPUT" ]; then output="-o $$MUTATIONS_OUTPUT"; rm -f "$$MUTATIONS_OUTPUT"; fi; \
 	(cd gateway && $(GREMLINS) unleash --workers $(MUTATIONS_WORKERS) --timeout-coefficient $(MUTATION_TIMEOUT) \
-		$${efficacy:+--threshold-efficacy $$efficacy} $$exclude $(PKG)) > $$out 2>&1; \
+		$$threshold $$exclude $$output $(PKG)) > $$out 2>&1; \
 	status=$$?; cat $$out; \
+	if [ "$$status" -eq 0 ] && [ -n "$$MUTATIONS_OUTPUT" ] && [ ! -s "$$MUTATIONS_OUTPUT" ] && grep -q 'No results to report' $$out; then \
+		printf '{"mutants_killed":0,"mutants_lived":0,"mutants_not_covered":0,"mutants_not_viable":0,"files":[]}\n' > "$$MUTATIONS_OUTPUT"; \
+	fi; \
 	got=$$(sed -n 's/^Killed: \([0-9]*\).*/\1/p' $$out); rm -f $$out; \
-	if [ -n "$$killed" ] && [ -n "$$got" ] && [ "$$got" -lt "$$killed" ]; then \
+	if [ "$(MUTATIONS_SHARDS)" -eq 1 ] && [ -n "$$killed" ] && [ -n "$$got" ] && [ "$$got" -lt "$$killed" ]; then \
 		echo "mutations: $$got mutants killed, the floor is $$killed — an assertion was lost"; exit 1; \
 	fi; \
 	exit $$status
@@ -263,10 +277,11 @@ SANDBOX_STATE ?= /tmp/acornd-e2e-sandboxes-$(ENGINE_VERSION)
 # Every `go test` here runs with -shuffle=on: a suite that only passes in declaration order hides
 # that it shares something, and the seed is printed on failure so a shuffled run is reproducible.
 #
-# How many end-to-end tests the fast tier runs at once: one per core, because each test is a
-# gateway and a worker under -race, and six of those on a two-core CI runner starve the
-# conversations they are waiting for. Override with TEST_PARALLEL.
-TEST_PARALLEL ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+# How many end-to-end tests the fast tier runs at once. Each test spends most of its time
+# waiting on a gateway and worker startup rather than CPU: on a 4-CPU runner the package took
+# 61s at 4, 28s at 10 and 25s at 12, while 16 starved timeouts. Cap at 12 and use twice the
+# cores below four. Override with TEST_PARALLEL.
+TEST_PARALLEL ?= $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4); if [ "$$n" -ge 4 ]; then echo 12; else echo $$(( n * 2 )); fi)
 
 # How many workspace sandboxes the slow tier runs at once. Six is one per core on the machine
 # this was measured on: the 17 sandbox tests took 125s at 2, 85s at 4, 72s at 6, and 76s at 8
@@ -285,8 +300,12 @@ BASE ?= origin/main
 FLOOR ?= 95
 
 js-test: ## the worker's and the frontend's unit tests
-	cd worker && bun test
-	cd frontend && npm test
+	# One process per worker test file, and the two suites share no tree: run both at once.
+	@cd worker && bun test --parallel & worker=$$!; \
+	cd frontend && npm test & frontend=$$!; \
+	wait $$worker; worker_status=$$?; \
+	wait $$frontend; frontend_status=$$?; \
+	test $$worker_status -eq 0 && test $$frontend_status -eq 0
 
 check: ui-build typecheck js-test ## fast: the compiler, the bundle, and the unit tests, no processes
 	# -count=1 because the suite's inputs include worker/src and the built interface, which

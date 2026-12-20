@@ -65,6 +65,8 @@ func withUpdateSource(t *testing.T) func(*settings) {
 // what was found, whether it is newer, and the state of the switch. A screen that cannot tell
 // "no update" from "never checked" is one nobody can act on.
 func TestTheUpdateScreenAnswersFromTheReleaseAPI(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -117,6 +119,8 @@ func TestTheUpdateScreenAnswersFromTheReleaseAPI(t *testing.T) {
 // next to the running build. A list that shows an rc to a stable machine is a one-click install of
 // an rc.
 func TestTheReleasePickerShowsStableAndSaysTheRelation(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -165,6 +169,8 @@ func TestTheReleasePickerShowsStableAndSaysTheRelation(t *testing.T) {
 // One release by name answers for a tag the picker never listed, and a tag nobody published is a
 // 404 rather than an empty release: the version page has to tell those apart.
 func TestOneReleaseIsAnsweredByName(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -185,6 +191,8 @@ func TestOneReleaseIsAnsweredByName(t *testing.T) {
 // The switch is releases-only: the tree-build channel is designed and not built, so the endpoint
 // refuses it rather than storing a setting that changes nothing.
 func TestTheUpdateSwitchOnlyTakesWhatItCanDo(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -211,6 +219,8 @@ func TestTheUpdateSwitchOnlyTakesWhatItCanDo(t *testing.T) {
 // picked, and an empty list is an empty answer rather than a fetch. Too many tags is the caller
 // building a request nobody can answer.
 func TestNotesAreAskedForInBunches(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -247,6 +257,8 @@ func TestNotesAreAskedForInBunches(t *testing.T) {
 // what they do when there is nothing to do is a sentence rather than a half-applied update: a
 // drain mode nobody implements, a rollback with no backup, a restart with nothing pending.
 func TestAnUpdateThatCannotHappenSaysWhy(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -278,6 +290,8 @@ func TestAnUpdateThatCannotHappenSaysWhy(t *testing.T) {
 // nothing listening would be an install that stopped at the last move. It is its own test because
 // it is the one request here that ends the process it was sent to.
 func TestTheRestartSwitchAnswersAndTheGatewayComesBack(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	c := s.client()
@@ -302,7 +316,7 @@ func TestTheRestartSwitchAnswersAndTheGatewayComesBack(t *testing.T) {
 			back = true
 			break
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	if !back {
 		t.Fatal("the gateway did not come back after the restart")

@@ -5,14 +5,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/marcelowa/acornd/gateway/internal/identity"
 )
 
 // The command line's own update path, with no gateway running: it asks the release API, says what
 // it found, and installs nothing unless it was told to. This is the path a script uses, and the
 // one that has to work when nothing else is up.
 func TestTheCommandLineChecksForAnUpdateWithoutAGateway(t *testing.T) {
+	notSandbox(t)
 	// Not parallel: the answer is faked through the environment, which the whole process shares.
 	dir := t.TempDir()
 	// A fake github, so the check never leaves the machine. What is under test is that the
@@ -44,6 +48,7 @@ func TestTheCommandLineChecksForAnUpdateWithoutAGateway(t *testing.T) {
 // it takes rather than guessing which half was meant.
 func TestTheUpdateCommandRefusesAStrayArgument(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	if _, stderr, code := cli(t, dir, "", "update", "tidy", "--data-dir", dir); code != 2 {
 		t.Errorf("a stray argument: exit %d, want 2\n%s", code, stderr)
@@ -56,6 +61,7 @@ func TestTheUpdateCommandRefusesAStrayArgument(t *testing.T) {
 // with no name says what it wanted.
 func TestTheWorkspaceCommandsRefuseWhatTheyCannotDo(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	if _, stderr, code := cli(t, dir, "", "workspace", "remove", "--data-dir", dir); code == 0 {
@@ -78,6 +84,7 @@ func TestTheWorkspaceCommandsRefuseWhatTheyCannotDo(t *testing.T) {
 // behind its back would leave it running old code.
 func TestTheCommandLineAsksARunningGateway(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source)
 	address := strings.TrimPrefix(s.client().base, "http://")
@@ -86,6 +93,16 @@ func TestTheCommandLineAsksARunningGateway(t *testing.T) {
 		t.Fatalf("the harness's address is %q", address)
 	}
 	dir := t.TempDir()
+	// The CLI proves itself with the install token, as a person running it against their own
+	// install does. Without it a fresh install answers 401 and the command falls back offline,
+	// which would check real github instead of the gateway.
+	token, err := identity.ReadToken(s.DataDir)
+	if err != nil {
+		t.Fatalf("read the gateway's token: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, identity.TokenFile), []byte(token+"\n"), 0o600); err != nil {
+		t.Fatalf("write the CLI's token: %v", err)
+	}
 
 	out, stderr, code := cli(t, dir, "", "update", "--check", "--host", host, "--port", port, "--data-dir", dir)
 	if code != 0 {
@@ -107,6 +124,7 @@ func TestTheCommandLineAsksARunningGateway(t *testing.T) {
 // forward: the command says which flag to rerun with rather than printing the gateway's JSON.
 func TestAGatewayRefusalIsExplainedWithTheWayForward(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	// A server that answers the status call so the command believes a gateway is there, and then
 	// refuses the check the way a busy gateway does.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
