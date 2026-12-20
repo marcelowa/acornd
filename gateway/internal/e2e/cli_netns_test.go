@@ -11,6 +11,7 @@ import (
 // then ran anyway is a sandbox with the network nobody asked for.
 func TestTheSandboxEntryCommandRefusesBeforeItRunsAnything(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	// No command to become: the message says so rather than exec'ing nothing.
@@ -40,6 +41,7 @@ func TestTheSandboxEntryCommandRefusesBeforeItRunsAnything(t *testing.T) {
 // gathered as the wrong user would say the wrong thing about bwrap, pasta, and the folders.
 func TestCheckingAnotherAccountSaysHowToDoIt(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	_, stderr, code := cli(t, dir, "", "setup", "--for", "nobody-at-all", "--data-dir", dir)
 	if code == 0 {
@@ -55,6 +57,7 @@ func TestCheckingAnotherAccountSaysHowToDoIt(t *testing.T) {
 // could reach.
 func TestTheSandboxSupervisorAsksForItsSocket(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	_, stderr, code := cli(t, dir, "", "internal", "sandbox-supervisor")
 	if code != 2 {

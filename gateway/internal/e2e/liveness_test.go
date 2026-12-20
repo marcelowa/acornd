@@ -348,7 +348,7 @@ func TestTheHarnessRestartsAndKeepsItsHistory(t *testing.T) {
 			back = true
 		}
 		if !back {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	if !down {

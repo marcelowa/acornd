@@ -158,7 +158,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the card's secret was not applied after the run: %+v", added.Sandbox)
 		}
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	c.waitForText("personal", root, "continued after the secret")
 	c.waitIdle("personal", root, 60*time.Second)

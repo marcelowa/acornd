@@ -241,7 +241,8 @@ test("complete onboarding connects a provider, allows models, sets a default and
 							placeholder: "sk-...",
 						},
 					},
-					{ delayMs: 60, event: { kind: "done", providerId: "anthropic" } },
+					// The answer click must land before done, even on a loaded parallel worker.
+					{ delayMs: 600, event: { kind: "done", providerId: "anthropic" } },
 				],
 			},
 		}),
