@@ -61,6 +61,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tools: true
+          go-build-cache: true
       - run: make lint
 
   go:
@@ -70,6 +71,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+        with:
+          go-build-cache: true
       - run: make test-suite COVER=1
 
   worker:
@@ -88,8 +91,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+        with:
+          deps: frontend
       - name: Install Chromium for Playwright
-        run: cd frontend && npx playwright install --with-deps chromium
+        run: |
+          cd frontend
+          npx playwright install chromium
+          # The 26.04 image already carries Chromium's libraries; check rather than paying apt's
+          # update on every run. A bare image still gets them, so this cannot fail for a missing lib.
+          shell=$(find "$HOME/.cache/ms-playwright" -path '*/chrome-headless-shell-linux64/chrome-headless-shell' -print -quit)
+          if [ -z "$shell" ]; then echo "Playwright installed no Chromium headless shell" >&2; exit 1; fi
+          if ldd "$shell" | grep -q "not found"; then
+            npx playwright install-deps chromium
+          fi
       - run: cd frontend && npm run test:journeys
       - run: cd frontend && npx playwright test --project=chromium
 
@@ -103,7 +117,7 @@ jobs:
     # ran on every push without being able to stop a merge — a green `verify` over a red
     # `sandbox` is the gate saying the thing it was asked not to.
     if: always()
-    needs: [static, go, worker, browser, commits, floors, mutation-targets, mutations, sandbox, bwrap]
+    needs: [static, go, worker, browser, commits, floors, mutation-targets, mutations, mutation-floor, sandbox, bwrap]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job has to have passed
@@ -116,19 +130,21 @@ jobs:
           FLOORS: ${{ needs.floors.result }}
           TARGETS: ${{ needs.mutation-targets.outputs.packages }}
           MUTATIONS: ${{ needs.mutations.result }}
+          MUTATION_FLOOR: ${{ needs.mutation-floor.result }}
           SANDBOX: ${{ needs.sandbox.result }}
           BWRAP: ${{ needs.bwrap.result }}
         run: |
           echo "static=$STATIC go=$GO worker=$WORKER browser=$BROWSER commits=$COMMITS"
-          echo "floors=$FLOORS mutations=$MUTATIONS targets=$TARGETS sandbox=$SANDBOX bwrap=$BWRAP"
+          echo "floors=$FLOORS mutations=$MUTATIONS mutation-floor=$MUTATION_FLOOR targets=$TARGETS sandbox=$SANDBOX bwrap=$BWRAP"
           # A diff that touches no floored package leaves the matrix empty and the sweep
           # skipped. That is a pass: there was nothing to sweep.
           if [ "$MUTATIONS" = "skipped" ] && [ "$TARGETS" = "[]" ]; then
             echo "mutations: nothing to sweep"
             MUTATIONS=success
+            MUTATION_FLOOR=success
           fi
           for result in "$STATIC" "$GO" "$WORKER" "$BROWSER" "$COMMITS" \
-                        "$FLOORS" "$MUTATIONS" "$SANDBOX" "$BWRAP"; do
+                        "$FLOORS" "$MUTATIONS" "$MUTATION_FLOOR" "$SANDBOX" "$BWRAP"; do
             [ "$result" = "success" ] || exit 1
           done
 
@@ -196,9 +212,15 @@ jobs:
     # per package, each on its own runner, pays the slowest package instead of the sum: the
     # sandbox's 5m47s plus youki's 2m12s became 5m47s. After the driver split, the shared package
     # and its three drivers are four sweeps and the run pays the slowest.
+    #
+    # A package can still be the long pole (control's 480 mutants took 474s on one runner), so
+    # each package is split into file-group shards by scripts/mutation-shards.mjs. Every mutant
+    # still runs exactly once; the mutation-floor job sums the shards' JSON and applies the same
+    # `.mutationfloors` bar as a full sweep.
     runs-on: ubuntu-26.04
     outputs:
       packages: ${{ steps.targets.outputs.packages }}
+      jobs: ${{ steps.targets.outputs.jobs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,12 +235,14 @@ jobs:
         run: |
           list=$(bun scripts/mutation-targets.mjs --base origin/main --max 4)
           packages=$(printf '%s\n' "$list" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          jobs=$(bun scripts/mutation-shards.mjs plan $list | jq -c .)
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
           echo "sweeping: ${list:-nothing}"
 
   mutations:
-    # One job per package. The loop this replaces paid the sum of the sweeps; the matrix pays
-    # the slowest, because each package gets its own runner. `--max 4` still bounds the cost.
+    # One job per package shard. The loop this replaces paid the sum of the sweeps; the matrix pays
+    # the slowest, because each shard gets its own runner. `--max 4` still bounds the packages.
     #
     # The timeout coefficient is gremlins' per-mutant allowance multiplied by the coverage run's
     # wall time, and a mutant that spins costs all of it. At the default 500 one identity mutant
@@ -229,8 +253,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.mutation-targets.outputs.packages) }}
-    name: mutations (${{ matrix.package }})
+        include: ${{ fromJSON(needs.mutation-targets.outputs.jobs) }}
+    name: mutations (${{ matrix.package }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     timeout-minutes: 30
     runs-on: ubuntu-26.04
     steps:
@@ -240,12 +264,43 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           tools: true
+          deps: none
       - name: Fetch the base branch
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-      - name: Mutate the package
+      - name: Mutate the package shard
         env:
           MUTATION_TIMEOUT: "100"
-        run: make mutations PKG="${{ matrix.package }}"
+          MUTATIONS_OUTPUT: ${{ runner.temp }}/mutation-${{ matrix.id }}.json
+        run: make mutations PKG="${{ matrix.package }}" MUTATIONS_SHARD=${{ matrix.shard }} MUTATIONS_SHARDS=${{ matrix.shards }}
+      - name: Hand the shard result to the floor job
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-${{ matrix.id }}
+          path: ${{ runner.temp }}/mutation-${{ matrix.id }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  mutation-floor:
+    # The shard jobs each ran a slice of one package's files. This job adds their killed and
+    # lived totals back up and applies the package's `.mutationfloors` line once, so sharding
+    # changes how long the sweep takes and not what it proves.
+    needs: [mutation-targets, mutations]
+    if: needs.mutation-targets.outputs.packages != '[]'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/download-artifact@v8
+        with:
+          path: results
+          pattern: mutation-*
+          merge-multiple: true
+      - name: Judge the mutation floors
+        env:
+          JOBS: ${{ needs.mutation-targets.outputs.jobs }}
+        run: bun scripts/mutation-verdict.mjs --jobs "$JOBS" --dir results
 
   sandbox:
     # `make test-sandbox` boots real microVMs. A hosted runner has /dev/kvm owned by root:kvm at
@@ -258,6 +313,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+        with:
+          deps: worker
+          go-build-cache: true
       - name: Install bubblewrap for the nested microVM
         # The sandbox tier's own tests need the hypervisor. The nested test also boots a
         # microVM inside a bwrap sandbox, so this job gets the second engine too; without it
@@ -317,6 +375,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+        with:
+          deps: worker
       - name: Install what the engine needs
         # bubblewrap for the sandbox and pasta for its network: the namespace's address and
         # routes are set by the gateway over netlink, so iproute2 is not on this list.

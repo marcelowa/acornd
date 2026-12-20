@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
+        with:
+          deps: none
       - name: govulncheck
         # Reachable only: the call graph decides, so a CVE in a dependency this build never calls
         # does not hold a release. It found eleven reachable standard-library vulnerabilities on
@@ -81,6 +83,25 @@ jobs:
           go install github.com/zricethezav/gitleaks/v8@latest
           "$(go env GOPATH)/bin/gitleaks" detect --no-banner --redact --config .gitleaks.toml
 
+  mutation-plan:
+    # The weekly sweep covers the same two packages, but each package is split into file-group
+    # shards by scripts/mutation-shards.mjs so the slowest shard sets the run time instead of
+    # the sum of every file. The plan depends only on the tree, so every mutation job agrees
+    # with it without shared state.
+    runs-on: ubuntu-26.04
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Plan the package shards
+        id: plan
+        run: |
+          jobs=$(bun scripts/mutation-shards.mjs plan ./internal/control ./internal/sandbox | jq -c .)
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
   mutations:
     # The mutation floors are the honest half of "a test that fails without the change", and they
     # cost minutes per package — which is exactly why they are here and not on a pull request.
@@ -88,102 +109,175 @@ jobs:
     # A red run files an issue rather than opening a pull request: a workflow can say which line
     # survived, and nothing more. Writing the test that kills it needs judgement, and a fix PR made
     # without it would be a guess with a green tick on it. The issue carries the report, so the fix
-    # is a five-minute job with the evidence already in hand.
+    # is a five-minute job with the evidence already in hand. The per-package floors are applied
+    # once over all shards by mutation-report, so a survivor in one shard cannot hide behind a
+    # clean shard.
     #
     # No engine is booted here, and that is why this job — unlike the sandbox tier — does nothing
     # about /dev/kvm: gremlins runs the package's tests once per mutant, so a live boot is a boot in
     # every pass. The package's live tests ask for ACORND_LIVE_SANDBOX, which `make test-sandbox`
     # sets and this job does not. A sweep that reported a nested microVM's abort as a survivor is
-    # what #18 was, and the step below now separates "a mutant lived" from "no verdict at all".
+    # what #18 was, and mutation-report separates "a mutant lived" from "no verdict at all".
+    needs: mutation-plan
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      issues: write
     strategy:
       fail-fast: false
       matrix:
-        package: ["./internal/control", "./internal/sandbox"]
+        include: ${{ fromJSON(needs.mutation-plan.outputs.jobs) }}
+    name: mutations (${{ matrix.package }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           tools: true
-      - name: mutations ${{ matrix.package }}
+          deps: none
+      - name: Mutate the package shard
         id: mutants
         env:
           PACKAGE: ${{ matrix.package }}
+          MUTATIONS_OUTPUT: ${{ runner.temp }}/mutation-${{ matrix.id }}.json
         run: |
           set +e
-          make mutations PKG="$PACKAGE" > "$RUNNER_TEMP/mutants.log" 2>&1
+          make mutations PKG="$PACKAGE" MUTATIONS_SHARD=${{ matrix.shard }} MUTATIONS_SHARDS=${{ matrix.shards }} > "$RUNNER_TEMP/mutants.log" 2>&1
           status=$?
           cat "$RUNNER_TEMP/mutants.log"
           echo "status=$status" >> "$GITHUB_OUTPUT"
+          cp "$RUNNER_TEMP/mutants.log" "$RUNNER_TEMP/mutation-${{ matrix.id }}.log"
+          exit $status
+      - name: Hand the shard result and log to the report job
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-${{ matrix.id }}
+          path: |
+            ${{ runner.temp }}/mutation-${{ matrix.id }}.json
+            ${{ runner.temp }}/mutation-${{ matrix.id }}.log
+          retention-days: 1
+          if-no-files-found: warn
 
-          # What this step is allowed to report: a mutant that lived. A sweep that died before its
-          # summary — a baseline test that aborted, a compiler that failed — leaves a log full of
-          # reasons and no survivor in it, and filing that under this job's title is how #18 was
-          # opened saying nothing at all. So the two questions are asked apart: did a mutant live,
-          # and did the sweep finish.
-          lived=$(grep -cE '(^|[[:space:]])LIVED([[:space:]]|$)' "$RUNNER_TEMP/mutants.log")
-          summarized=$(grep -cE '^Killed: [0-9]+, Lived: [0-9]+' "$RUNNER_TEMP/mutants.log")
-          verdict=no-verdict
-          if [ "$status" -eq 0 ]; then
-            if [ "$summarized" -gt 0 ]; then verdict=clean; else verdict=no-sweep; fi
-          elif [ "$lived" -gt 0 ]; then
-            verdict=survivors
-          fi
-          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
-
-          if [ "$verdict" = "no-sweep" ]; then
-            # `make mutations` passes when gremlins is not installed, so that a workstation without
-            # the tools is not a red build. The tools are installed here, and a green sweep that
-            # swept nothing is the one outcome this job must not report as one.
-            echo "::error title=No sweep ran::make mutations PKG=$PACKAGE exited 0 without a summary; gremlins did not run."
-            exit 1
-          fi
-
-          if [ "$verdict" = "no-verdict" ]; then
-            echo "::error title=The sweep did not reach a verdict::make mutations PKG=$PACKAGE failed with no mutant living. Nothing here is a survivor: the log is a baseline or tooling failure, and no issue is filed for it."
-            {
-              echo "### \`make mutations PKG=$PACKAGE\` did not reach a verdict"
-              echo
-              echo "No mutant lived and no summary was written, so there is nothing to write a test for."
-              echo
-              echo '```'
-              tail -n 30 "$RUNNER_TEMP/mutants.log"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          if [ "$verdict" = "survivors" ]; then
-            # The report a person needs, written where the issue step can read it.
-            {
-              echo "make mutations PKG=$PACKAGE failed on \`${{ github.sha }}\`."
-              echo
-              echo '```'
-              grep -E 'LIVED|Killed:|Test efficacy' "$RUNNER_TEMP/mutants.log" | sed 's/^ *//' | head -40
-              echo '```'
-              echo
-              echo "A surviving mutant is a test that ran and did not distinguish, and the floor in"
-              echo "\`.mutationfloors\` may only move up — so the fix is a test, not a number."
-            } > "$RUNNER_TEMP/body.md"
-            exit 1
-          fi
+  mutation-report:
+    # The shard jobs each ran a slice of one package's files. This job adds their killed and
+    # lived totals back up, applies each package's `.mutationfloors` line once, and files the
+    # weekly issue only from a complete aggregate. A shard that died before writing a result is
+    # reported as no verdict, never as survivors (#19), and its log stays on the job summary.
+    needs: [mutation-plan, mutations]
+    if: always() && needs.mutation-plan.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Download the shard results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          path: results
+          pattern: mutation-*
+          merge-multiple: true
+      - name: Judge the mutation floors
+        id: verdict
+        continue-on-error: true
+        env:
+          JOBS: ${{ needs.mutation-plan.outputs.jobs }}
+        run: |
+          set +e
+          bun scripts/mutation-verdict.mjs --jobs "$JOBS" --dir results > "$RUNNER_TEMP/verdict.log" 2> "$RUNNER_TEMP/verdict.err"
+          status=$?
+          cat "$RUNNER_TEMP/verdict.log"
+          cat "$RUNNER_TEMP/verdict.err" >&2
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit $status
       - name: File what survived
-        # `failure()`, `outcome` and a verdict of `survivors`: a step's own `if` is read as
-        # `success() && …`, so the first is what makes this run — and the verdict is what keeps a
-        # run with no survivor in it from being filed as one.
-        if: failure() && steps.mutants.outcome == 'failure' && steps.mutants.outputs.verdict == 'survivors'
+        # The verdict step is allowed to fail so this step can turn a real floor failure into an
+        # issue. A missing or broken shard result never reaches the issue path: it is a no-verdict
+        # report on the job summary, and the job still fails.
+        if: steps.verdict.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ matrix.package }}
+          JOBS: ${{ needs.mutation-plan.outputs.jobs }}
         run: |
-          gh label create mutation --description "A mutant lived: a test that ran and did not distinguish" --color "fbca04" 2>/dev/null || true
-          title="Mutation survivors in ${PACKAGE#./}"
-          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"
-          else
-            gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md" --label mutation
+          set +e
+          packages=$(jq -r '.[].package' <<<"$JOBS" | sed 's#^\./##' | sort -u)
+          missing=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            ids=$(jq -r --arg pkg "./$name" '.[] | select(.package == $pkg) | .id' <<<"$JOBS")
+            complete=1
+            for id in $ids; do
+              file="results/mutation-$id.json"
+              if [ ! -s "$file" ] || ! jq -e '(.mutants_killed|numbers) and (.mutants_lived|numbers)' "$file" >/dev/null 2>&1; then
+                complete=0
+              fi
+            done
+            line=$(grep -F "$name:" "$RUNNER_TEMP/verdict.log" 2>/dev/null | head -1)
+            if [ "$complete" -ne 1 ] || [ -z "$line" ]; then
+              missing=1
+              echo "::error title=The sweep did not reach a verdict::$name has a shard with no usable result; nothing was filed for it as survivors. See the job summary."
+              {
+                echo "### The weekly sweep of \`$name\` did not reach a verdict"
+                echo
+                echo "At least one shard wrote no usable result, so there is nothing to file as a survivor."
+                echo
+                echo '```'
+                tail -n 20 "$RUNNER_TEMP/verdict.err"
+                echo '```'
+                for id in $ids; do
+                  log="results/mutation-$id.log"
+                  [ -s "$log" ] || continue
+                  echo
+                  echo "\`$id\` last lines:"
+                  echo '```'
+                  tail -n 20 "$log"
+                  echo '```'
+                done
+              } >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            case "$line" in
+              *": ok "*) continue ;;
+            esac
+            lived=$(sed -n 's/.* lived \([0-9][0-9]*\).*/\1/p' <<<"$line" | head -1)
+            if [ "${lived:-0}" -gt 0 ]; then
+              title="Mutation survivors in $name"
+              reason="A surviving mutant is a test that ran and did not distinguish, and the floor in \`.mutationfloors\` may only move up — so the fix is a test, not a number."
+            else
+              title="Mutation floor missed in $name"
+              reason="No mutant lived, but the package's aggregate killed count or efficacy fell below \`.mutationfloors\`. The floor may only move up; restore the coverage or the lost mutants."
+            fi
+            matches=$(for id in $ids; do
+              log="results/mutation-$id.log"
+              [ -s "$log" ] || continue
+              grep -H -E 'LIVED|Killed:|Test efficacy' "$log" || true
+            done | sed 's#^results/mutation-##; s#\.log:#: #' | head -40)
+            body="$RUNNER_TEMP/body-$(echo "$name" | tr '/' '-').md"
+            {
+              echo "The weekly mutation sweep for \`$name\` failed on \`${{ github.sha }}\`."
+              echo
+              echo '```'
+              printf '%s\n' "$line"
+              echo '```'
+              if [ -n "$matches" ]; then
+                echo
+                echo '```'
+                printf '%s\n' "$matches"
+                echo '```'
+              fi
+              echo
+              echo "$reason"
+            } > "$body"
+            gh label create mutation --description "A mutant lived or a mutation floor was missed" --color "fbca04" 2>/dev/null || true
+            existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file "$body"
+            else
+              gh issue create --title "$title" --body-file "$body" --label mutation
+            fi
+          done <<<"$packages"
+          if [ "$missing" -ne 0 ]; then
+            echo "::error title=The sweep did not reach a verdict::one or more shards wrote no usable result; nothing was filed for them as survivors."
           fi
+          exit 1
