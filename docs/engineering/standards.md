@@ -211,7 +211,8 @@ anyone editing the rule. The rules for build artifacts, platform builds and rele
 | `browser` | frontend journeys and visual snapshots in Chromium | a real browser, which nothing else has |
 | `commits` | `scripts/check-commits.mjs` | needs the commit range, not the tree |
 | `floors` | `make floors` | compares the tree with the base branch, so it needs history and nothing else |
-| `mutations` | `make mutations` for the packages the diff touches | minutes per package, bounded by `--max 2`, and skipped when the diff touches none |
+| `mutations` | `make mutations` for the packages the diff touches, split into file shards | minutes per shard, bounded by `--max 4`, and skipped when the diff touches none |
+| `mutation-floor` | sums the shard JSON files and checks `.mutationfloors` | one verdict for the whole package, only when a package is swept |
 | `sandbox` | `make test-sandbox` | boots real microVMs; the slowest and the only one that needs `/dev/kvm` |
 | `bwrap` | `make test-bwrap` | real bubblewrap and pasta, and an image from a registry |
 

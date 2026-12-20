@@ -12,6 +12,14 @@ inputs:
     description: "Install the linters and mutation tester — only the job that runs them needs them"
     required: false
     default: "false"
+  deps:
+    description: "Dependencies to install: all, worker, frontend or none"
+    required: false
+    default: "all"
+  go-build-cache:
+    description: "Use a source-keyed GOCACHE that restores the previous commit and saves this one"
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -20,6 +28,21 @@ runs:
       with:
         go-version-file: gateway/go.mod
         cache-dependency-path: gateway/go.sum
+    # setup-go keys its cache on go.sum alone, so after the first hit it never saves a newer
+    # build cache: every commit since that first save compiles cold. A job that builds many Go
+    # targets gets a second GOCACHE keyed on the source tree, restores the previous tree through
+    # restore-keys, and saves the new entries after the job. The key includes the job so parallel
+    # jobs do not race to save the same immutable archive and lose each other's test entries.
+    - if: inputs.go-build-cache == 'true'
+      name: Point Go at the source-keyed build cache
+      shell: bash
+      run: echo "GOCACHE=$HOME/.cache/go-build-source" >> "$GITHUB_ENV"
+    - if: inputs.go-build-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/go-build-source
+        key: go-build-${{ runner.os }}-${{ github.job }}-${{ hashFiles('gateway/go.mod', 'gateway/go.sum', 'gateway/**/*.go', 'frontend/src/**', 'frontend/index.html', 'frontend/vite.config.ts', 'frontend/tsconfig.json', 'frontend/package.json', 'frontend/package-lock.json') }}
+        restore-keys: go-build-${{ runner.os }}-${{ github.job }}-
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version: latest
@@ -32,9 +55,18 @@ runs:
         path: ~/go/bin
         key: go-tools-${{ runner.os }}-${{ hashFiles('gateway/go.mod') }}
         restore-keys: go-tools-${{ runner.os }}-
-    # The end-to-end suite skips itself without bun and the worker's dependencies, so a missing
-    # install would look like a pass.
-    - run: make deps
+    # Each job installs only what it runs: the browser suite has no worker, the engine tiers
+    # have no interface and mutation sweeps have no node dependencies. A missing install would
+    # look like a pass, so the job that needs one names it.
+    - name: Install dependencies
+      run: |
+        case "${{ inputs.deps }}" in
+          all) make deps ;;
+          worker) cd worker && bun install ;;
+          frontend) cd frontend && npm install ;;
+          none) echo "dependencies: none for this job" ;;
+          *) echo "unknown deps input: ${{ inputs.deps }}" >&2; exit 1 ;;
+        esac
       shell: bash
     - if: inputs.tools == 'true'
       run: make tools
