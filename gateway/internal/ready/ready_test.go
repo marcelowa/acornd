@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -170,5 +171,23 @@ func TestDiskJudgesAFolderThatIsNotThereYet(t *testing.T) {
 	requirement := byName(Check(testInput(dataDir)), "disk")
 	if !strings.HasSuffix(requirement.Detail, "M free") {
 		t.Errorf("the detail should be the parent's free space, got %q", requirement.Detail)
+	}
+}
+
+// An unknown block size is not free space, and exactly the floor is enough: both edges are
+// decisions, not incidental numbers a filesystem always keeps away from.
+func TestDiskRefusesAnUnknownBlockSizeAndAcceptsTheFloor(t *testing.T) {
+	unknown := diskRequirement(syscall.Statfs_t{})
+	if !unknown.OK || unknown.Detail != "free space unreadable, assuming room" {
+		t.Errorf("a zero block size should assume room, got %+v", unknown)
+	}
+	const block = 4096
+	atFloor := diskRequirement(syscall.Statfs_t{Bsize: block, Bavail: (100 << 20) / block})
+	if !atFloor.OK || !strings.HasSuffix(atFloor.Detail, "M free") {
+		t.Errorf("exactly 100 MiB free should pass, got %+v", atFloor)
+	}
+	below := diskRequirement(syscall.Statfs_t{Bsize: block, Bavail: (100<<20)/block - 1})
+	if below.OK {
+		t.Errorf("one block below the floor should fail, got %+v", below)
 	}
 }

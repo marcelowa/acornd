@@ -438,3 +438,12 @@ func TestABodyThatReachesTheCapIsRefused(t *testing.T) {
 		t.Fatalf("a body under the cap must pass: %v", err)
 	}
 }
+
+// The metadata client bounds every check at thirty seconds; a zero or shorter timeout turns a
+// slow lookup into a permanent "unreachable" answer.
+func TestTheDefaultMetadataClientHasItsTimeout(t *testing.T) {
+	manager := New(t.TempDir(), "")
+	if manager.client.Timeout != 30*time.Second {
+		t.Errorf("default client timeout = %v, want 30s", manager.client.Timeout)
+	}
+}
