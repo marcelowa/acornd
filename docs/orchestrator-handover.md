@@ -386,8 +386,8 @@ cannot share one):
   `armv7-linux-androideabi`, `i686-linux-android`, `x86_64-linux-android` installed. Host
   toolchain helpers: `CC=/tmp/toolchain/cc RUSTFLAGS="-C linker=/tmp/toolchain/cc"` for
   `acornd-core` tests; `/tmp/toolchain/bin/cc` is on PATH for Android host build scripts.
-- Go 1.27.4 at `~/.local/go/bin`; Bun 1.4.5 at `~/.bun/bin`; Node v26.13.1/npm 11.20.0 via
-  nvm at `~/.nvm/versions/node/v26.13.1/bin`; Python 3.13.5. `make` and `/usr/bin/time` are not
+- Go 1.27.5 at `~/.local/go/bin`; Bun 1.5.0 at `~/.bun/bin`; Node v26.15.1/npm 11.21.3 via
+  nvm at `~/.nvm/versions/node/v26.15.1/bin`; Python 3.13.5. `make` and `/usr/bin/time` are not
   installed.
 - Playwright needs `FONTCONFIG_FILE=/tmp/fonts/fonts.conf` and
   `LD_LIBRARY_PATH=/tmp/xlibs/root/usr/lib/x86_64-linux-gnu` (for bundled fonts/headless

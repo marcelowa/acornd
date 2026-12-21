@@ -506,8 +506,8 @@ Skipped or left for later:
 
 Environment notes for agents on the current Linux server:
 
-- `make` is absent; run commands directly. Go is at `~/.local/go/bin` (1.27.4); Bun at
-  `~/.bun/bin` (1.4.5); Node via nvm at `~/.nvm/versions/node/v26.13.1/bin` (npm 11.20.0);
+- `make` is absent; run commands directly. Go is at `~/.local/go/bin` (1.27.5); Bun at
+  `~/.bun/bin` (1.5.0); Node via nvm at `~/.nvm/versions/node/v26.15.1/bin` (npm 11.21.3);
   Rust via `~/.cargo/bin` (1.100.1).
 - Rust core: `PATH="$HOME/.cargo/bin:$PATH" CC=/tmp/toolchain/cc RUSTFLAGS="-C linker=/tmp/toolchain/cc" cargo test --manifest-path desktop/Cargo.toml -p acornd-core`.
 - Playwright needs `FONTCONFIG_FILE=/tmp/fonts/fonts.conf LD_LIBRARY_PATH=/tmp/xlibs/root/usr/lib/x86_64-linux-gnu`.

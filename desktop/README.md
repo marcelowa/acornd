@@ -24,9 +24,9 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
 - `testdata/view.json`: a recorded gateway view frame (trimmed for the window) driving both
   Rust tests and the TypeScript adapter.
 - `../frontend/` (repository root): Vite + React + TypeScript view.
-  - Stack (latest pinned): React 19.3.1, TypeScript 7.0.2 strict, Vite 8.4.4, Tailwind CSS
-    4.3.5, shadcn 4.24.1 (`base-nova`) on Base UI (`@base-ui/react` 1.9.0), oxlint/oxfmt,
-    Vitest 5.1.2, Playwright 1.66.0. No Radix in the desktop app.
+  - Stack (latest pinned): React 19.3.1, TypeScript 7.1.2 strict, Vite 8.4.5, Tailwind CSS
+    4.3.5, shadcn 4.24.1 (`base-nova`) on Base UI (`@base-ui/react` 1.10.0), oxlint/oxfmt,
+    Vitest 5.1.2, Playwright 1.66.1. No Radix in the desktop app.
   - `src/styles/tokens.css`: the slate + teal tokens, dark and light, the type scale (15 reading,
     14 UI, 12 meta, 11 micro labels), layout widths, and the 0.5 px hairline. No colour literal
     outside it. `src/styles/tailwind.css` maps the Tailwind/shadcn theme variables to these
