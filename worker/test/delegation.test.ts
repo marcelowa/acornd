@@ -35,7 +35,7 @@ describe("mayAddress", () => {
 			if (id === 2) throw new Error("storage is gone");
 			return undefined;
 		});
-		expect(mayAddress(broken, "1", "2", context)).rejects.toThrow("storage is gone");
+		await expect(mayAddress(broken, "1", "2", context)).rejects.toThrow("storage is gone");
 	});
 
 	test("a conversation that is genuinely absent is still absent", async () => {

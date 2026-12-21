@@ -157,7 +157,7 @@ test("a program the sandbox cannot start is a spawn failure, not an exit code", 
 		// Wait for the rejection before closing the fake: Bun's rejects matcher checks after
 		// settlement, so closing first turns the expected spawn error into ECONNRESET.
 		await failure.catch(() => undefined);
-		expect(failure).rejects.toThrow("no such file or directory");
+		await expect(failure).rejects.toThrow("no such file or directory");
 	} finally {
 		await fake.close();
 	}
@@ -185,7 +185,7 @@ test("a config for another workspace is refused", async () => {
 	try {
 		const failure = openSandbox("acornd-test", "/somewhere/else");
 		await failure.catch(() => undefined);
-		expect(failure).rejects.toThrow("is not the config for");
+		await expect(failure).rejects.toThrow("is not the config for");
 	} finally {
 		await fake.close();
 	}
@@ -196,8 +196,8 @@ test("a sandbox that is not answering says so, and what to do, without guessing"
 	await fake.close();
 	const failure = client.exec("true", {});
 	await failure.catch(() => undefined);
-	expect(failure).rejects.toThrow("is not answering");
-	expect(failure).rejects.toThrow("restarting acornd starts it again");
+	await expect(failure).rejects.toThrow("is not answering");
+	await expect(failure).rejects.toThrow("restarting acornd starts it again");
 });
 
 test("a command the supervisor cannot end is still reported as stopped", async () => {

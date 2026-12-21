@@ -127,7 +127,7 @@ test("files are read, written, streamed, listed, moved, and removed", async () =
 		// A missing file is a null read, not an error; readBytes is the one that insists.
 		expect(await client.read(join(dir, "missing"))).toBeNull();
 		expect(await client.stat(join(dir, "missing"))).toBeNull();
-		expect(client.readBytes(join(dir, "missing"))).rejects.toThrow();
+		await expect(client.readBytes(join(dir, "missing"))).rejects.toThrow();
 	} finally {
 		await done();
 	}

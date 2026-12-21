@@ -313,7 +313,9 @@ test("a wake control refuses does not start the sandbox here", async () => {
 		);
 	});
 
-	expect(client.read("/work/notes.txt")).rejects.toThrow(/host environment variable GITHUB_PAT/);
+	await expect(client.read("/work/notes.txt")).rejects.toThrow(
+		/host environment variable GITHUB_PAT/,
+	);
 	expect(starts).toBe(0);
 	expect(pings).toBe(0);
 	expect(operations).toBe(0);
@@ -374,7 +376,7 @@ test("a same-name replacement is never woken: no retry on a different machine", 
 		ensureRunning: wake,
 	});
 	const writer = new MicrosandboxClient("acornd-fake-0000", writerSandbox);
-	expect(writer.write("/work/notes.txt", "x")).rejects.toThrow(/replaced/);
+	await expect(writer.write("/work/notes.txt", "x")).rejects.toThrow(/replaced/);
 	expect(boots).toBe(0);
 });
 
@@ -387,7 +389,7 @@ test("a failed wake reports the wake's error", async () => {
 		},
 	});
 	const client = new MicrosandboxClient("acornd-fake-0000", sandbox);
-	expect(client.read("/work/notes.txt")).rejects.toThrow(/engine unavailable/);
+	await expect(client.read("/work/notes.txt")).rejects.toThrow(/engine unavailable/);
 });
 
 test("a loaded SDK that is not the pinned engine refuses before touching the store", async () => {
@@ -396,9 +398,9 @@ test("a loaded SDK that is not the pinned engine refuses before touching the sto
 	// message is spelled from the constant so a moved pin cannot leave a stale literal here.
 	const want = `want ${ENGINE_VERSION}`;
 	await checkEngineVersion(async () => ({ version: ENGINE_VERSION }));
-	expect(checkEngineVersion(async () => ({ version: "0.7.7" }))).rejects.toThrow(want);
-	expect(checkEngineVersion(async () => ({}))).rejects.toThrow(want);
-	expect(
+	await expect(checkEngineVersion(async () => ({ version: "0.7.7" }))).rejects.toThrow(want);
+	await expect(checkEngineVersion(async () => ({}))).rejects.toThrow(want);
+	await expect(
 		checkEngineVersion(async () => {
 			throw new Error("unreadable");
 		}),
