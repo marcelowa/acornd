@@ -3,24 +3,29 @@
 use std::path::Path;
 
 use jni::objects::{JObject, JString, JValue};
-use jni::{JNIEnv, JavaVM};
+use jni::vm::JavaVM;
+use jni::{jni_sig, jni_str, Env};
 
 pub fn jni_error(error: jni::errors::Error) -> String {
     format!("android: {error}")
 }
 
 /// Attaches the current thread and runs `f`, clearing any Java exception left behind.
-pub fn with_env<T>(f: impl FnOnce(&mut JNIEnv<'_>) -> Result<T, String>) -> Result<T, String> {
+pub fn with_env<T>(f: impl FnOnce(&mut Env<'_>) -> Result<T, String>) -> Result<T, String> {
     let context = ndk_context::android_context();
-    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }.map_err(jni_error)?;
-    let mut env = vm.attach_current_thread().map_err(jni_error)?;
-    let result = f(&mut env);
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-        if result.is_ok() {
-            return Err("android: Java exception".to_string());
-        }
-    }
+    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
+    let result = vm
+        .attach_current_thread(|env| -> jni::errors::Result<Result<T, String>> {
+            let result = f(env);
+            if env.exception_check() {
+                let _ = env.exception_clear();
+                if result.is_ok() {
+                    return Ok(Err("android: Java exception".to_string()));
+                }
+            }
+            Ok(result)
+        })
+        .map_err(jni_error)?;
     result
 }
 
@@ -35,21 +40,25 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         .ok_or_else(|| "share sheet: path is not UTF-8".to_string())?
         .to_string();
     with_env(move |env| {
-        let context = unsafe { JObject::from_raw(ndk_context::android_context().context().cast()) };
+        let context =
+            unsafe { JObject::from_raw(env, ndk_context::android_context().context().cast()) };
         let package = env
-            .call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])
+            .call_method(
+                &context,
+                jni_str!("getPackageName"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )
             .map_err(jni_error)?
             .l()
             .map_err(jni_error)?;
-        let package: String = env
-            .get_string(&JString::from(package))
-            .map_err(jni_error)?
-            .into();
+        let package = env.cast_local::<JString>(package).map_err(jni_error)?;
+        let package = package.try_to_string(env).map_err(jni_error)?;
         let path = env.new_string(path).map_err(jni_error)?;
         let file = env
             .new_object(
-                "java/io/File",
-                "(Ljava/lang/String;)V",
+                jni_str!("java/io/File"),
+                jni_sig!("(Ljava/lang/String;)V"),
                 &[JValue::Object(&path)],
             )
             .map_err(jni_error)?;
@@ -58,9 +67,11 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
             .map_err(jni_error)?;
         let uri = env
             .call_static_method(
-                "androidx/core/content/FileProvider",
-                "getUriForFile",
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;",
+                jni_str!("androidx/core/content/FileProvider"),
+                jni_str!("getUriForFile"),
+                jni_sig!(
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/io/File;)Landroid/net/Uri;"
+                ),
                 &[
                     JValue::Object(&context),
                     JValue::Object(&authority),
@@ -75,8 +86,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
             .map_err(jni_error)?;
         let intent = env
             .new_object(
-                "android/content/Intent",
-                "(Ljava/lang/String;)V",
+                jni_str!("android/content/Intent"),
+                jni_sig!("(Ljava/lang/String;)V"),
                 &[JValue::Object(&action)],
             )
             .map_err(jni_error)?;
@@ -84,8 +95,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         let intent = env
             .call_method(
                 &intent,
-                "setType",
-                "(Ljava/lang/String;)Landroid/content/Intent;",
+                jni_str!("setType"),
+                jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
                 &[JValue::Object(&mime)],
             )
             .map_err(jni_error)?
@@ -97,8 +108,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         let intent = env
             .call_method(
                 &intent,
-                "putExtra",
-                "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
+                jni_str!("putExtra"),
+                jni_sig!("(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;"),
                 &[JValue::Object(&extra_stream), JValue::Object(&uri)],
             )
             .map_err(jni_error)?
@@ -110,8 +121,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         let intent = env
             .call_method(
                 &intent,
-                "addFlags",
-                "(I)Landroid/content/Intent;",
+                jni_str!("addFlags"),
+                jni_sig!("(I)Landroid/content/Intent;"),
                 &[JValue::Int(SHARE_FLAGS as i32)],
             )
             .map_err(jni_error)?
@@ -120,9 +131,11 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         let title = env.new_string("Share support bundle").map_err(jni_error)?;
         let chooser = env
             .call_static_method(
-                "android/content/Intent",
-                "createChooser",
-                "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+                jni_str!("android/content/Intent"),
+                jni_str!("createChooser"),
+                jni_sig!(
+                    "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"
+                ),
                 &[JValue::Object(&intent), JValue::Object(&title)],
             )
             .map_err(jni_error)?
@@ -131,8 +144,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
         let chooser = env
             .call_method(
                 &chooser,
-                "addFlags",
-                "(I)Landroid/content/Intent;",
+                jni_str!("addFlags"),
+                jni_sig!("(I)Landroid/content/Intent;"),
                 &[JValue::Int(SHARE_FLAGS as i32)],
             )
             .map_err(jni_error)?
@@ -140,8 +153,8 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
             .map_err(jni_error)?;
         env.call_method(
             &context,
-            "startActivity",
-            "(Landroid/content/Intent;)V",
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
             &[JValue::Object(&chooser)],
         )
         .map_err(jni_error)?;
@@ -153,23 +166,24 @@ pub fn share_file(path: &Path, mime: &str) -> Result<(), String> {
 pub fn open_url(url: &str) -> Result<(), String> {
     let url = url.to_string();
     with_env(move |env| {
-        let context = unsafe { JObject::from_raw(ndk_context::android_context().context().cast()) };
+        let context =
+            unsafe { JObject::from_raw(env, ndk_context::android_context().context().cast()) };
         let action = env
             .new_string("android.intent.action.VIEW")
             .map_err(jni_error)?;
         let intent = env
             .new_object(
-                "android/content/Intent",
-                "(Ljava/lang/String;)V",
+                jni_str!("android/content/Intent"),
+                jni_sig!("(Ljava/lang/String;)V"),
                 &[JValue::Object(&action)],
             )
             .map_err(jni_error)?;
         let text = env.new_string(url).map_err(jni_error)?;
         let uri = env
             .call_static_method(
-                "android/net/Uri",
-                "parse",
-                "(Ljava/lang/String;)Landroid/net/Uri;",
+                jni_str!("android/net/Uri"),
+                jni_str!("parse"),
+                jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
                 &[JValue::Object(&text)],
             )
             .map_err(jni_error)?
@@ -178,8 +192,8 @@ pub fn open_url(url: &str) -> Result<(), String> {
         let intent = env
             .call_method(
                 &intent,
-                "setData",
-                "(Landroid/net/Uri;)Landroid/content/Intent;",
+                jni_str!("setData"),
+                jni_sig!("(Landroid/net/Uri;)Landroid/content/Intent;"),
                 &[JValue::Object(&uri)],
             )
             .map_err(jni_error)?
@@ -189,8 +203,8 @@ pub fn open_url(url: &str) -> Result<(), String> {
         let intent = env
             .call_method(
                 &intent,
-                "addFlags",
-                "(I)Landroid/content/Intent;",
+                jni_str!("addFlags"),
+                jni_sig!("(I)Landroid/content/Intent;"),
                 &[JValue::Int(0x1000_0000)],
             )
             .map_err(jni_error)?
@@ -198,8 +212,8 @@ pub fn open_url(url: &str) -> Result<(), String> {
             .map_err(jni_error)?;
         env.call_method(
             &context,
-            "startActivity",
-            "(Landroid/content/Intent;)V",
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
             &[JValue::Object(&intent)],
         )
         .map_err(jni_error)?;

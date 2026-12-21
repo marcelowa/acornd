@@ -30,5 +30,5 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["UIAct
 block2 = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
+jni = "0.22"
 ndk-context = "0.1"
