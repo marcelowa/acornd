@@ -65,7 +65,8 @@ or keep using the tunnel.
 
 ```bash
 mkdir -p ~/.acornd/bin && cd ~/.acornd/bin
-VERSION=v0.33.10          # the newest tag on the releases page
+VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/marcelowa/acornd/releases/latest | sed 's#.*/tag/##')
 curl -LO https://github.com/marcelowa/acornd/releases/download/$VERSION/acornd-linux-amd64
 curl -LO https://github.com/marcelowa/acornd/releases/download/$VERSION/sha256sums.txt
 sha256sum -c sha256sums.txt --ignore-missing   # must say OK
