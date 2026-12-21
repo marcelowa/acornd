@@ -111,8 +111,8 @@ mod android {
     use std::fs;
     use std::path::Path;
 
-    use jni::objects::{JByteArray, JObject, JObjectArray, JValue};
-    use jni::JNIEnv;
+    use jni::objects::{JByteArray, JObject, JObjectArray, JString, JValue};
+    use jni::{jni_sig, jni_str, Env};
 
     use crate::android_jni::{jni_error, with_env};
 
@@ -142,28 +142,26 @@ mod android {
     }
 
     fn string_array<'local>(
-        env: &mut JNIEnv<'local>,
+        env: &mut Env<'local>,
         values: &[&str],
-    ) -> Result<JObjectArray<'local>, String> {
-        let array = env
-            .new_object_array(values.len() as i32, "java/lang/String", JObject::null())
+    ) -> Result<JObjectArray<'local, JString<'local>>, String> {
+        let array = JObjectArray::<JString>::new(env, values.len(), &JString::default())
             .map_err(jni_error)?;
         for (index, value) in values.iter().enumerate() {
             let string = env.new_string(*value).map_err(jni_error)?;
-            env.set_object_array_element(&array, index as i32, &string)
-                .map_err(jni_error)?;
+            array.set_element(env, index, &string).map_err(jni_error)?;
         }
         Ok(array)
     }
 
-    fn key<'local>(env: &mut JNIEnv<'local>) -> Result<JObject<'local>, String> {
+    fn key<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, String> {
         let alias = env.new_string(ALIAS).map_err(jni_error)?;
         let provider = env.new_string("AndroidKeyStore").map_err(jni_error)?;
         let store = env
             .call_static_method(
-                "java/security/KeyStore",
-                "getInstance",
-                "(Ljava/lang/String;)Ljava/security/KeyStore;",
+                jni_str!("java/security/KeyStore"),
+                jni_str!("getInstance"),
+                jni_sig!("(Ljava/lang/String;)Ljava/security/KeyStore;"),
                 &[JValue::Object(&provider)],
             )
             .map_err(jni_error)?
@@ -172,16 +170,16 @@ mod android {
         let null = JObject::null();
         env.call_method(
             &store,
-            "load",
-            "(Ljava/io/InputStream;[C)V",
+            jni_str!("load"),
+            jni_sig!("(Ljava/io/InputStream;[C)V"),
             &[JValue::Object(&null), JValue::Object(&null)],
         )
         .map_err(jni_error)?;
         let has_alias = env
             .call_method(
                 &store,
-                "containsAlias",
-                "(Ljava/lang/String;)Z",
+                jni_str!("containsAlias"),
+                jni_sig!("(Ljava/lang/String;)Z"),
                 &[JValue::Object(&alias)],
             )
             .map_err(jni_error)?
@@ -191,8 +189,8 @@ mod android {
             return env
                 .call_method(
                     &store,
-                    "getKey",
-                    "(Ljava/lang/String;[C)Ljava/security/Key;",
+                    jni_str!("getKey"),
+                    jni_sig!("(Ljava/lang/String;[C)Ljava/security/Key;"),
                     &[JValue::Object(&alias), JValue::Object(&null)],
                 )
                 .map_err(jni_error)?
@@ -202,9 +200,9 @@ mod android {
         let aes = env.new_string("AES").map_err(jni_error)?;
         let generator = env
             .call_static_method(
-                "javax/crypto/KeyGenerator",
-                "getInstance",
-                "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;",
+                jni_str!("javax/crypto/KeyGenerator"),
+                jni_str!("getInstance"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;"),
                 &[JValue::Object(&aes), JValue::Object(&provider)],
             )
             .map_err(jni_error)?
@@ -214,16 +212,18 @@ mod android {
         let paddings = string_array(env, &["NoPadding"])?;
         let builder = env
             .new_object(
-                "android/security/keystore/KeyGenParameterSpec$Builder",
-                "(Ljava/lang/String;I)V",
+                jni_str!("android/security/keystore/KeyGenParameterSpec$Builder"),
+                jni_sig!("(Ljava/lang/String;I)V"),
                 &[JValue::Object(&alias), JValue::Int(3)],
             )
             .map_err(jni_error)?;
         let builder = env
             .call_method(
                 &builder,
-                "setBlockModes",
-                "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                jni_str!("setBlockModes"),
+                jni_sig!(
+                    "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"
+                ),
                 &[JValue::Object(&modes)],
             )
             .map_err(jni_error)?
@@ -232,8 +232,10 @@ mod android {
         let builder = env
             .call_method(
                 &builder,
-                "setEncryptionPaddings",
-                "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                jni_str!("setEncryptionPaddings"),
+                jni_sig!(
+                    "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"
+                ),
                 &[JValue::Object(&paddings)],
             )
             .map_err(jni_error)?
@@ -242,8 +244,8 @@ mod android {
         let spec = env
             .call_method(
                 &builder,
-                "build",
-                "()Landroid/security/keystore/KeyGenParameterSpec;",
+                jni_str!("build"),
+                jni_sig!("()Landroid/security/keystore/KeyGenParameterSpec;"),
                 &[],
             )
             .map_err(jni_error)?
@@ -251,15 +253,20 @@ mod android {
             .map_err(jni_error)?;
         env.call_method(
             &generator,
-            "init",
-            "(Ljava/security/spec/AlgorithmParameterSpec;)V",
+            jni_str!("init"),
+            jni_sig!("(Ljava/security/spec/AlgorithmParameterSpec;)V"),
             &[JValue::Object(&spec)],
         )
         .map_err(jni_error)?;
-        env.call_method(&generator, "generateKey", "()Ljavax/crypto/SecretKey;", &[])
-            .map_err(jni_error)?
-            .l()
-            .map_err(jni_error)
+        env.call_method(
+            &generator,
+            jni_str!("generateKey"),
+            jni_sig!("()Ljavax/crypto/SecretKey;"),
+            &[],
+        )
+        .map_err(jni_error)?
+        .l()
+        .map_err(jni_error)
     }
 
     fn encrypt_value(value: &str) -> Result<String, String> {
@@ -268,9 +275,9 @@ mod android {
             let transformation = env.new_string("AES/GCM/NoPadding").map_err(jni_error)?;
             let cipher = env
                 .call_static_method(
-                    "javax/crypto/Cipher",
-                    "getInstance",
-                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    jni_str!("javax/crypto/Cipher"),
+                    jni_str!("getInstance"),
+                    jni_sig!("(Ljava/lang/String;)Ljavax/crypto/Cipher;"),
                     &[JValue::Object(&transformation)],
                 )
                 .map_err(jni_error)?
@@ -278,27 +285,32 @@ mod android {
                 .map_err(jni_error)?;
             env.call_method(
                 &cipher,
-                "init",
-                "(ILjava/security/Key;)V",
+                jni_str!("init"),
+                jni_sig!("(ILjava/security/Key;)V"),
                 &[JValue::Int(1), JValue::Object(&key)],
             )
             .map_err(jni_error)?;
             let iv = env
-                .call_method(&cipher, "getIV", "()[B", &[])
+                .call_method(&cipher, jni_str!("getIV"), jni_sig!("()[B"), &[])
                 .map_err(jni_error)?
                 .l()
                 .map_err(jni_error)?;
-            let iv: JByteArray = JByteArray::from(iv);
+            let iv = env.cast_local::<JByteArray>(iv).map_err(jni_error)?;
             let iv = env.convert_byte_array(&iv).map_err(jni_error)?;
             let plain = env
                 .byte_array_from_slice(value.as_bytes())
                 .map_err(jni_error)?;
             let encrypted = env
-                .call_method(&cipher, "doFinal", "([B)[B", &[JValue::Object(&plain)])
+                .call_method(
+                    &cipher,
+                    jni_str!("doFinal"),
+                    jni_sig!("([B)[B"),
+                    &[JValue::Object(&plain)],
+                )
                 .map_err(jni_error)?
                 .l()
                 .map_err(jni_error)?;
-            let encrypted: JByteArray = JByteArray::from(encrypted);
+            let encrypted = env.cast_local::<JByteArray>(encrypted).map_err(jni_error)?;
             let encrypted = env.convert_byte_array(&encrypted).map_err(jni_error)?;
             Ok(format!("v1:{}:{}", hex_encode(&iv), hex_encode(&encrypted)))
         })
@@ -318,9 +330,9 @@ mod android {
             let transformation = env.new_string("AES/GCM/NoPadding").map_err(jni_error)?;
             let cipher = env
                 .call_static_method(
-                    "javax/crypto/Cipher",
-                    "getInstance",
-                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    jni_str!("javax/crypto/Cipher"),
+                    jni_str!("getInstance"),
+                    jni_sig!("(Ljava/lang/String;)Ljavax/crypto/Cipher;"),
                     &[JValue::Object(&transformation)],
                 )
                 .map_err(jni_error)?
@@ -329,25 +341,30 @@ mod android {
             let iv_array = env.byte_array_from_slice(&iv).map_err(jni_error)?;
             let spec = env
                 .new_object(
-                    "javax/crypto/spec/GCMParameterSpec",
-                    "(I[B)V",
+                    jni_str!("javax/crypto/spec/GCMParameterSpec"),
+                    jni_sig!("(I[B)V"),
                     &[JValue::Int(128), JValue::Object(&iv_array)],
                 )
                 .map_err(jni_error)?;
             env.call_method(
                 &cipher,
-                "init",
-                "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
+                jni_str!("init"),
+                jni_sig!("(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"),
                 &[JValue::Int(2), JValue::Object(&key), JValue::Object(&spec)],
             )
             .map_err(jni_error)?;
             let encrypted = env.byte_array_from_slice(&encrypted).map_err(jni_error)?;
             let plain = env
-                .call_method(&cipher, "doFinal", "([B)[B", &[JValue::Object(&encrypted)])
+                .call_method(
+                    &cipher,
+                    jni_str!("doFinal"),
+                    jni_sig!("([B)[B"),
+                    &[JValue::Object(&encrypted)],
+                )
                 .map_err(jni_error)?
                 .l()
                 .map_err(jni_error)?;
-            let plain: JByteArray = JByteArray::from(plain);
+            let plain = env.cast_local::<JByteArray>(plain).map_err(jni_error)?;
             let plain = env.convert_byte_array(&plain).map_err(jni_error)?;
             String::from_utf8(plain)
                 .map_err(|_| "android secrets: stored secret is not UTF-8".to_string())
