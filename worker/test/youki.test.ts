@@ -113,7 +113,7 @@ test("a record for another engine is refused rather than run in the wrong folder
 		const failure = openSandbox(name, dir);
 		// Wait for the rejection before closing the fake; the rejects matcher checks after settlement.
 		await failure.catch(() => undefined);
-		expect(failure).rejects.toThrow(`is not the config for ${dir}`);
+		await expect(failure).rejects.toThrow(`is not the config for ${dir}`);
 	} finally {
 		await fake.close();
 	}
@@ -133,6 +133,6 @@ test("a stopped youki sandbox asks control to wake it and does not start one her
 	const failure = client.exec("true", {});
 	// Wait for the wake attempt to settle before checking it and the rejection.
 	await failure.catch(() => undefined);
-	expect(failure).rejects.toThrow("control could not start it");
+	await expect(failure).rejects.toThrow("control could not start it");
 	expect(wakes).toBe(1);
 });

@@ -115,7 +115,7 @@ describe("attachment caps", () => {
 			sandbox: refusedSandbox("the size check should refuse before the sandbox"),
 			workspace: "/workspace",
 		} as WorkerContext);
-		expect(
+		await expect(
 			commands.attachment({
 				id: "c1",
 				type: "attachment",
@@ -151,7 +151,7 @@ describe("attachment caps", () => {
 		const atCap = [id(1), id(2), id(3), id(4), id(5)];
 		expect(await attachmentFiles(sandbox, "/workspace", atCap)).toHaveLength(5);
 		const overCap = [id(1), id(2), id(3), id(4), id(5), id(6)];
-		expect(attachmentFiles(sandbox, "/workspace", overCap)).rejects.toThrow(
+		await expect(attachmentFiles(sandbox, "/workspace", overCap)).rejects.toThrow(
 			"one message carries 500 MB of files at most",
 		);
 	});

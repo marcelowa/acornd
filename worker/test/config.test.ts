@@ -227,7 +227,7 @@ describe("folding the layers", () => {
 			join(workspace, ".acornd", "agents", "one.md"),
 			"---\nname: one\ndelegation: both\n---\nBody",
 		);
-		expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
+		await expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
 			/unknown delegation "both"/,
 		);
 	});
@@ -250,7 +250,7 @@ describe("folding the layers", () => {
 			join(workspace, ".acornd", "config.json"),
 			`{"defaults":{"delegation":{"spawn":false}}}`,
 		);
-		expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
+		await expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
 			/unknown delegation key "spawn"/,
 		);
 	});
@@ -273,7 +273,7 @@ describe("guards", () => {
 			join(workspace, ".acornd", "config.json"),
 			`{"defaults":{"hooks":{"guards":[{"tool":"bash","arg":"command","pattern":"rm -rf"}]}}}`,
 		);
-		expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
+		await expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
 			/needs a reason/,
 		);
 	});
@@ -284,7 +284,7 @@ describe("guards", () => {
 			join(workspace, ".acornd", "config.json"),
 			`{"defaults":{"hooks":{"guards":[{"tool":"bash","arg":"command","reason":"because"}]}}}`,
 		);
-		expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
+		await expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
 			/pattern or outside/,
 		);
 	});
@@ -295,7 +295,7 @@ describe("guards", () => {
 			join(workspace, ".acornd", "config.json"),
 			`{"defaults":{"hooks":{"guards":[{"tool":"bash","arg":"command","pattern":"([","reason":"because"}]}}}`,
 		);
-		expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
+		await expect(loadCatalog(rootsOf({ home, workspace, user }), hostFiles)).rejects.toThrow(
 			/does not compile/,
 		);
 	});

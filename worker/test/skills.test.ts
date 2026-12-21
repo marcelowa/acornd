@@ -178,7 +178,7 @@ describe("credentials", () => {
 		const path = join(dir, "credentials.json");
 		await write(path, "{ this is not json");
 		const store = new FileCredentialStore(path);
-		expect(store.read("p")).rejects.toThrow();
+		await expect(store.read("p")).rejects.toThrow();
 	});
 });
 

@@ -44,7 +44,7 @@ integration(
 			// An argv runs its program directly, so the shell never parses an argument's text.
 			const argv = await client.exec(["printf", "%s|%s", "a b", "it's"], {});
 			expect(new TextDecoder().decode(argv.stdout)).toBe("a b|it's");
-			expect(client.exec(["definitely-not-a-real-program-xyz"], {})).rejects.toThrow();
+			await expect(client.exec(["definitely-not-a-real-program-xyz"], {})).rejects.toThrow();
 
 			// Clearing the environment keeps the variables the caller named, in both forms, and
 			// a `;` in a script does not split the clearing in half.
