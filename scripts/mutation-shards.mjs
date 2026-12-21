@@ -3,9 +3,10 @@
 // Gremlins runs a whole `go test` per mutant, so a package sweep is CPU-bound and one runner
 // pays the sum of every mutant. `--exclude-files` is the filter it has, so a shard is a group of
 // files: every non-test Go file directly in the package lands in exactly one shard, and the
-// shard excludes the rest. The token count is a cheap proxy for how many mutants a file has;
-// it only balances the shards and never changes what is mutated. The assignment depends only
-// on the tree, so the matrix plan and each `make mutations` shard agree without shared state.
+// shard excludes the rest. The token count is a cheap proxy for how many mutants a file has; it
+// decides both the number of shards and their balance, and never changes what is mutated. The
+// assignment depends only on the tree, so the matrix plan and each `make mutations` shard agree
+// without shared state.
 //
 // Usage:
 //   bun scripts/mutation-shards.mjs plan <package>...
@@ -13,7 +14,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const MAX_SHARDS = 4;
+const MIN_SHARDS = 4;
+const MAX_SHARDS = 6;
+// Control measures 3,099 tokens and six shards keep every file group near the four-shard cost;
+// the sandbox's 1,390 stays at four. A file is the smallest unit a shard can exclude, so no
+// count can split workspaces.go itself.
+const SHARD_WEIGHT = 500;
 
 function packagePath(pkg) {
 	return pkg.replace(/^\.\//, "");
@@ -35,8 +41,10 @@ function weight(pkg, file) {
 	return tokens?.length ?? 1;
 }
 
-function shardCount(files) {
-	return Math.max(1, Math.min(MAX_SHARDS, files.length));
+function shardCount(pkg, files) {
+	const total = files.reduce((sum, name) => sum + weight(pkg, name), 0);
+	const wanted = Math.max(MIN_SHARDS, Math.ceil(total / SHARD_WEIGHT));
+	return Math.max(1, Math.min(MAX_SHARDS, files.length, wanted));
 }
 
 /** Greedy assignment: largest file first to the lightest bucket. */
@@ -65,7 +73,8 @@ const [command, ...args] = process.argv.slice(2);
 if (command === "plan") {
 	const jobs = [];
 	for (const pkg of args) {
-		const shards = shardCount(sourceFiles(pkg));
+		const files = sourceFiles(pkg);
+		const shards = shardCount(pkg, files);
 		const id = packagePath(pkg).replaceAll("/", "-");
 		for (let shard = 0; shard < shards; shard++) {
 			jobs.push({ id: `${id}-${shard}`, package: pkg, shard, shards });
