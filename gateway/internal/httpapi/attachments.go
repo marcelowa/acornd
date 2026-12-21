@@ -43,8 +43,7 @@ func stageUpload(w http.ResponseWriter, r *http.Request) (stagedPath string, hea
 	var file multipart.File
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			http.Error(w, fmt.Sprintf("one file carries %d MB at most", maxAttachmentBytes>>20), http.StatusRequestEntityTooLarge)
 			return "", nil, 0, false
 		}
