@@ -135,6 +135,27 @@ async function openOnboardingFromMain(page: Page) {
 	return popup;
 }
 
+async function finishOnboarding(popup: Page, testId: string): Promise<void> {
+	const button = popup.getByTestId(testId);
+	await expect(button).toBeVisible();
+	const closed = popup.waitForEvent("close");
+	const click = button.click();
+	await Promise.all([
+		closed,
+		click.catch((error: unknown) => {
+			// The fake gateway closes this popup as the final action runs. The page can close before
+			// Playwright reads the click response, which is the intended outcome, not a failure.
+			if (
+				!(error instanceof Error) ||
+				!error.message.includes("Target page, context or browser has been closed")
+			) {
+				throw error;
+			}
+		}),
+	]);
+	expect(popup.isClosed()).toBe(true);
+}
+
 async function connectAndClaim(
 	popup: Page,
 	address: string,
@@ -194,8 +215,7 @@ test("fresh install claims through setup errors, skips optional steps and lands 
 	await popup.getByRole("button", { name: "Skip" }).click();
 	await expect(popup.getByRole("heading", { name: "Allow models" })).toBeVisible();
 	await expect(popup.getByTestId("onboarding-models-empty")).toHaveText("No providers connected");
-	await popup.getByTestId("onboarding-models-skip").click();
-	await expect.poll(() => popup.isClosed()).toBe(true);
+	await finishOnboarding(popup, "onboarding-models-skip");
 
 	const calls = await fakeGatewayCalls(page);
 	expect(
@@ -307,8 +327,7 @@ test("complete onboarding connects a provider, allows models, sets a default and
 	await popup.getByTestId("onboarding-allow-all").click();
 	await expect(popup.getByTestId("onboarding-default-model")).toHaveValue("anthropic/sonnet-4.5");
 	await popup.getByTestId("onboarding-default-model").selectOption("anthropic/haiku-4.5");
-	await popup.getByTestId("onboarding-models-done").click();
-	await expect.poll(() => popup.isClosed()).toBe(true);
+	await finishOnboarding(popup, "onboarding-models-done");
 
 	await expect(page.getByTestId("composer-blocked")).toHaveCount(0);
 	await expect(page.getByTestId("composer-input")).toBeEnabled();
