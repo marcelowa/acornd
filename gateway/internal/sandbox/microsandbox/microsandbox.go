@@ -45,7 +45,7 @@ type Microsandbox struct {
 // --nested-virt`, off unless asked), and every release since has it. The SDK the worker uses
 // ships the same version, and the two share their on-disk state, so the pin stays one value
 // in two languages: the CLI, the SDK, and the store move in one commit.
-const Version = "0.8.5"
+const Version = "0.8.7"
 
 // EngineVersion is the release this build runs. The store the engine keeps carries its own
 // schema and migrates itself forward, so anything that shares that store — an image cache, a
