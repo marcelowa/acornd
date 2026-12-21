@@ -188,6 +188,10 @@ func disk(dataDir string) Requirement {
 			return Requirement{"disk", true, "free space unreadable, assuming room", ""}
 		}
 	}
+	return diskRequirement(stat)
+}
+
+func diskRequirement(stat syscall.Statfs_t) Requirement {
 	if stat.Bsize <= 0 {
 		return Requirement{"disk", true, "free space unreadable, assuming room", ""}
 	}

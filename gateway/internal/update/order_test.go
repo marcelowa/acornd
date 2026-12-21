@@ -144,3 +144,25 @@ func TestSettingsAreRemembered(t *testing.T) {
 		t.Errorf("channel = %q, want beta", got)
 	}
 }
+
+// A readable version or failure marker is state to restore on the next Open, not a fresh install.
+func TestTheStateRemembersTheVersionAndFailureMarkers(t *testing.T) {
+	dir := t.TempDir()
+	m := New(dir, "")
+	if err := os.WriteFile(m.versionPath(), []byte("v1.2.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.failedPath(), []byte("disk full\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Open(); err != nil {
+		t.Fatal(err)
+	}
+	status := m.Status()
+	if status.Current != "v1.2.3" {
+		t.Errorf("Current = %q, want the version file", status.Current)
+	}
+	if status.Failed != "disk full" {
+		t.Errorf("Failed = %q, want the failure marker", status.Failed)
+	}
+}
