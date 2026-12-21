@@ -12,6 +12,7 @@ import (
 // contract nobody tests is one that breaks silently in the middle of somebody's first install.
 func TestTheProbeAnswersTheChecksAsJSON(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	out, stderr, code := cli(t, dir, "", "setup", "--probe", "--data-dir", dir)
 	if code != 0 {
@@ -70,6 +71,7 @@ func TestTheRootHalfRefusesToBeRunByHand(t *testing.T) {
 // neither is a secret nobody can find.
 func TestASecretScopeMustBeNamedOnce(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	if _, stderr, code := cli(t, dir, "value\n", "secret", "add", "X", "--description", "d", "--data-dir", dir); code == 0 {

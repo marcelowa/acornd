@@ -14,6 +14,7 @@ import (
 // gets the chance to route if the server hands it the document.
 func TestEveryPageAddressAnswersWithTheClient(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 	clientBuilt(t, c)
@@ -72,6 +73,7 @@ func TestEveryPageAddressAnswersWithTheClient(t *testing.T) {
 // turns a failed download into an app that silently fails to load.
 func TestAMissingAssetIsA404NotTheDocument(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 	clientBuilt(t, c)

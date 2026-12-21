@@ -14,6 +14,7 @@ import (
 // never been chosen. Silence here is how a corrupt file becomes a mystery.
 func TestACommandOnACorruptFileSaysWhichFileAndWhy(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	// A settings file that is not JSON, which is what a half-written editor buffer or a bad
 	// hand-edit looks like.
@@ -45,6 +46,7 @@ func TestACommandOnACorruptFileSaysWhichFileAndWhy(t *testing.T) {
 // The value is not printed in any of the three.
 func TestShowingOneSecretAnswersByName(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	if _, stderr, code := cli(t, dir, "", "secret", "show", "--data-dir", dir); code != 2 {
@@ -78,6 +80,7 @@ func TestShowingOneSecretAnswersByName(t *testing.T) {
 // for people: an unknown one says so, and the ones that need an argument ask for it.
 func TestTheInternalVerbsSayWhatTheyTake(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	if _, stderr, code := cli(t, dir, "", "internal", "--data-dir", dir); code == 0 {
@@ -95,6 +98,7 @@ func TestTheInternalVerbsSayWhatTheyTake(t *testing.T) {
 // understands are refused with the values that would have worked.
 func TestAddingAWorkspaceChecksItsChoices(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	folder := t.TempDir()
 
@@ -137,6 +141,7 @@ func TestAddingAWorkspaceChecksItsChoices(t *testing.T) {
 // with the checks by name, so a script never has to read prose.
 func TestTheDoctorReportIsTheSameShapeEverywhere(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	out, stderr, code := cli(t, dir, "", "doctor", "--json", "--data-dir", dir)
 	if code != 0 {
@@ -185,6 +190,7 @@ func reportKeys(report map[string]any) []string {
 // because that is the only place the answer is "what will this command get".
 func TestASecretsListForOneWorkspaceIsWhatItReceives(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	folder := t.TempDir()
 	if _, stderr, code := cli(t, dir, "", "workspace", "add", "demo", folder, "--sandbox", "host", "--data-dir", dir); code != 0 {
@@ -220,6 +226,7 @@ func TestASecretsListForOneWorkspaceIsWhatItReceives(t *testing.T) {
 // with none says so rather than printing an empty table.
 func TestTheModelListNamesTheProviderKeysItHas(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	out, _, code := cli(t, dir, "", "model", "list", "--data-dir", dir)

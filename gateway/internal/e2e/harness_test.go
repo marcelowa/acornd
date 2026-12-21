@@ -484,7 +484,7 @@ func (s *system) waitForListening(timeout time.Duration) (string, error) {
 		if s.cmd.ProcessState != nil && s.cmd.ProcessState.Exited() {
 			return "", fmt.Errorf("the gateway exited before it listened")
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	return "", fmt.Errorf("the gateway did not listen within %s", timeout)
 }
@@ -1214,7 +1214,7 @@ func (c *client) waitIdle(workspace, id string, timeout time.Duration) {
 		// A slow poll is a retry, not a verdict: see doTry.
 		listed, err := c.conversationsTry(workspace)
 		if err != nil {
-			time.Sleep(200 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond)
 			continue
 		}
 		for _, candidate := range listed {
@@ -1222,7 +1222,7 @@ func (c *client) waitIdle(workspace, id string, timeout time.Duration) {
 				return
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	c.t.Fatalf("%s/%s never went idle", workspace, id)
 }
@@ -1241,7 +1241,7 @@ func (c *client) waitForConversation(workspace string) string {
 		if got, err := c.stateTry(workspace); err == nil && got.Conversation != nil {
 			return got.Conversation.ID
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	c.t.Fatalf("%s never produced a conversation", workspace)
 	return ""
@@ -1259,7 +1259,7 @@ func (c *client) waitForConversationMatching(workspace string, predicate func(co
 	for time.Now().Before(deadline) {
 		listed, err := c.conversationsTry(workspace)
 		if err != nil {
-			time.Sleep(200 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond)
 			continue
 		}
 		for _, candidate := range listed {
@@ -1267,7 +1267,7 @@ func (c *client) waitForConversationMatching(workspace string, predicate func(co
 				return candidate
 			}
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	listed, err := c.conversationsTry(workspace)
 	if err != nil {
@@ -1286,7 +1286,7 @@ func (c *client) waitForTitle(workspace, id, prefix string) conversation {
 		if candidate, found, err := c.conversationInTry(workspace, id); err == nil && found && strings.HasPrefix(candidate.Title, prefix) {
 			return candidate
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	candidate, _, _ := c.conversationInTry(workspace, id)
 	c.t.Fatalf("%s/%s was never named %q, it is %q", workspace, id, prefix, candidate.Title)
@@ -1304,7 +1304,7 @@ func (c *client) waitRunning(workspace, id string, timeout time.Duration) {
 	for time.Now().Before(deadline) {
 		listed, err := c.conversationsTry(workspace)
 		if err != nil {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(20 * time.Millisecond)
 			continue
 		}
 		for _, candidate := range listed {
@@ -1312,7 +1312,7 @@ func (c *client) waitRunning(workspace, id string, timeout time.Duration) {
 				return
 			}
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	c.t.Fatalf("%s/%s never started running", workspace, id)
 }
@@ -1501,7 +1501,7 @@ func (c *client) waitView(workspace, id string, predicate func(view) bool, timeo
 		response, err := c.http.Do(request.WithContext(ctx))
 		if err != nil {
 			cancel()
-			time.Sleep(200 * time.Millisecond)
+			time.Sleep(50 * time.Millisecond)
 			continue
 		}
 		scanner := bufio.NewScanner(response.Body)
@@ -1535,7 +1535,7 @@ func (c *client) waitView(workspace, id string, predicate func(view) bool, timeo
 		}
 		response.Body.Close()
 		cancel()
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	c.t.Fatalf("the stream ended before %s/%s showed what was expected\nlast transcript:\n%s",
 		workspace, id, last.all())

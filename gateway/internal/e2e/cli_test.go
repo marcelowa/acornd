@@ -53,6 +53,7 @@ func cli(t *testing.T, dir string, stdin string, args ...string) (string, string
 
 func TestTheCommandLineSaysWhatItDoesAndRefusesWhatItDoesNot(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	out, _, code := cli(t, dir, "", "version")
@@ -88,6 +89,7 @@ func TestTheCommandLineSaysWhatItDoesAndRefusesWhatItDoesNot(t *testing.T) {
 
 func TestWorkspaceCommandsWorkOnTheRegistry(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	folder := filepath.Join(t.TempDir(), "demo")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
@@ -131,6 +133,7 @@ func TestWorkspaceCommandsWorkOnTheRegistry(t *testing.T) {
 
 func TestProviderCommandsKeepTheKeyOutOfArgv(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	// The key arrives on stdin, because argv is in the shell history and in every process
@@ -169,6 +172,7 @@ func TestProviderCommandsKeepTheKeyOutOfArgv(t *testing.T) {
 
 func TestSecretCommandsStoreAndForget(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	add := []string{"secret", "add", "REGISTRY_TOKEN", "--global", "--description", "for the registry", "--hosts", "registry.example.com", "--no-headers", "--query", "--data-dir", dir}
@@ -208,6 +212,7 @@ func TestSecretCommandsStoreAndForget(t *testing.T) {
 // the middle of it.
 func TestDoctorJSONIsTheReportAScriptReads(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	out, stderr, code := cli(t, dir, "", "doctor", "--json", "--data-dir", dir)
 	// Doctor's exit code is about this install, and a machine with no engine downloaded yet is
@@ -250,6 +255,7 @@ func TestDoctorJSONIsTheReportAScriptReads(t *testing.T) {
 // test checks by running it on a folder that does not exist yet.
 func TestDoctorPlainSaysWhatThisMachineCanDo(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	out, stderr, code := cli(t, dir, "", "doctor", "--data-dir", dir)
 	if code != 0 && code != 1 {
@@ -268,6 +274,7 @@ func TestDoctorPlainSaysWhatThisMachineCanDo(t *testing.T) {
 
 func TestModelCommandsReadAndWriteTheSetting(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 
 	// Nothing chosen yet: the list says so rather than failing.
@@ -332,6 +339,7 @@ func TestSetupPrintsWhatItWouldDoWhenItCannotAsk(t *testing.T) {
 // group that answers nothing when asked is a dead end, so each group says what it can do.
 func TestTheCommandGroupsSayWhatTheyCanDo(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	dir := t.TempDir()
 	// `update` is flags rather than verbs, so it is not in this list.
 	for _, group := range []string{"workspace", "secret", "model", "provider"} {

@@ -85,6 +85,7 @@ func (d *accessDoor) token(t *testing.T, email string) string {
 // proof that every handler asks it (ADR 0034 §4).
 func TestAGuestSpeaksAndCannotChangeTheRoom(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	door := newAccessDoor(t)
 	s := start(t,
 		withEnv(

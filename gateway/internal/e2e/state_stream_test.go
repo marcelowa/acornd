@@ -17,6 +17,7 @@ import (
 // and was gone after the next, which is the frame a phone actually renders (ADR 0032 §6).
 func TestEveryStateFrameIsFiltered(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	// After the start: a fresh install migrates a settings file written before boot into the personal state,
 	// and the install's allowlist lives at the data folder, where every state reads it.

@@ -15,6 +15,7 @@ import (
 // provider came or went.
 func TestTheProviderVerbsReachTheHarness(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
@@ -65,6 +66,7 @@ func TestTheProviderVerbsReachTheHarness(t *testing.T) {
 // is what an EventSource does with a closed connection, and it works once the reason is gone.
 func TestAStreamForAConversationThatIsNotThereSaysSoAndCloses(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 

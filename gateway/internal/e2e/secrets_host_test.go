@@ -154,7 +154,7 @@ func TestHostEngineDeliversSecretsIntoTheWorkerEnvironment(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the host card's secret was not applied: %+v", after.Sandbox)
 		}
-		time.Sleep(250 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	c.waitForText("personal", root, "continued after the host secret")
 	c.waitIdle("personal", root, 60*time.Second)

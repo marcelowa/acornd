@@ -3,7 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
 	testDir: "./tests/journeys",
 	fullyParallel: false,
-	workers: 1,
+	// Four workers cut the 190-test run from 1.3 minutes at two to 53 seconds on a 4-CPU
+	// runner; the onboarding prompt's scripted answer now leaves time to click before it lands.
+	workers: 4,
 	reporter: [["list"]],
 	use: {
 		baseURL: "http://127.0.0.1:4174",

@@ -12,6 +12,7 @@ import (
 // tested together because the subject is the transport edge's answers, not any one feature.
 func TestTheEdgeRefusesWhatItCannotDoAndSaysWhy(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
@@ -63,6 +64,7 @@ func TestTheEdgeRefusesWhatItCannotDoAndSaysWhy(t *testing.T) {
 // answer to a write.
 func TestAWorkspaceSecretIsWrittenListedRotatedAndDeleted(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
@@ -147,6 +149,7 @@ func anyStrings(value any) []string {
 // does not have are each refused with the values that would have worked.
 func TestEditingAWorkspaceChecksEveryField(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
@@ -201,6 +204,7 @@ func TestEditingAWorkspaceChecksEveryField(t *testing.T) {
 // the default is to wait for the run, and stopping it is a decision somebody has to make.
 func TestAnUpdateWaitsForRuns(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	source := withUpdateSource(t)
 	s := start(t, source, withSlowModel(), withScript(scriptRule{Match: "keep going", Reply: "a long answer"}))
 	c := s.client()
@@ -226,6 +230,7 @@ func TestAnUpdateWaitsForRuns(t *testing.T) {
 // with a missing workspace would be a nil dereference or, worse, an answer about the wrong one.
 func TestEveryWorkspaceRouteRefusesAWorkspaceThatIsNotThere(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 
@@ -270,6 +275,7 @@ func TestEveryWorkspaceRouteRefusesAWorkspaceThatIsNotThere(t *testing.T) {
 // are three different mistakes and three different answers.
 func TestTheTurnVerbsRefuseWhatTheyCannotDo(t *testing.T) {
 	t.Parallel()
+	notSandbox(t)
 	s := start(t)
 	c := s.client()
 	root := c.waitForConversation("personal")

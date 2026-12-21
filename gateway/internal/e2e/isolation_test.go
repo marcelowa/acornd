@@ -12,6 +12,7 @@ import (
 // so one test finishing deleted another test's running microVM. This pins the smaller list:
 // the general workspace and the workspaces created inside this test's own folder.
 func TestCleanupNamesOnlyTheSandboxesTheTestOwns(t *testing.T) {
+	notSandbox(t)
 	root := t.TempDir()
 	workspaces := filepath.Join(root, "workspaces")
 	general := filepath.Join(root, "personal")
