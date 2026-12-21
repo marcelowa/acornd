@@ -454,7 +454,7 @@ The install folder is `~/.acornd` by default (`--data-dir`, `ACORND_DATA_DIR`). 
 | `setup-code` | The claim code, until somebody claims the install. 0600. |
 | `run.json` | The recorded run: pid, arguments, address, start time. |
 | `acornd.log` | Output of a detached run. |
-| `tools/bun-1.4.4/` | The pinned bun. |
+| `tools/bun-1.5.0/` | The pinned bun. |
 | `worker/` | The worker sources for this release. |
 | `state/<name>/` | One workspace's SQLite storage, settings, and drafts. |
 | `sandboxes/` | Engine images, workspace disks, snapshots. |
@@ -470,7 +470,7 @@ remote access is configured, it listens on 127.0.0.1 only. A flag wins over `ACO
 ### Requirements
 
 - Go **1.27.5**. The patch matters: `gateway/go.mod` pins it, and CI reads the version from there.
-- bun **1.4.4**. The runtime pins it in `gateway/internal/update/worker.go`.
+- bun **1.5.0**. The runtime pins it in `gateway/internal/update/worker.go`.
 - make and gcc.
 - `unzip` for the bun installer, and `procps` for `pgrep`, which two end-to-end tests use.
 - `git` with an `origin/main` ref. `make test` compares the coverage and mutation minimums
