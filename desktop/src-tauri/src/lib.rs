@@ -1612,19 +1612,6 @@ pub fn run() {
             app.manage(AppState::new(shell, secrets, lifecycle));
             #[cfg(desktop)]
             menu::install(app.handle())?;
-            #[cfg(mobile)]
-            {
-                let store = MobileGatewayStore::new(config_dir.join(MOBILE_GATEWAY_FILE));
-                match store.load() {
-                    Ok(Some(origin)) => {
-                        if let Err(error) = navigate_main_to_gateway(app.handle(), &origin) {
-                            eprintln!("acornd: {error}");
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => eprintln!("acornd: {error}"),
-                }
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
