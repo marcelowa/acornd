@@ -28,6 +28,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", s.health)
 	s.sessionRoutes(mux)
+	s.linkRoutes(mux)
 	s.updateRoutes(mux)
 	s.secretRoutes(mux)
 	s.workspaceRoutes(mux)
@@ -168,6 +169,10 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /setup", s.page)
 	mux.HandleFunc("GET /setup/", s.page)
 	mux.HandleFunc("GET /setup/{step}", s.page)
+	mux.HandleFunc("GET /invite", s.page)
+	mux.HandleFunc("GET /invite/", s.page)
+	mux.HandleFunc("GET /reset", s.page)
+	mux.HandleFunc("GET /reset/", s.page)
 	mux.HandleFunc("GET /settings", s.page)
 	mux.HandleFunc("GET /settings/", s.page)
 	mux.HandleFunc("GET /workspaces", s.page)

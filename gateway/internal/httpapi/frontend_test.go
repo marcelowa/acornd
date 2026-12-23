@@ -46,6 +46,8 @@ func TestFrontendServesItsDocumentAssetsAndAppRoutes(t *testing.T) {
 		{"/gateways", "gateways route"},
 		{"/setup", "setup route"},
 		{"/setup/code", "setup step route"},
+		{"/invite", "invite link route"},
+		{"/reset", "reset link route"},
 		{"/c", "console route"},
 		{"/c/personal", "workspace console route"},
 		{"/c/personal/abc", "conversation route"},

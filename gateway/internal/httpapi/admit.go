@@ -73,7 +73,7 @@ func withoutProof(settingUp bool, r *http.Request) bool {
 		return true
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /api/session", "POST /api/session", "POST /api/session/token", "DELETE /api/session":
+	case "GET /api/session", "POST /api/session", "POST /api/session/token", "DELETE /api/session", "POST /api/links/redeem":
 		return true
 	case "POST /api/setup/claim":
 		return settingUp

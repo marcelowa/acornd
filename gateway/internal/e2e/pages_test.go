@@ -36,6 +36,8 @@ func TestEveryPageAddressAnswersWithTheClient(t *testing.T) {
 		"/update/v1.2.3",
 		"/setup",
 		"/setup/code",
+		"/invite",
+		"/reset",
 		"/sessions",
 		"/inspector",
 		"/some/client/route",
