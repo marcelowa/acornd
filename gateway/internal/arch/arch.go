@@ -96,6 +96,10 @@ var Allowed = map[string][]string{
 	// is compared or produced a second way.
 	"internal/people":   {"internal/layout", "internal/identity"},
 	"internal/protocol": {},
+	// Device sessions: one record per signed-in device in the install folder. It asks layout for the
+	// file, its lock and its atomic write and knows no other package, so the book, the edge and the
+	// engines stay free to depend on sessions rather than the other way round (plan D5).
+	"internal/sessions": {"internal/layout"},
 	"internal/ready":    {"internal/update"},
 	// What carries a browser to the console: the tunnel, its record, and the Access application that admits the
 	// book. A leaf — it talks to Cloudflare and to nothing else (ADR 0033).
