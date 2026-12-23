@@ -120,6 +120,25 @@ fn service_at(dir: &Path) -> GatewayService {
     )
 }
 
+fn seed_claimed_gateway(dir: &Path, address: &str, cookie: &str) {
+    let credentials =
+        SecretCredentialStore::with_secrets(FileSecretStore::new(dir.join("keychain.json")));
+    credentials
+        .set_token("owner", cookie)
+        .expect("store cookie");
+    FileConfigStore::new(dir.join(CONFIG_FILE_NAME))
+        .save(&acornd_core::config::GatewayConfig {
+            gateways: vec![acornd_core::config::SavedGateway {
+                id: "owner".to_string(),
+                label: Some("Owner".to_string()),
+                address: address.to_string(),
+                credential: CredentialKind::Cookie,
+            }],
+            active_id: Some("owner".to_string()),
+        })
+        .expect("save gateway");
+}
+
 #[test]
 fn saved_cookie_gateway_restores_after_restart_and_forget_clears_it() {
     let cookie = "signed-session-cookie";
@@ -129,23 +148,7 @@ fn saved_cookie_gateway_restores_after_restart_and_forget_clears_it() {
     let dir = temp.path();
 
     // Seed the app config folder as a claimed desktop install leaves it before exit.
-    let credentials =
-        SecretCredentialStore::with_secrets(FileSecretStore::new(dir.join("keychain.json")));
-    credentials
-        .set_token("owner", cookie)
-        .expect("store cookie");
-    let config = FileConfigStore::new(dir.join(CONFIG_FILE_NAME));
-    config
-        .save(&acornd_core::config::GatewayConfig {
-            gateways: vec![acornd_core::config::SavedGateway {
-                id: "owner".to_string(),
-                label: Some("Owner".to_string()),
-                address: gateway.address.clone(),
-                credential: CredentialKind::Cookie,
-            }],
-            active_id: Some("owner".to_string()),
-        })
-        .expect("save gateway");
+    seed_claimed_gateway(dir, &gateway.address, cookie);
 
     let restarted = service_at(dir);
     let restored = restarted
@@ -169,12 +172,21 @@ fn saved_cookie_gateway_restores_after_restart_and_forget_clears_it() {
         true
     );
 
-    // Sign out clears the stored credential but keeps the saved address for re-sign-in.
+    // Sign out clears only the stored credential; the saved gateway and address stay.
     let signed_out = restarted.sign_out().expect("sign out");
     assert!(!signed_out.signed_in);
     assert!(restarted.restore().is_err());
     let config = FileConfigStore::new(dir.join(CONFIG_FILE_NAME));
-    assert_eq!(config.load().expect("config").gateways.len(), 1);
+    let saved = config.load().expect("config");
+    assert_eq!(saved.gateways.len(), 1);
+    assert_eq!(saved.gateways[0].address, gateway.address);
+    assert_eq!(saved.active_id.as_deref(), Some("owner"));
+    assert_eq!(
+        SecretCredentialStore::with_secrets(FileSecretStore::new(dir.join("keychain.json")))
+            .get_token("owner")
+            .expect("token"),
+        None
+    );
 
     // Forget removes the saved gateway and its credential from disk.
     restarted.forget_gateway("owner").expect("forget");
@@ -191,4 +203,49 @@ fn saved_cookie_gateway_restores_after_restart_and_forget_clears_it() {
     );
     let text = fs::read_to_string(dir.join(CONFIG_FILE_NAME)).expect("read config");
     assert!(!text.contains(cookie), "config leaked cookie: {text}");
+}
+
+#[test]
+fn expired_session_restore_keeps_the_saved_gateway_entry_address_and_credential() {
+    let gateway = FakeGateway::start(|request| match (request.method(), request.target()) {
+        ("GET", "/api/session") => Reply::json(
+            "200 OK",
+            r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":false}"#,
+        ),
+        _ => Reply::text(
+            "401 Unauthorized",
+            "this browser's session has expired: sign in again",
+        ),
+    });
+    let temp = TempDir::new("acornd-desktop-expired");
+    let dir = temp.path();
+    let cookie = "expired-session-cookie";
+    seed_claimed_gateway(dir, &gateway.address, cookie);
+
+    let service = service_at(dir);
+    assert_eq!(
+        service.restore().expect_err("expired session"),
+        "this browser's session has expired: sign in again"
+    );
+    let saved = FileConfigStore::new(dir.join(CONFIG_FILE_NAME))
+        .load()
+        .expect("config");
+    assert_eq!(saved.gateways.len(), 1);
+    assert_eq!(saved.gateways[0].id, "owner");
+    assert_eq!(saved.gateways[0].address, gateway.address);
+    assert_eq!(saved.active_id.as_deref(), Some("owner"));
+    assert_eq!(
+        SecretCredentialStore::with_secrets(FileSecretStore::new(dir.join("keychain.json")))
+            .get_token("owner")
+            .expect("token"),
+        Some(cookie.to_string())
+    );
+    let store = service.gateways_state().expect("store");
+    let view = store
+        .gateways
+        .iter()
+        .find(|gateway| gateway.id == "owner")
+        .expect("saved gateway");
+    assert_eq!(view.state, GatewayState::Unauthorized);
+    assert_eq!(view.address, gateway.address);
 }

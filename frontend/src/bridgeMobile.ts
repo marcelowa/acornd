@@ -61,6 +61,9 @@ export function createMobileBridge(): AppBridge {
 				await saveOrigin(patch.address);
 			}
 		},
+		async forget() {
+			await tauriInvoke<unknown>("mobile_gateway_clear");
+		},
 	};
 
 	return {

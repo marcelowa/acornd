@@ -73,6 +73,55 @@ describe("Tauri mobile gateway bridge", () => {
 		]);
 	});
 
+	it("keeps the saved mobile gateway on sign-out and 401, and clears it only on explicit forget", async () => {
+		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.toString()
+						: input.url;
+			const method = init?.method ?? "GET";
+			const headers = { "content-type": "application/json" };
+			if (url === "/api/session" && method === "DELETE") {
+				return new Response(
+					JSON.stringify({
+						setup: false,
+						owner: "ada@example.com",
+						email: "",
+						signedIn: false,
+					}),
+					{ status: 200, headers },
+				);
+			}
+			if (url === "/api/workspaces" && method === "GET") {
+				return new Response("this browser's session has expired: sign in again", {
+					status: 401,
+					headers: { "content-type": "text/plain" },
+				});
+			}
+			return new Response("unexpected", { status: 404 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		tauriMocks.invoke.mockResolvedValue(undefined);
+		const bridge = createMobileBridge();
+		const lost = vi.fn();
+		const stop = await bridge.onSessionLost(lost);
+
+		await expect(bridge.signOut()).resolves.toMatchObject({ signedIn: false });
+		await expect(bridge.listWorkspaces()).rejects.toThrow("session has expired");
+		expect(lost).toHaveBeenCalledTimes(1);
+		expect(
+			tauriMocks.invoke.mock.calls.filter(([command]) =>
+				String(command).startsWith("mobile_gateway_"),
+			),
+		).toEqual([]);
+
+		await bridge.gateways.forget("web");
+		expect(tauriMocks.invoke.mock.calls).toEqual([["mobile_gateway_clear", undefined]]);
+		stop();
+	});
+
 	it("uses native lifecycle, back, notification and link commands", async () => {
 		const unlisten = vi.fn();
 		tauriMocks.listen.mockImplementation(

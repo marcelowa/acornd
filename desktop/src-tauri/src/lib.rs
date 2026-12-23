@@ -255,6 +255,13 @@ fn mobile_gateway_get(app: AppHandle) -> Result<Option<String>, String> {
     mobile_gateway_store(&app)?.load()
 }
 
+/// Forget the saved mobile gateway origin on an explicit forget/change action. Sign-out and
+/// session expiry clear only the browser session cookie.
+#[tauri::command(async)]
+fn mobile_gateway_clear(app: AppHandle) -> Result<(), String> {
+    mobile_gateway_store(&app)?.clear()
+}
+
 /// Save the mobile gateway origin and move the main webview to it. The gateway-served page
 /// then uses the web bridge; no Rust gateway client runs on mobile.
 #[tauri::command(async)]
@@ -1620,6 +1627,7 @@ pub fn run() {
             subscribe_lifecycle,
             mobile_gateway_get,
             mobile_gateway_set,
+            mobile_gateway_clear,
             secret_store_set,
             secret_store_delete,
             secret_store_has,

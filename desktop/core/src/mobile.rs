@@ -96,6 +96,16 @@ impl MobileGatewayStore {
         }
         Ok(origin)
     }
+
+    /// Remove the saved origin only on an explicit forget/change-gateway action. Sign-out and
+    /// session expiry touch the browser cookie, never this file.
+    pub fn clear(&self) -> Result<(), String> {
+        match fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("cannot remove {}: {error}", self.path.display())),
+        }
+    }
 }
 
 /// True when a URL is one of the app's bundled asset documents rather than a gateway origin.
@@ -297,5 +307,42 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(is_bundled_asset_url(input), expected, "{input}");
         }
+    }
+
+    #[test]
+    fn saved_origin_survives_session_loss_and_clears_only_explicitly() {
+        let dir = TempDir::new();
+        let store = MobileGatewayStore::new(dir.0.join(MOBILE_GATEWAY_FILE));
+        let origin = store.save("https://home.example.ts.net").unwrap();
+
+        // Sign-out and 401 responses clear the browser session cookie; the saved origin stays
+        // readable, so each cold start still replaces the bundled page with the same gateway.
+        assert_eq!(store.load().unwrap(), Some(origin.clone()));
+        assert_eq!(
+            cold_start_navigation(
+                "http://tauri.localhost/index.html",
+                store.load().unwrap().as_deref()
+            ),
+            Some("https://home.example.ts.net/".to_string())
+        );
+        assert_eq!(
+            cold_start_navigation(
+                "https://home.example.ts.net/",
+                store.load().unwrap().as_deref()
+            ),
+            None
+        );
+
+        // Explicit forget is the only operation that removes the saved address.
+        store.clear().unwrap();
+        assert_eq!(store.load().unwrap(), None);
+        assert_eq!(
+            cold_start_navigation(
+                "http://tauri.localhost/index.html",
+                store.load().unwrap().as_deref()
+            ),
+            None
+        );
+        store.clear().unwrap();
     }
 }
