@@ -22,16 +22,15 @@ import (
 
 // fakeCloudflare is the account the screen talks to: enough of it to see the order the handler works in.
 type fakeCloudflare struct {
-	zones      map[string]remote.Zone
-	zoneErr    error
-	tunnels    []remote.Tunnel
-	records    []remote.DNSRecord
-	nextID     int
-	createdIn  []string
-	deletedIn  []string
-	ingress    remote.Route
-	deleteErr  error
-	deleteWait chan struct{}
+	zones     map[string]remote.Zone
+	zoneErr   error
+	tunnels   []remote.Tunnel
+	records   []remote.DNSRecord
+	nextID    int
+	createdIn []string
+	deletedIn []string
+	ingress   remote.Route
+	deleteErr error
 }
 
 func newCloudflare() *fakeCloudflare {
@@ -106,9 +105,6 @@ func (f *fakeCloudflare) UpdateCNAME(_ context.Context, _ string, record remote.
 }
 
 func (f *fakeCloudflare) DeleteAccessPolicy(_ context.Context, _, app, policy string) error {
-	if f.deleteWait != nil {
-		<-f.deleteWait
-	}
 	f.deletedIn = append(f.deletedIn, "policy:"+app+":"+policy)
 	return f.deleteErr
 }
@@ -128,7 +124,6 @@ type screenOptions struct {
 	remoteTunnelID string
 	runHost        string
 	tokenSeen      *[]string
-	tunnel         func() (string, string)
 }
 
 // screen builds the console's handler with a door that proves the admin, a book with one person, and a fake
@@ -163,7 +158,6 @@ func screenWith(t *testing.T, api *fakeCloudflare, options screenOptions) (http.
 		RemoteActive:   options.remoteActive,
 		RemoteTunnelID: options.remoteTunnelID,
 		RunHost:        options.runHost,
-		Tunnel:         options.tunnel,
 	}
 	return admitted(t, gate), opened, dir
 }
