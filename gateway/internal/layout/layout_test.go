@@ -17,6 +17,7 @@ var names = map[string]string{
 	"settings.json":   Settings(""),
 	"secrets.json":    Secrets(""),
 	"people.json":     People(""),
+	"sessions.json":   Sessions(""),
 	"remote.json":     Remote(""),
 	"update.json":     Update(""),
 	"config.json":     Config(""),
@@ -47,6 +48,9 @@ func TestEachPathIsItsFileInItsFolder(t *testing.T) {
 	}
 	if got := Drafts(State("/i", "team")); got != "/i/state/team/drafts.json" {
 		t.Errorf("Drafts = %s", got)
+	}
+	if got := Sessions("/i"); got != "/i/sessions.json" {
+		t.Errorf("Sessions = %s", got)
 	}
 }
 
