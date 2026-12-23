@@ -35,6 +35,7 @@ import type {
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
+	SessionDevicesAnswer,
 	SessionInfo,
 	ShellSnapshot,
 	SupportBundleReceipt,
@@ -45,7 +46,7 @@ import type {
 	WorkspacesListing,
 	WorkspaceSupportPreview,
 } from "./bridgeContract";
-import { failureMessage, normalizeAttachment, readJson } from "./bridgeWeb";
+import { normalizeAttachment, readJson, responseError } from "./bridgeWeb";
 import { defaultInputCapabilities, normalizeHostCapabilities } from "./capabilities";
 import { normalizeGatewayOrigin } from "./mobileGateway";
 import { isTauriMobileAssetSetup } from "./tauriHost";
@@ -61,6 +62,7 @@ import {
 	parseRemoteEnable,
 	parseRemotePreview,
 	parseRemoteStatus,
+	parseSessionDevicesAnswer,
 	parseSessionInfo,
 } from "./onboardingData";
 import { normalizeProviderAuthPayload } from "./providerData";
@@ -478,7 +480,7 @@ export function createTauriBridge(): AppBridge {
 			`/api/workspaces/${encodeURIComponent(workspace)}/attachments`,
 			{ method: "POST", credentials: "include", body: form },
 		);
-		if (!response.ok) throw new Error(await failureMessage(response));
+		if (!response.ok) throw await responseError(response);
 		return normalizeAttachment(await readJson(response), {
 			name: name === "" ? "file" : name,
 			size: file.size,
@@ -642,8 +644,31 @@ export function createTauriBridge(): AppBridge {
 			if (info === null) throw new Error("gateway: invalid response");
 			return info;
 		},
-		async signIn(): Promise<SessionInfo> {
-			throw new Error("this host signs in with a saved gateway token");
+		async signIn(secret: string): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("sign_in_token", { secret }));
+		},
+		async signInPassword(email: string, password: string): Promise<SessionInfo> {
+			return parseSessionInfo(
+				await tauriInvoke<unknown>("sign_in_password", { email, password }),
+			);
+		},
+		async signInToken(secret: string): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("sign_in_token", { secret }));
+		},
+		async verifySession(password: string): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("verify_session", { password }));
+		},
+		async listSessions(): Promise<SessionDevicesAnswer> {
+			return parseSessionDevicesAnswer(await tauriInvoke<unknown>("session_devices"));
+		},
+		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
+			return parseSessionDevicesAnswer(await tauriInvoke<unknown>("revoke_session", { id }));
+		},
+		async signOutAll(): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("sign_out_all"));
+		},
+		async changePassword(password: string): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("change_password", { password }));
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("redeem_link", { token, password }));

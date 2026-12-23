@@ -1,6 +1,42 @@
-import { describe, expect, it } from "vitest";
-import { createFakeGatewayConfig } from "../../tests/journeys/fake-gateway";
+import { afterEach, describe, expect, it } from "vitest";
+import { createFakeGatewayConfig, initFakeGateway } from "../../tests/journeys/fake-gateway";
 import { defaultHostCapabilities, defaultInputCapabilities } from "../capabilities";
+
+afterEach(() => {
+	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
+	Reflect.deleteProperty(window, "__ACORND_TEST_GATEWAY__");
+});
+
+describe("fake gateway session and account parity", () => {
+	it("offers the same session, password, verify, device and sign-out methods as the preview bridge", async () => {
+		initFakeGateway(createFakeGatewayConfig({ kind: "preview" }));
+		const bridge = window.__ACORND_TEST_BRIDGE__;
+		expect(bridge).toBeDefined();
+		if (bridge === undefined) return;
+		await expect(
+			bridge.signInPassword("ada@example.com", "a long password"),
+		).resolves.toMatchObject({ signedIn: true, verified: true, email: "ada@example.com" });
+		await expect(bridge.verifySession("a long password")).resolves.toMatchObject({
+			verified: true,
+		});
+		const devices = await bridge.listSessions();
+		expect(devices.devices[0]).toMatchObject({
+			id: "dev-this",
+			client: "desktop",
+			current: true,
+		});
+		await expect(bridge.revokeSession("dev-other")).resolves.toMatchObject({
+			devices: [{ id: "dev-this" }],
+		});
+		await expect(bridge.changePassword("another long password")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		await expect(bridge.signOutAll()).resolves.toMatchObject({ signedIn: false });
+		await expect(bridge.signInToken("install-token")).resolves.toMatchObject({
+			signedIn: true,
+		});
+	});
+});
 
 describe("fake gateway host overrides", () => {
 	it("defaults to desktop capabilities and wide layout", () => {

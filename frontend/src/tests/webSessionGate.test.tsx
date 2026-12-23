@@ -141,6 +141,7 @@ describe("web session gate", () => {
 			email: "ada@example.com",
 			name: "Ada",
 			password: "a long enough password",
+			client: "web",
 		});
 	});
 
@@ -197,6 +198,7 @@ describe("web session gate", () => {
 			expect(redeem?.body).toEqual({
 				token: "K7QM2XPD2345ABCD",
 				password: "a fresh long password",
+				client: "web",
 			});
 			expect(calls.every((call) => !call.url.includes("K7QM2XPD2345ABCD"))).toBe(true);
 		},

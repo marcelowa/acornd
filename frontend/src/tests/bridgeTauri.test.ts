@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { LifecycleEvent } from "../bridge";
+import { errorCode, errorSentence, errorStatus, type LifecycleEvent } from "../bridge";
 import { createTauriBridge, normalizeGatewayStore } from "../bridgeTauri";
 
 const tauriMocks = vi.hoisted(() => ({
@@ -479,5 +479,129 @@ describe("Tauri mobile bundle, uploads, notifications and back", () => {
 		expect(handler).toHaveBeenCalledTimes(2);
 		stop();
 		for (const unlisten of unlisteners) expect(unlisten).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("Tauri session, account, device and link commands", () => {
+	const session = {
+		setup: false,
+		email: "ada@example.com",
+		signedIn: true,
+		verified: true,
+	};
+	const devices = {
+		devices: [
+			{
+				id: "dev-1",
+				client: "desktop",
+				label: "Studio",
+				created: "2026-12-01T10:00:00Z",
+				last_seen: "2026-12-23T12:00:00Z",
+				expires_at: "2027-06-21T12:00:00Z",
+				current: true,
+			},
+		],
+	};
+
+	it("invokes every bridge command with its own argument names", async () => {
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			switch (command) {
+				case "sign_in_password":
+				case "sign_in_token":
+				case "verify_session":
+				case "change_password":
+				case "redeem_link":
+					return session;
+				case "session_devices":
+				case "revoke_session":
+					return devices;
+				case "sign_out_all":
+					return { ...session, signedIn: false, email: "" };
+				case "create_invite_link":
+					return {
+						people: [],
+						url: "/invite#ABCDEFGH23456789",
+						code: "ABCD-EFGH-2345-6789",
+						expires: "2026-12-24T12:00:00Z",
+					};
+				case "create_reset_link":
+					return {
+						people: [],
+						url: "/reset#JKMNPRSTUVWXYZ23",
+						code: "JKMN-PRST-UVWX-YZ23",
+						expires: "2026-12-24T12:00:00Z",
+					};
+				case "revoke_person_sessions":
+					return { people: [] };
+				default:
+					throw new Error(`unexpected command ${command}`);
+			}
+		});
+		const bridge = createTauriBridge();
+		await expect(bridge.signInPassword("ada@example.com", "a long password")).resolves.toEqual(
+			session,
+		);
+		await expect(bridge.signInToken("install-token")).resolves.toEqual(session);
+		await expect(bridge.signIn("install-token")).resolves.toEqual(session);
+		await expect(bridge.verifySession("a long password")).resolves.toEqual(session);
+		await expect(bridge.listSessions()).resolves.toEqual(devices);
+		await expect(bridge.revokeSession("dev-2")).resolves.toEqual(devices);
+		await expect(bridge.signOutAll()).resolves.toMatchObject({ signedIn: false });
+		await expect(bridge.changePassword("a new long password")).resolves.toEqual(session);
+		await expect(bridge.redeemLink("ABCD", "a fresh long password")).resolves.toEqual(session);
+		await expect(bridge.createInviteLink("ana@example.com")).resolves.toMatchObject({
+			code: "ABCD-EFGH-2345-6789",
+		});
+		await expect(bridge.createResetLink("ana@example.com")).resolves.toMatchObject({
+			code: "JKMN-PRST-UVWX-YZ23",
+		});
+		await expect(bridge.revokePersonSessions("ana@example.com")).resolves.toEqual({
+			people: [],
+		});
+
+		expect(tauriMocks.invoke.mock.calls).toEqual([
+			["sign_in_password", { email: "ada@example.com", password: "a long password" }],
+			["sign_in_token", { secret: "install-token" }],
+			["sign_in_token", { secret: "install-token" }],
+			["verify_session", { password: "a long password" }],
+			["session_devices", undefined],
+			["revoke_session", { id: "dev-2" }],
+			["sign_out_all", undefined],
+			["change_password", { password: "a new long password" }],
+			["redeem_link", { token: "ABCD", password: "a fresh long password" }],
+			["create_invite_link", { email: "ana@example.com" }],
+			["create_reset_link", { email: "ana@example.com" }],
+			["revoke_person_sessions", { email: "ana@example.com" }],
+		]);
+	});
+
+	it("turns the core JSON step-up envelope into a structured error with code and status", async () => {
+		tauriMocks.invoke.mockRejectedValue(
+			'{"error":"step_up_required","status":403,"message":"confirm your password to continue"}',
+		);
+		const bridge = createTauriBridge();
+		let caught: unknown;
+		try {
+			await bridge.changePassword("a new long password");
+		} catch (error) {
+			caught = error;
+		}
+		expect(errorCode(caught)).toBe("step_up_required");
+		expect(errorStatus(caught)).toBe(403);
+		expect(errorSentence(caught)).toBe("confirm your password to continue");
+	});
+
+	it("keeps a plain sentence error unchanged", async () => {
+		tauriMocks.invoke.mockRejectedValue("gateway: no saved session token in the keychain");
+		const bridge = createTauriBridge();
+		let caught: unknown;
+		try {
+			await bridge.signOutAll();
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBe("gateway: no saved session token in the keychain");
+		expect(errorCode(caught)).toBeUndefined();
+		expect(errorStatus(caught)).toBeUndefined();
 	});
 });

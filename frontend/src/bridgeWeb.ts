@@ -4,6 +4,7 @@ import {
 	defaultInputCapabilities,
 	inputCapabilitiesFromMedia,
 } from "./capabilities";
+import { BridgeError } from "./bridgeContract";
 import type {
 	AgentsData,
 	AppBridge,
@@ -39,6 +40,7 @@ import type {
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
+	SessionDevicesAnswer,
 	SessionInfo,
 	ShellSnapshot,
 	UpdateRelease,
@@ -53,6 +55,7 @@ import {
 	parseRemoteEnable,
 	parseRemotePreview,
 	parseRemoteStatus,
+	parseSessionDevicesAnswer,
 	parseSessionInfo,
 } from "./onboardingData";
 import { normalizeProviderAuthPayload } from "./providerData";
@@ -82,6 +85,10 @@ export const WEB_WIDE_MIN_WIDTH = 900;
 
 const SESSION_PATH = "/api/session";
 const SESSION_TOKEN_PATH = "/api/session/token";
+const SESSION_VERIFY_PATH = "/api/session/verify";
+const SESSION_DEVICES_PATH = "/api/session/devices";
+const SESSION_SIGN_OUT_ALL_PATH = "/api/session/sign-out-all";
+const ACCOUNT_PASSWORD_PATH = "/api/account/password";
 const SETUP_CLAIM_PATH = "/api/setup/claim";
 const LINK_REDEEM_PATH = "/api/links/redeem";
 const WORKSPACES_PATH = "/api/workspaces";
@@ -118,31 +125,55 @@ function answersItsOwnRefusal(path: string): boolean {
 	return (
 		path === SESSION_PATH ||
 		path === SESSION_TOKEN_PATH ||
+		path === SESSION_VERIFY_PATH ||
 		path.startsWith(`${SESSION_PATH}?`) ||
 		path.startsWith("/api/setup/") ||
 		path === LINK_REDEEM_PATH
 	);
 }
 
-export async function failureMessage(response: Response): Promise<string> {
+/**
+ * Turn a non-2xx response into a BridgeError. A JSON refusal carrying an `error` code and a
+ * `message` keeps both: the message is what people read, and code/status let slice 6c detect
+ * `step_up_required` (403). Plain-text refusals keep the exact gateway sentence.
+ */
+export async function responseError(response: Response): Promise<BridgeError> {
 	let text = "";
 	try {
 		text = (await response.text()).trim();
 	} catch {
 		text = "";
 	}
+	let code: string | undefined;
+	let message = "";
 	if (text.startsWith("{")) {
 		try {
 			const parsed: unknown = JSON.parse(text);
 			if (isRecord(parsed)) {
-				const error = textOf(parsed.error) ?? textOf(parsed.message);
-				if (error !== undefined && error !== "") return error;
+				const parsedError = textOf(parsed.error);
+				const parsedMessage = textOf(parsed.message);
+				if (parsedError !== undefined && parsedError !== "") {
+					code = parsedError;
+					message =
+						parsedMessage !== undefined && parsedMessage !== ""
+							? parsedMessage
+							: parsedError;
+				} else if (parsedMessage !== undefined && parsedMessage !== "") {
+					message = parsedMessage;
+				}
 			}
 		} catch {
 			// Not JSON after all; the raw sentence is the answer.
 		}
 	}
-	return text !== "" ? text : response.statusText || `gateway: status ${response.status}`;
+	if (message === "") {
+		message = text !== "" ? text : response.statusText || `gateway: status ${response.status}`;
+	}
+	return new BridgeError(message, { status: response.status, code });
+}
+
+export async function failureMessage(response: Response): Promise<string> {
+	return (await responseError(response)).message;
 }
 
 export async function readJson(response: Response): Promise<unknown> {
@@ -317,7 +348,9 @@ function pageIsHidden(): boolean {
 	);
 }
 
-export function createWebBridge(): AppBridge {
+export type WebSessionClient = "web" | "mobile";
+
+export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge {
 	const capabilities: HostCapabilities = { ...defaultHostCapabilities("web") };
 
 	const layoutHandlers = new Set<(mode: LayoutMode) => void>();
@@ -425,7 +458,7 @@ export function createWebBridge(): AppBridge {
 		}
 		const response = await fetch(path, request);
 		if (response.status === 401 && !answersItsOwnRefusal(path)) notifySessionLost();
-		if (!response.ok) throw new Error(await failureMessage(response));
+		if (!response.ok) throw await responseError(response);
 		return await readJson(response);
 	}
 
@@ -1063,7 +1096,13 @@ export function createWebBridge(): AppBridge {
 			name: string,
 			password: string,
 		): Promise<GatewayInfo> {
-			const raw = await requestPost(SETUP_CLAIM_PATH, { code, email, name, password });
+			const raw = await requestPost(SETUP_CLAIM_PATH, {
+				code,
+				email,
+				name,
+				password,
+				client: clientName,
+			});
 			const record = isRecord(raw) ? raw : {};
 			const personEmail = textOf(record.email)?.trim() || email.trim();
 			resetSessionLost();
@@ -1078,7 +1117,65 @@ export function createWebBridge(): AppBridge {
 			};
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(await requestPost(SESSION_TOKEN_PATH, { secret }));
+			const info = parseSessionInfo(
+				await requestPost(SESSION_TOKEN_PATH, { secret, client: clientName }),
+			);
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
+			}
+			return info;
+		},
+		async signInPassword(email: string, password: string): Promise<SessionInfo> {
+			const info = parseSessionInfo(
+				await requestPost(SESSION_PATH, { email, password, client: clientName }),
+			);
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
+			}
+			return info;
+		},
+		async signInToken(secret: string): Promise<SessionInfo> {
+			const info = parseSessionInfo(
+				await requestPost(SESSION_TOKEN_PATH, { secret, client: clientName }),
+			);
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
+			}
+			return info;
+		},
+		async verifySession(password: string): Promise<SessionInfo> {
+			const info = parseSessionInfo(await requestPost(SESSION_VERIFY_PATH, { password }));
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
+			}
+			return info;
+		},
+		async listSessions(): Promise<SessionDevicesAnswer> {
+			return parseSessionDevicesAnswer(await requestGet(SESSION_DEVICES_PATH));
+		},
+		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
+			const answer = parseSessionDevicesAnswer(
+				await requestJson(`${SESSION_DEVICES_PATH}/${encodeURIComponent(id)}`, {
+					method: "DELETE",
+				}),
+			);
+			if (!answer.devices.some((device) => device.current)) {
+				applyGatewayState("unauthorized", "");
+				notifySessionLost();
+			}
+			return answer;
+		},
+		async signOutAll(): Promise<SessionInfo> {
+			const info = parseSessionInfo(await requestPost(SESSION_SIGN_OUT_ALL_PATH, {}));
+			applyGatewayState("unauthorized", "");
+			return info;
+		},
+		async changePassword(password: string): Promise<SessionInfo> {
+			const info = parseSessionInfo(await requestPost(ACCOUNT_PASSWORD_PATH, { password }));
 			if (info.signedIn) {
 				resetSessionLost();
 				applyGatewayState("connected", info.email);
@@ -1086,7 +1183,9 @@ export function createWebBridge(): AppBridge {
 			return info;
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(await requestPost(LINK_REDEEM_PATH, { token, password }));
+			const info = parseSessionInfo(
+				await requestPost(LINK_REDEEM_PATH, { token, password, client: clientName }),
+			);
 			if (info.signedIn) {
 				resetSessionLost();
 				applyGatewayState("connected", info.email);
@@ -1203,7 +1302,7 @@ export function createWebBridge(): AppBridge {
 				body: form,
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw new Error(await failureMessage(response));
+			if (!response.ok) throw await responseError(response);
 			return normalizeAttachment(await readJson(response), {
 				name,
 				size: bytes.length,
@@ -1219,7 +1318,7 @@ export function createWebBridge(): AppBridge {
 				body: form,
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw new Error(await failureMessage(response));
+			if (!response.ok) throw await responseError(response);
 			return normalizeAttachment(await readJson(response), {
 				name: file.name === "" ? "file" : file.name,
 				size: file.size,
@@ -1461,7 +1560,7 @@ export function createWebBridge(): AppBridge {
 				credentials: "include",
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw new Error(await failureMessage(response));
+			if (!response.ok) throw await responseError(response);
 			const disposition = response.headers.get("content-disposition") ?? "";
 			const filename =
 				contentDispositionFilename(disposition) ?? `acornd-support-${workspace}.tar.gz`;

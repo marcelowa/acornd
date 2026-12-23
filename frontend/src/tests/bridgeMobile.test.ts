@@ -217,3 +217,49 @@ describe("Tauri mobile gateway bridge", () => {
 		]);
 	});
 });
+
+describe("mobile webview password login", () => {
+	it("posts client mobile for password and token login and keeps cookies on same-origin fetch", async () => {
+		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.toString()
+						: input.url;
+			const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+			expect(url === "/api/session" || url === "/api/session/token").toBe(true);
+			expect(body).toMatchObject({ client: "mobile" });
+			return new Response(
+				JSON.stringify({
+					setup: false,
+					email: "ada@example.com",
+					signedIn: true,
+					verified: true,
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const bridge = createMobileBridge();
+		await expect(
+			bridge.signInPassword("ada@example.com", "a long password"),
+		).resolves.toMatchObject({ signedIn: true, email: "ada@example.com" });
+		await expect(bridge.signInToken("install-token")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const first = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+		expect(first[1]).toMatchObject({ method: "POST", credentials: "include" });
+		expect(JSON.parse(String(first[1].body))).toMatchObject({
+			email: "ada@example.com",
+			password: "a long password",
+			client: "mobile",
+		});
+		const second = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+		expect(JSON.parse(String(second[1].body))).toEqual({
+			secret: "install-token",
+			client: "mobile",
+		});
+	});
+});

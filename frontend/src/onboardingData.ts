@@ -5,6 +5,8 @@ import type {
 	RemoteStatus,
 	RemoteStep,
 	RemoteZone,
+	SessionDevice,
+	SessionDevicesAnswer,
 	SessionInfo,
 } from "./bridge";
 
@@ -49,6 +51,34 @@ export function parseSessionInfo(raw: unknown): SessionInfo {
 		signedIn: booleanOf(record.signedIn) ?? false,
 		verified: booleanOf(record.verified) ?? false,
 	};
+}
+
+function parseSessionDevice(raw: unknown): SessionDevice | undefined {
+	if (!isRecord(raw)) return undefined;
+	const id = textOf(raw.id)?.trim();
+	if (id === undefined || id === "") return undefined;
+	return {
+		id,
+		client: textOf(raw.client) ?? "",
+		label: textOf(raw.label) ?? "",
+		created: textOf(raw.created) ?? "",
+		last_seen: textOf(raw.last_seen) ?? "",
+		expires_at: textOf(raw.expires_at) ?? "",
+		current: booleanOf(raw.current) ?? false,
+	};
+}
+
+/** The canonical {"devices":[...]} answer; old duplicate keys are never read. */
+export function parseSessionDevicesAnswer(raw: unknown): SessionDevicesAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const devices: SessionDevice[] = [];
+	if (Array.isArray(record.devices)) {
+		for (const item of record.devices) {
+			const parsed = parseSessionDevice(item);
+			if (parsed !== undefined) devices.push(parsed);
+		}
+	}
+	return { devices };
 }
 
 function parseRemoteStep(raw: unknown): RemoteStep | undefined {

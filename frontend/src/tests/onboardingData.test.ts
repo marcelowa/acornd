@@ -10,6 +10,7 @@ import {
 	parseRemoteEnable,
 	parseRemotePreview,
 	parseRemoteStatus,
+	parseSessionDevicesAnswer,
 	parseSessionInfo,
 	preferredDefaultKey,
 	skipStep,
@@ -124,6 +125,35 @@ describe("onboarding flow helpers", () => {
 			ok: false,
 			status: 302,
 			detail: "redirected",
+		});
+		expect(
+			parseSessionDevicesAnswer({
+				devices: [
+					{
+						id: "dev-1",
+						client: "desktop",
+						label: "Studio",
+						created: "2026-12-01T10:00:00Z",
+						last_seen: "2026-12-23T12:00:00Z",
+						expires_at: "2027-06-21T12:00:00Z",
+						current: true,
+					},
+					{ id: "", client: "web" },
+				],
+				sessions: [{ id: "legacy" }],
+			}),
+		).toEqual({
+			devices: [
+				{
+					id: "dev-1",
+					client: "desktop",
+					label: "Studio",
+					created: "2026-12-01T10:00:00Z",
+					last_seen: "2026-12-23T12:00:00Z",
+					expires_at: "2027-06-21T12:00:00Z",
+					current: true,
+				},
+			],
 		});
 	});
 });

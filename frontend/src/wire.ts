@@ -14,6 +14,25 @@ export interface SessionInfo {
 	verified: boolean;
 }
 
+/** The client label a session records; display metadata only, never authorization. */
+export type SessionClient = "web" | "desktop" | "mobile";
+
+/** One device session row: safe metadata, never the token hash. */
+export interface SessionDevice {
+	id: string;
+	client: string;
+	label: string;
+	created: string;
+	last_seen: string;
+	expires_at: string;
+	current: boolean;
+}
+
+/** The canonical device list answer, {"devices":[...]}. */
+export interface SessionDevicesAnswer {
+	devices: SessionDevice[];
+}
+
 export interface WireContentBlock {
 	type: string;
 	text?: string;

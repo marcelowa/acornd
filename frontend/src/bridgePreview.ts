@@ -35,6 +35,8 @@ import type {
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
+	SessionDevice,
+	SessionDevicesAnswer,
 	SessionInfo,
 	ShellSnapshot,
 	SupportBundleReceipt,
@@ -562,6 +564,26 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		signedIn: true,
 		verified: true,
 	};
+	let previewDevices: SessionDevice[] = [
+		{
+			id: "dev-desktop",
+			client: "desktop",
+			label: "This computer",
+			created: "2026-12-01T10:00:00Z",
+			last_seen: "2026-12-23T12:00:00Z",
+			expires_at: "2027-06-21T12:00:00Z",
+			current: true,
+		},
+		{
+			id: "dev-phone",
+			client: "mobile",
+			label: "Phone",
+			created: "2026-12-10T10:00:00Z",
+			last_seen: "2026-12-22T12:00:00Z",
+			expires_at: "2027-06-20T12:00:00Z",
+			current: false,
+		},
+	];
 	const sessionLostHandlers = new Set<() => void>();
 	function finishPreviewWindow(): void {
 		const params = new URLSearchParams(window.location.search);
@@ -1178,12 +1200,79 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		async signIn(secret: string): Promise<SessionInfo> {
 			const value = secret.trim();
 			if (value === "") throw new Error("Token or setup code is required");
+			if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
 			previewSession = {
 				...previewSession,
 				signedIn: true,
 				verified: true,
 				email: previewSession.email || "marcelo@waisman.dev",
 			};
+			return { ...previewSession };
+		},
+		async signInPassword(email: string, password: string): Promise<SessionInfo> {
+			const address = email.trim();
+			if (address === "" || !address.includes("@")) {
+				throw new Error(`"${email}" is not an email address`);
+			}
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: address,
+			};
+			return { ...previewSession };
+		},
+		async signInToken(secret: string): Promise<SessionInfo> {
+			const value = secret.trim();
+			if (value === "") throw new Error("Token or setup code is required");
+			if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
+			previewSession = {
+				...previewSession,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "marcelo@waisman.dev",
+			};
+			return { ...previewSession };
+		},
+		async verifySession(password: string): Promise<SessionInfo> {
+			if (password === "") throw new Error("a password is required");
+			if (password.toLowerCase() === "wrong") throw new Error("that password was not right");
+			previewSession = { ...previewSession, verified: true };
+			return { ...previewSession };
+		},
+		async listSessions(): Promise<SessionDevicesAnswer> {
+			return previewClone({ devices: previewDevices });
+		},
+		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
+			const target = previewDevices.find((device) => device.id === id);
+			if (target === undefined) throw new Error("this session is not here");
+			previewDevices = previewDevices.filter((device) => device.id !== id);
+			if (target.current) {
+				previewSession = {
+					...previewSession,
+					signedIn: false,
+					verified: false,
+					email: "",
+				};
+			}
+			return previewClone({ devices: previewDevices });
+		},
+		async signOutAll(): Promise<SessionInfo> {
+			previewDevices = [];
+			previewSession = { ...previewSession, signedIn: false, verified: false, email: "" };
+			return { ...previewSession };
+		},
+		async changePassword(password: string): Promise<SessionInfo> {
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
+			if (password.toLowerCase() === "password1234") {
+				throw new Error("choose a password that is not in the common-password list");
+			}
 			return { ...previewSession };
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {

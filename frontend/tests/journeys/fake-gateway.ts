@@ -37,6 +37,8 @@ import type {
 	SecretsAnswer,
 	SecretAnswerInput,
 	SecretMeta,
+	SessionDevice,
+	SessionDevicesAnswer,
 	SessionInfo,
 	SlashCommand,
 	ShellSnapshot,
@@ -144,6 +146,7 @@ export interface FakeSessionConfig {
 	probeError?: string | undefined;
 	linkEmail?: string;
 	linkError?: string;
+	devices?: SessionDevice[] | undefined;
 }
 
 export interface FakeClaimErrors {
@@ -942,11 +945,52 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 	let sessionSignedIn = config.session.signedIn ?? false;
 	let sessionVerified = sessionSignedIn;
 	let sessionClaimed = config.session.claimed ?? false;
+	let sessionDevices: SessionDevice[] = clone(
+		config.session.devices ?? [
+			{
+				id: "dev-this",
+				client: "desktop",
+				label: "This computer",
+				created: "2026-12-01T10:00:00Z",
+				last_seen: "2026-12-23T12:00:00Z",
+				expires_at: "2027-06-21T12:00:00Z",
+				current: true,
+			},
+			{
+				id: "dev-other",
+				client: "mobile",
+				label: "Phone",
+				created: "2026-12-10T10:00:00Z",
+				last_seen: "2026-12-22T12:00:00Z",
+				expires_at: "2027-06-20T12:00:00Z",
+				current: false,
+			},
+		],
+	);
 	const setupCode = config.session.setupCode ?? "K7QM-2XPD";
 	const slashCommands: SlashCommand[] = clone(config.commands ?? []);
 
 	function clone<T>(value: T): T {
 		return JSON.parse(JSON.stringify(value)) as T;
+	}
+
+	function sessionDocument(): SessionInfo {
+		return {
+			setup: sessionSetup,
+			email: sessionEmail,
+			signedIn: sessionSignedIn,
+			verified: sessionVerified,
+		};
+	}
+
+	async function acceptToken(secret: string): Promise<SessionInfo> {
+		const value = secret.trim();
+		if (value === "") throw new Error(config.connectErrors.tokenRequired);
+		if (value.toLowerCase() === "wrong") throw new Error(config.connectErrors.badToken);
+		sessionSignedIn = true;
+		sessionVerified = true;
+		if (sessionEmail === "") sessionEmail = config.email;
+		return sessionDocument();
 	}
 
 	function record(method: string, ...args: unknown[]): void {
@@ -2287,18 +2331,66 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
 			record("sign_in", { secret });
-			const value = secret.trim();
-			if (value === "") throw new Error(config.connectErrors.tokenRequired);
-			if (value.toLowerCase() === "wrong") throw new Error(config.connectErrors.badToken);
+			return await acceptToken(secret);
+		},
+		async signInPassword(email: string, password: string): Promise<SessionInfo> {
+			record("sign_in_password", { email, password });
+			const address = email.trim();
+			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+				throw new Error(`"${address}" is not an email address`);
+			}
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
+			sessionSetup = false;
 			sessionSignedIn = true;
 			sessionVerified = true;
-			if (sessionEmail === "") sessionEmail = config.email;
-			return {
-				setup: sessionSetup,
-				email: sessionEmail,
-				signedIn: sessionSignedIn,
-				verified: sessionVerified,
-			};
+			sessionEmail = address;
+			return sessionDocument();
+		},
+		async signInToken(secret: string): Promise<SessionInfo> {
+			record("sign_in_token", { secret });
+			return await acceptToken(secret);
+		},
+		async verifySession(password: string): Promise<SessionInfo> {
+			record("verify_session", { password });
+			if (password === "") throw new Error("a password is required");
+			if (password.toLowerCase() === "wrong") {
+				throw new Error("that password was not right");
+			}
+			sessionVerified = true;
+			return sessionDocument();
+		},
+		async listSessions(): Promise<SessionDevicesAnswer> {
+			record("session_devices");
+			return clone({ devices: sessionDevices });
+		},
+		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
+			record("revoke_session", { id });
+			const target = sessionDevices.find((device) => device.id === id);
+			if (target === undefined) throw new Error("no such session");
+			sessionDevices = sessionDevices.filter((device) => device.id !== id);
+			if (target.current) {
+				sessionSignedIn = false;
+				sessionVerified = false;
+				sessionEmail = "";
+			}
+			return clone({ devices: sessionDevices });
+		},
+		async signOutAll(): Promise<SessionInfo> {
+			record("sign_out_all");
+			sessionDevices = [];
+			sessionSignedIn = false;
+			sessionVerified = false;
+			sessionEmail = "";
+			return sessionDocument();
+		},
+		async changePassword(password: string): Promise<SessionInfo> {
+			record("change_password", { password });
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
+			return sessionDocument();
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
 			record("redeem_link", { token, password });
@@ -4089,6 +4181,7 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 			setupCode: options.session?.setupCode ?? "K7QM-2XPD",
 			claimed: options.session?.claimed ?? false,
 			probeError: options.session?.probeError,
+			...(options.session?.devices === undefined ? {} : { devices: options.session.devices }),
 		},
 		claimErrors: {
 			wrongCode:

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GatewayEvent, LifecycleEvent } from "../bridge";
+import {
+	errorCode,
+	errorSentence,
+	errorStatus,
+	type GatewayEvent,
+	type LifecycleEvent,
+} from "../bridge";
 import { createWebBridge, SseParser, WEB_WIDE_MIN_WIDTH } from "../bridgeWeb";
 import { defaultHostCapabilities } from "../capabilities";
 
@@ -268,8 +274,9 @@ describe("session, claim and cookies", () => {
 			email: "ada@example.com",
 			name: "Ada",
 			password: "a long password",
+			client: "web",
 		});
-		expect(bodyOf(calls[2])).toEqual({ secret: "install-token" });
+		expect(bodyOf(calls[2])).toEqual({ secret: "install-token", client: "web" });
 		expect(window.localStorage.length).toBe(0);
 	});
 
@@ -681,7 +688,126 @@ describe("link redemption and People link routes", () => {
 		expect(bodyOf(calls[0])).toEqual({
 			token: "ABCDEFGH23456789",
 			password: "a long password",
+			client: "web",
 		});
+	});
+});
+
+describe("session, account and device bridge methods", () => {
+	const session = {
+		setup: false,
+		email: "ada@example.com",
+		signedIn: true,
+		verified: true,
+	};
+	const devices = {
+		devices: [
+			{
+				id: "dev 1",
+				client: "desktop",
+				label: "Studio",
+				created: "2026-12-01T10:00:00Z",
+				last_seen: "2026-12-23T12:00:00Z",
+				expires_at: "2027-06-21T12:00:00Z",
+				current: true,
+			},
+		],
+		sessions: [{ id: "legacy-duplicate" }],
+	};
+
+	it("signs in by password and token, verifies, lists devices, revokes, signs out all and changes password", async () => {
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/session" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/token" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/verify" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/devices" && method === "GET") return jsonResponse(devices);
+			if (url === "/api/session/devices/dev%202" && method === "DELETE") {
+				return jsonResponse({ devices: devices.devices });
+			}
+			if (url === "/api/session/sign-out-all" && method === "POST") {
+				return jsonResponse({ ...session, signedIn: false, email: "" });
+			}
+			if (url === "/api/account/password" && method === "POST") return jsonResponse(session);
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.signInPassword("ada@example.com", "a long password")).resolves.toEqual(
+			session,
+		);
+		await expect(bridge.signInToken("install-token")).resolves.toEqual(session);
+		await expect(bridge.verifySession("a long password")).resolves.toEqual(session);
+		await expect(bridge.listSessions()).resolves.toEqual({ devices: devices.devices });
+		await expect(bridge.revokeSession("dev 2")).resolves.toEqual({ devices: devices.devices });
+		await expect(bridge.signOutAll()).resolves.toMatchObject({ signedIn: false });
+		await expect(bridge.changePassword("a new long password")).resolves.toEqual(session);
+
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/session",
+			"POST /api/session/token",
+			"POST /api/session/verify",
+			"GET /api/session/devices",
+			"DELETE /api/session/devices/dev%202",
+			"POST /api/session/sign-out-all",
+			"POST /api/account/password",
+		]);
+		expect(bodyOf(calls[0])).toEqual({
+			email: "ada@example.com",
+			password: "a long password",
+			client: "web",
+		});
+		expect(bodyOf(calls[1])).toEqual({ secret: "install-token", client: "web" });
+		expect(bodyOf(calls[2])).toEqual({ password: "a long password" });
+		expect(bodyOf(calls[5])).toEqual({});
+		expect(bodyOf(calls[6])).toEqual({ password: "a new long password" });
+		for (const call of calls) expect(call.init?.credentials).toBe("include");
+	});
+
+	it("exposes step_up_required with status 403 and keeps the server message", async () => {
+		installFetch(() => {
+			return new Response(
+				JSON.stringify({
+					error: "step_up_required",
+					message:
+						"confirm your password to continue: this action needs a recent sign-in",
+				}),
+				{ status: 403, headers: { "content-type": "application/json" } },
+			);
+		});
+		const bridge = createWebBridge();
+		let caught: unknown;
+		try {
+			await bridge.changePassword("a new long password");
+		} catch (error) {
+			caught = error;
+		}
+		expect(errorCode(caught)).toBe("step_up_required");
+		expect(errorStatus(caught)).toBe(403);
+		expect(errorSentence(caught)).toBe(
+			"confirm your password to continue: this action needs a recent sign-in",
+		);
+	});
+
+	it("keeps verify password failures from marking the session lost and reports a revoked current device", async () => {
+		const currentLost = vi.fn();
+		let mode: "verify" | "revoke" = "verify";
+		installFetch((url) => {
+			if (mode === "verify") return textResponse("that password was not right", 401);
+			if (url === "/api/session/devices/dev-1") {
+				return jsonResponse({ devices: [] });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		const off = await bridge.onSessionLost(currentLost);
+		await expect(bridge.verifySession("wrong password")).rejects.toThrow(
+			"that password was not right",
+		);
+		expect(currentLost).not.toHaveBeenCalled();
+		mode = "revoke";
+		await expect(bridge.revokeSession("dev-1")).resolves.toEqual({ devices: [] });
+		expect(currentLost).toHaveBeenCalledTimes(1);
+		off();
 	});
 });
 

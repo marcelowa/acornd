@@ -1,6 +1,60 @@
-import type { SessionInfo, WireView } from "./wire";
+import type { SessionDevicesAnswer, SessionInfo, WireView } from "./wire";
 
-export type { SessionInfo } from "./wire";
+export type { SessionClient, SessionDevice, SessionDevicesAnswer, SessionInfo } from "./wire";
+
+function errorRecord(error: unknown): Record<string, unknown> | null {
+	if (typeof error === "object" && error !== null) {
+		return error as Record<string, unknown>;
+	}
+	if (typeof error === "string" && error.trim().startsWith("{")) {
+		try {
+			const parsed: unknown = JSON.parse(error);
+			if (typeof parsed === "object" && parsed !== null) {
+				return parsed as Record<string, unknown>;
+			}
+		} catch {
+			// A plain sentence that happens to start with a brace is not an encoded error.
+		}
+	}
+	return null;
+}
+
+/**
+ * A request refusal with the gateway's machine-readable code and HTTP status when it sent one.
+ * Slice 6c intercepts code "step_up_required" with status 403 to open the verify dialog.
+ */
+export class BridgeError extends Error {
+	readonly status: number | undefined;
+	readonly code: string | undefined;
+
+	constructor(
+		message: string,
+		options: { status?: number | undefined; code?: string | undefined } = {},
+	) {
+		super(message);
+		this.name = "BridgeError";
+		this.status = options.status;
+		this.code = options.code;
+	}
+}
+
+export function errorCode(error: unknown): string | undefined {
+	if (error instanceof BridgeError) return error.code;
+	const record = errorRecord(error);
+	if (record === null) return undefined;
+	if (typeof record.code === "string" && record.code !== "") return record.code;
+	if (typeof record.error === "string" && record.error !== "") return record.error;
+	return undefined;
+}
+
+export function errorStatus(error: unknown): number | undefined {
+	if (error instanceof BridgeError) return error.status;
+	const record = errorRecord(error);
+	if (record === null) return undefined;
+	return typeof record.status === "number" && Number.isFinite(record.status)
+		? record.status
+		: undefined;
+}
 
 export type WindowName = "settings" | "workspaces" | "runs" | "gateways" | "onboarding";
 
@@ -578,6 +632,13 @@ export interface AppBridge {
 		password: string,
 	): Promise<GatewayInfo>;
 	signIn(secret: string): Promise<SessionInfo>;
+	signInPassword(email: string, password: string): Promise<SessionInfo>;
+	signInToken(secret: string): Promise<SessionInfo>;
+	verifySession(password: string): Promise<SessionInfo>;
+	listSessions(): Promise<SessionDevicesAnswer>;
+	revokeSession(id: string): Promise<SessionDevicesAnswer>;
+	signOutAll(): Promise<SessionInfo>;
+	changePassword(password: string): Promise<SessionInfo>;
 	redeemLink(token: string, password: string): Promise<SessionInfo>;
 	signOut(): Promise<SessionInfo>;
 	onSessionLost(handler: () => void): Promise<() => void>;

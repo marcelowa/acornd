@@ -133,3 +133,58 @@ describe("preview bridge releases", () => {
 		});
 	});
 });
+
+describe("preview bridge session and account parity", () => {
+	it("signs in by password or token, verifies, lists and revokes devices, signs out all and changes password", async () => {
+		const bridge = createPreviewBridge();
+		await expect(
+			bridge.signInPassword("ada@example.com", "a long password"),
+		).resolves.toMatchObject({ signedIn: true, verified: true, email: "ada@example.com" });
+		const listed = await bridge.listSessions();
+		expect(listed.devices[0]).toMatchObject({
+			id: "dev-desktop",
+			client: "desktop",
+			current: true,
+		});
+		expect(listed.devices[0]).toHaveProperty("label");
+		expect(listed.devices[0]).toHaveProperty("created");
+		expect(listed.devices[0]).toHaveProperty("last_seen");
+		expect(listed.devices[0]).toHaveProperty("expires_at");
+		await expect(bridge.verifySession("wrong")).rejects.toThrow("not right");
+		await expect(bridge.verifySession("a long password")).resolves.toMatchObject({
+			verified: true,
+		});
+		const afterOther = await bridge.revokeSession("dev-phone");
+		expect(afterOther.devices.map((device) => device.id)).toEqual(["dev-desktop"]);
+		await expect(bridge.changePassword("another long password")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const afterCurrent = await bridge.revokeSession("dev-desktop");
+		expect(afterCurrent.devices).toEqual([]);
+		await expect(bridge.probeGateway("https://example.ts.net")).resolves.toMatchObject({
+			signedIn: false,
+		});
+
+		await expect(bridge.signInToken("install-token")).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.signIn("install-token")).resolves.toMatchObject({ signedIn: true });
+		await expect(bridge.signOutAll()).resolves.toMatchObject({
+			signedIn: false,
+			verified: false,
+		});
+		await expect(bridge.listSessions()).resolves.toEqual({ devices: [] });
+	});
+
+	it("rejects an empty email or short password like the gateway", async () => {
+		const bridge = createPreviewBridge();
+		await expect(bridge.signInPassword("", "a long password")).rejects.toThrow(
+			"is not an email address",
+		);
+		await expect(bridge.signInPassword("ada@example.com", "short")).rejects.toThrow(
+			"at least 12",
+		);
+		await expect(bridge.changePassword("short")).rejects.toThrow("at least 12");
+	});
+});
