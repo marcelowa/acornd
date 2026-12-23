@@ -486,7 +486,7 @@ describe("HTTP bridge routes and bodies", () => {
 				return jsonResponse({ current: "v1", latest: "v2", available: true });
 			}
 			if (url === "/api/remote") {
-				return jsonResponse({ configured: false, tokenStored: false });
+				return jsonResponse({ configured: false });
 			}
 			if (url === "/api/remote/preview") {
 				return jsonResponse({ zones: [{ name: "a.app", id: "z1", accountId: "a1" }] });
@@ -496,10 +496,11 @@ describe("HTTP bridge routes and bodies", () => {
 			}
 			if (url === "/api/remote/enable") return jsonResponse({ restarting: true });
 			if (url === "/api/remote/check") {
-				return jsonResponse({ guarded: true, status: 302, keys: true, detail: "ok" });
-			}
-			if (url === "/api/remote/forget-token") {
-				return jsonResponse({ configured: true, tokenStored: false });
+				return jsonResponse({
+					ok: true,
+					status: 200,
+					detail: "the hostname answers as this acornd",
+				});
 			}
 			if (url === "/api/defaults/model" || url.includes("/default-")) {
 				return jsonResponse({
@@ -578,8 +579,11 @@ describe("HTTP bridge routes and bodies", () => {
 			bridge.remoteApply("console.example.com", "example.com", "cf-token"),
 		).resolves.toMatchObject({ configured: true, restartRequired: true });
 		await expect(bridge.remoteEnable()).resolves.toEqual({ restarting: true });
-		await expect(bridge.remoteCheck()).resolves.toMatchObject({ guarded: true });
-		await expect(bridge.remoteForgetToken()).resolves.toMatchObject({ tokenStored: false });
+		await expect(bridge.remoteCheck()).resolves.toEqual({
+			ok: true,
+			status: 200,
+			detail: "the hostname answers as this acornd",
+		});
 
 		const lines = calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`);
 		expect(lines).toContain("PUT /api/providers/allowlist");
@@ -589,7 +593,7 @@ describe("HTTP bridge routes and bodies", () => {
 		expect(lines).toContain("DELETE /api/secrets/GLOBAL");
 		expect(lines).toContain("POST /api/people/ada%40example.com/can_create");
 		expect(lines).toContain("POST /api/update/settings");
-		expect(lines).toContain("POST /api/remote/forget-token");
+		expect(lines).not.toContain("POST /api/remote/forget-token");
 		const updateApply = calls.filter(
 			(call) => call.url === "/api/update/apply" && call.init?.method === "POST",
 		);

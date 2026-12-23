@@ -493,22 +493,16 @@ fn remote_apply(
     state.shell.remote_apply(&hostname, &zone, &token)
 }
 
-/// Turn on the recorded remote door.
+/// Turn on the recorded remote tunnel.
 #[tauri::command(async)]
 fn remote_enable(state: State<'_, AppState>) -> Result<Value, String> {
     state.shell.remote_enable()
 }
 
-/// Check the recorded remote door from outside.
+/// Check the recorded remote hostname from outside.
 #[tauri::command(async)]
 fn remote_check(state: State<'_, AppState>) -> Result<Value, String> {
     state.shell.remote_check()
-}
-
-/// Forget the stored Cloudflare API token.
-#[tauri::command(async)]
-fn remote_forget_token(state: State<'_, AppState>) -> Result<Value, String> {
-    state.shell.remote_forget_token()
 }
 
 /// Read one workspace's state document from the active gateway.
@@ -1650,7 +1644,6 @@ pub fn run() {
             remote_apply,
             remote_enable,
             remote_check,
-            remote_forget_token,
             load_workspace,
             list_workspaces,
             workspace_status,

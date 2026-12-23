@@ -1121,9 +1121,6 @@ export function createWebBridge(): AppBridge {
 		async remoteCheck(): Promise<DoorReport> {
 			return parseDoorReport(await requestPost("/api/remote/check", {}));
 		},
-		async remoteForgetToken(): Promise<RemoteStatus> {
-			return parseRemoteStatus(await requestPost("/api/remote/forget-token", {}));
-		},
 		async onboardingDone(): Promise<void> {
 			for (const handler of [...onboardingHandlers]) handler();
 		},

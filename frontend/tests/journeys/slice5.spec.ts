@@ -244,11 +244,9 @@ test("complete onboarding connects a provider, allows models, sets a default and
 		freshOnboardingOptions({
 			remote: {
 				check: {
-					guarded: true,
-					status: 302,
-					login: "https://acornd.cloudflareaccess.com/cdn-cgi/access/login?kid=audience-acornd",
-					keys: true,
-					detail: "guarded",
+					ok: true,
+					status: 200,
+					detail: "the hostname answers as this acornd",
 				},
 			},
 			providerAuthScripts: {
@@ -274,11 +272,8 @@ test("complete onboarding connects a provider, allows models, sets a default and
 	await connectAndClaim(popup, "https://fresh.example.ts.net");
 	await expect(popup.getByRole("heading", { name: "Remote access" })).toBeVisible();
 
-	await popup.getByLabel("API token").fill("cf-token");
+	await popup.getByTestId("onboarding-remote-token").fill("cf-token");
 	await popup.getByTestId("onboarding-remote-preview").click();
-	await expect(popup.getByTestId("onboarding-remote-team-domain")).toContainText(
-		"acornd.cloudflareaccess.com",
-	);
 	await expect(popup.getByTestId("onboarding-remote-zone")).toHaveValue("acornd.app");
 	await popup.getByLabel("Hostname").fill("console");
 	await expect(popup.getByTestId("onboarding-remote-answer")).toHaveText(
@@ -286,27 +281,23 @@ test("complete onboarding connects a provider, allows models, sets a default and
 	);
 	await popup.getByTestId("onboarding-remote-apply").click();
 	await expect(popup.getByTestId("onboarding-remote-steps")).toContainText("tunnel");
-	await expect(popup.getByTestId("onboarding-remote-steps")).toContainText("application");
+	await expect(popup.getByTestId("onboarding-remote-steps")).toContainText("dns");
 	await expect(popup.getByTestId("onboarding-remote-status-hostname")).toHaveText(
 		"console.acornd.app",
 	);
 
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(popup)).some((call) => call.method === "remote_enable"),
-		)
-		.toBe(true);
+	await expect(popup.getByTestId("onboarding-remote-enable")).toBeVisible();
+	await popup.getByTestId("onboarding-remote-enable").click();
 	await expect(popup.getByTestId("onboarding-remote-restarting")).toBeVisible();
 	await expect(popup.getByTestId("onboarding-remote-enable")).toHaveCount(0);
 	await popup.getByTestId("onboarding-remote-check").click();
-	await expect(popup.getByTestId("onboarding-remote-check-result")).toContainText("guarded");
-	await expect(popup.getByTestId("onboarding-remote-check-result")).toContainText("302");
 	await expect(popup.getByTestId("onboarding-remote-check-result")).toContainText(
-		"keys reachable",
+		"the hostname answers as this acornd",
 	);
-	await popup.getByTestId("onboarding-remote-forget").click();
-	await expect(popup.getByText("not stored")).toBeVisible();
-	await expect(popup.getByTestId("onboarding-remote-forget")).toHaveCount(0);
+	await expect(popup.getByTestId("onboarding-remote-check-result")).toContainText("200");
+	await expect(popup.getByTestId("onboarding-remote-check-result")).toContainText(
+		"answers as acornd",
+	);
 	await popup.getByTestId("onboarding-remote-continue").click();
 
 	await expect(popup.getByRole("heading", { name: "Connect a provider" })).toBeVisible();
@@ -387,7 +378,7 @@ test("shows remote preview gateway errors inline and lets Skip continue", async 
 		page,
 		freshOnboardingOptions({
 			remote: {
-				previewError: "Cloudflare said: token lacks Access: Apps and Policies Edit",
+				previewError: "Cloudflare said: token lacks Account · Cloudflare Tunnel · Edit",
 			},
 		}),
 	);
@@ -395,10 +386,10 @@ test("shows remote preview gateway errors inline and lets Skip continue", async 
 	const popup = await openOnboardingFromMain(page);
 	await connectAndClaim(popup, "https://fresh.example.ts.net");
 	await expect(popup.getByRole("heading", { name: "Remote access" })).toBeVisible();
-	await popup.getByLabel("API token").fill("bad-token");
+	await popup.getByTestId("onboarding-remote-token").fill("bad-token");
 	await popup.getByTestId("onboarding-remote-preview").click();
 	await expect(popup.getByTestId("onboarding-remote-error")).toHaveText(
-		"Cloudflare said: token lacks Access: Apps and Policies Edit",
+		"Cloudflare said: token lacks Account · Cloudflare Tunnel · Edit",
 	);
 	await popup.getByRole("button", { name: "Skip" }).click();
 	await expect(popup.getByRole("heading", { name: "Connect a provider" })).toBeVisible();
@@ -415,7 +406,7 @@ test("shows remote apply gateway errors inline and stays on the door form", asyn
 	const popup = await openOnboardingFromMain(page);
 	await connectAndClaim(popup, "https://fresh.example.ts.net");
 	await expect(popup.getByRole("heading", { name: "Remote access" })).toBeVisible();
-	await popup.getByLabel("API token").fill("cf-token");
+	await popup.getByTestId("onboarding-remote-token").fill("cf-token");
 	await popup.getByTestId("onboarding-remote-preview").click();
 	await expect(popup.getByTestId("onboarding-remote-zone")).toHaveValue("acornd.app");
 	await popup.getByLabel("Hostname").fill("console");

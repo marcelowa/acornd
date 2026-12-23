@@ -1115,24 +1115,16 @@ impl GatewayService {
             .map_err(|error| error.to_string())
     }
 
-    /// Enable the recorded remote door with the active client.
+    /// Enable the recorded remote tunnel with the active client.
     pub fn remote_enable(&self) -> Result<Value, String> {
         let client = self.active_client()?;
         client.remote_enable().map_err(|error| error.to_string())
     }
 
-    /// Check the recorded remote door with the active client.
+    /// Check the recorded remote hostname with the active client.
     pub fn remote_check(&self) -> Result<Value, String> {
         let client = self.active_client()?;
         client.remote_check().map_err(|error| error.to_string())
-    }
-
-    /// Forget the stored Cloudflare token with the active client.
-    pub fn remote_forget_token(&self) -> Result<Value, String> {
-        let client = self.active_client()?;
-        client
-            .remote_forget_token()
-            .map_err(|error| error.to_string())
     }
 
     /// Create a workspace with the listing body the gateway accepts.

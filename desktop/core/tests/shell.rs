@@ -2220,12 +2220,8 @@ fn remote_commands_require_connection_and_preserve_errors_with_cookie_auth() {
     );
     assert_eq!(service.remote_enable(), Err(NOT_CONNECTED.to_string()));
     assert_eq!(service.remote_check(), Err(NOT_CONNECTED.to_string()));
-    assert_eq!(
-        service.remote_forget_token(),
-        Err(NOT_CONNECTED.to_string())
-    );
 
-    let sentence = "there is no door to check yet: make it first";
+    let sentence = "there is no tunnel to check yet: make it first";
     let gateway = FakeGateway::start(move |request| {
         let cookie_ok = request.header("cookie").as_deref() == Some("acornd_session=cookie-a");
         if !cookie_ok {
@@ -2240,17 +2236,12 @@ fn remote_commands_require_connection_and_preserve_errors_with_cookie_auth() {
                 Reply::json("200 OK", r#"{"workspaces":[],"engines":[]}"#)
             }
             ("GET", "/api/remote") => Reply::json("200 OK", r#"{"configured":true}"#),
-            ("POST", "/api/remote/preview") => {
-                Reply::json("200 OK", r#"{"zones":[],"teamDomain":""}"#)
-            }
+            ("POST", "/api/remote/preview") => Reply::json("200 OK", r#"{"zones":[]}"#),
             ("POST", "/api/remote/apply") => {
                 Reply::json("200 OK", r#"{"configured":true,"steps":[]}"#)
             }
             ("POST", "/api/remote/enable") => Reply::json("200 OK", r#"{"restarting":true}"#),
             ("POST", "/api/remote/check") => Reply::text("409 Conflict", sentence),
-            ("POST", "/api/remote/forget-token") => {
-                Reply::json("200 OK", r#"{"tokenStored":false}"#)
-            }
             _ => Reply::text("404 Not Found", "no route"),
         }
     });
@@ -2279,7 +2270,7 @@ fn remote_commands_require_connection_and_preserve_errors_with_cookie_auth() {
     );
     assert_eq!(
         service.remote_preview("cf-token").expect("preview"),
-        serde_json::json!({"zones": [], "teamDomain": ""})
+        serde_json::json!({"zones": []})
     );
     assert_eq!(
         service
@@ -2292,10 +2283,6 @@ fn remote_commands_require_connection_and_preserve_errors_with_cookie_auth() {
         serde_json::json!({"restarting": true})
     );
     assert_eq!(service.remote_check(), Err(sentence.to_string()));
-    assert_eq!(
-        service.remote_forget_token().expect("forget token"),
-        serde_json::json!({"tokenStored": false})
-    );
 
     let requests = gateway.requests();
     for request in &requests {

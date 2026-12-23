@@ -94,12 +94,9 @@ export interface RemoteStep {
 
 export interface RemoteStatus {
 	configured: boolean;
-	tokenStored?: boolean | undefined;
 	hostname?: string | undefined;
 	zoneId?: string | undefined;
 	accountId?: string | undefined;
-	teamDomain?: string | undefined;
-	audience?: string | undefined;
 	updated?: string | undefined;
 	tunnelId?: string | undefined;
 	tunnel?: string | undefined;
@@ -116,7 +113,6 @@ export interface RemoteZone {
 
 export interface RemotePreview {
 	zones: RemoteZone[];
-	teamDomain?: string | undefined;
 }
 
 export interface RemoteEnableResult {
@@ -124,10 +120,8 @@ export interface RemoteEnableResult {
 }
 
 export interface DoorReport {
-	guarded: boolean;
+	ok: boolean;
 	status: number;
-	login?: string | undefined;
-	keys: boolean;
 	detail: string;
 }
 
@@ -592,7 +586,6 @@ export interface AppBridge {
 	remoteApply(hostname: string, zone: string, token: string): Promise<RemoteStatus>;
 	remoteEnable(): Promise<RemoteEnableResult>;
 	remoteCheck(): Promise<DoorReport>;
-	remoteForgetToken(): Promise<RemoteStatus>;
 	onboardingDone(): Promise<void>;
 	closeWindow(): Promise<void>;
 	onOnboardingFinished(handler: () => void): Promise<() => void>;

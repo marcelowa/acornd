@@ -4,9 +4,6 @@ import {
 	allowedChoicesFromSelection,
 	completeHostname,
 	defaultModelKey,
-	doorPublished,
-	doorReportKeys,
-	doorReportState,
 	linkTokenFromLocation,
 	nextStep,
 	parseDoorReport,
@@ -81,10 +78,15 @@ describe("onboarding flow helpers", () => {
 					{ name: "dns", created: false, moved: true, detail: "kept" },
 				],
 			}),
-		).toMatchObject({
+		).toEqual({
 			configured: true,
-			tokenStored: true,
 			hostname: "console.acornd.app",
+			zoneId: undefined,
+			accountId: undefined,
+			updated: undefined,
+			tunnelId: undefined,
+			tunnel: undefined,
+			tunnelDetail: undefined,
 			restartRequired: true,
 			steps: [
 				{ name: "tunnel", created: true },
@@ -97,31 +99,32 @@ describe("onboarding flow helpers", () => {
 					{ name: "acornd.app", id: "z1", accountId: "a1" },
 					{ name: "", id: "z2" },
 				],
-				teamDomain: "acornd.cloudflareaccess.com",
+				teamDomain: "old.cloudflareaccess.com",
 			}),
 		).toEqual({
 			zones: [{ name: "acornd.app", id: "z1", accountId: "a1" }],
-			teamDomain: "acornd.cloudflareaccess.com",
 		});
 		expect(parseRemoteEnable({ restarting: true })).toEqual({ restarting: true });
 		expect(parseRemoteEnable(null)).toEqual({ restarting: false });
 		expect(
 			parseDoorReport({
+				ok: true,
+				status: 200,
 				guarded: true,
-				status: 302,
 				keys: true,
-				detail: "guarded",
+				login: "https://old.cloudflareaccess.com",
+				detail: "the hostname answers as this acornd",
 			}),
-		).toEqual({ guarded: true, status: 302, login: undefined, keys: true, detail: "guarded" });
-		expect(doorReportState({ guarded: true, status: 302, keys: true, detail: "" })).toBe(
-			"guarded · 302",
-		);
-		expect(doorReportState({ guarded: false, status: 200, keys: false, detail: "" })).toBe(
-			"not guarded · 200",
-		);
-		expect(doorReportKeys({ guarded: true, status: 302, keys: false, detail: "" })).toBe(
-			"keys unreachable",
-		);
+		).toEqual({
+			ok: true,
+			status: 200,
+			detail: "the hostname answers as this acornd",
+		});
+		expect(parseDoorReport({ ok: false, status: 302, detail: "redirected" })).toEqual({
+			ok: false,
+			status: 302,
+			detail: "redirected",
+		});
 	});
 });
 
@@ -177,28 +180,7 @@ describe("onboarding model allowlist helpers", () => {
 	});
 });
 
-describe("the door's publish check and connector line", () => {
-	const audience = "abc123";
-	it("reads the application audience out of Cloudflare's login redirect", () => {
-		expect(
-			doorPublished(
-				"https://team.cloudflareaccess.com/cdn-cgi/access/login/console.example.com?kid=abc123&redirect_url=%2F",
-				audience,
-			),
-		).toBe(true);
-		expect(
-			doorPublished(
-				"https://team.cloudflareaccess.com/cdn-cgi/access/login/console.example.com?kid=someone-else",
-				audience,
-			),
-		).toBe(false);
-		expect(doorPublished(undefined, audience)).toBe(false);
-		expect(doorPublished("https://team.cloudflareaccess.com/login", audience)).toBe(false);
-		expect(doorPublished("https://team.cloudflareaccess.com/login?kid=abc123", undefined)).toBe(
-			false,
-		);
-	});
-
+describe("the connector line", () => {
 	it("turns each connector state into one sentence and keeps its detail", () => {
 		expect(tunnelLine("connected", undefined)).toBe("the tunnel is connected");
 		expect(tunnelLine("connecting", undefined)).toBe("the tunnel is connecting…");

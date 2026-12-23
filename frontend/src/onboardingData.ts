@@ -72,12 +72,9 @@ export function parseRemoteStatus(raw: unknown): RemoteStatus {
 		: undefined;
 	return {
 		configured: booleanOf(record.configured) ?? false,
-		tokenStored: booleanOf(record.tokenStored),
 		hostname: textOf(record.hostname),
 		zoneId: textOf(record.zoneId),
 		accountId: textOf(record.accountId),
-		teamDomain: textOf(record.teamDomain),
-		audience: textOf(record.audience),
 		updated: textOf(record.updated),
 		tunnelId: textOf(record.tunnelId),
 		tunnel: textOf(record.tunnel),
@@ -99,7 +96,7 @@ export function parseRemotePreview(raw: unknown): RemotePreview {
 			zones.push({ name, id, accountId: textOf(item.accountId) ?? "" });
 		}
 	}
-	return { zones, teamDomain: textOf(record.teamDomain) };
+	return { zones };
 }
 
 export function parseRemoteEnable(raw: unknown): RemoteEnableResult {
@@ -110,10 +107,8 @@ export function parseRemoteEnable(raw: unknown): RemoteEnableResult {
 export function parseDoorReport(raw: unknown): DoorReport {
 	const record = isRecord(raw) ? raw : {};
 	return {
-		guarded: booleanOf(record.guarded) ?? false,
+		ok: booleanOf(record.ok) ?? false,
 		status: numberOf(record.status) ?? 0,
-		login: textOf(record.login),
-		keys: booleanOf(record.keys) ?? false,
 		detail: textOf(record.detail) ?? "",
 	};
 }
@@ -163,15 +158,6 @@ export function nextStep(step: OnboardingStep): OnboardingStep {
 		case "models":
 			return "models";
 	}
-}
-
-export function doorReportState(report: DoorReport): string {
-	const guarded = report.guarded ? "guarded" : "not guarded";
-	return `${guarded} · ${report.status}`;
-}
-
-export function doorReportKeys(report: DoorReport): string {
-	return report.keys ? "keys reachable" : "keys unreachable";
 }
 
 export interface AllowedModelChoice {
@@ -232,14 +218,6 @@ export function allowlistUpdates(
 		updates.push({ provider: provider.id, models: after });
 	}
 	return updates;
-}
-
-export function doorPublished(login: string | undefined, audience: string | undefined): boolean {
-	if (login === undefined || audience === undefined || audience === "") return false;
-	const query = login.indexOf("?");
-	if (query < 0) return false;
-	const kid = new URLSearchParams(login.slice(query + 1)).get("kid");
-	return kid === audience;
 }
 
 export function tunnelLine(tunnel: string | undefined, detail: string | undefined): string {

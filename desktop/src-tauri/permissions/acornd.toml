@@ -28,7 +28,6 @@ commands.allow = [
   "remote_apply",
   "remote_enable",
   "remote_check",
-  "remote_forget_token",
   "load_workspace",
   "list_workspaces",
   "workspace_status",

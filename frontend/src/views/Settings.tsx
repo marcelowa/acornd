@@ -2065,7 +2065,7 @@ function RemotePane() {
 						<Tag tone="warn">not running</Tag>
 					</div>
 					<div className="frow">
-						<span className="field-label">Door</span>
+						<span className="field-label">Tunnel</span>
 						<span className="mono dim" style={{ fontSize: 12 }}>
 							127.0.0.1:7777 ← cloudflared
 						</span>
@@ -2078,13 +2078,9 @@ function RemotePane() {
 					</div>
 					<div className="frow">
 						<span className="field-label">API token</span>
-						<div className="row">
-							<Tag tone="ok">on file</Tag>
-							<span className="mono dim" style={{ fontSize: 11.5 }}>
-								saved 2 days ago
-							</span>
-							<Button className="btn-sm">Forget</Button>
-						</div>
+						<span className="mono dim" style={{ fontSize: 11.5 }}>
+							Used for the apply and never stored
+						</span>
 					</div>
 					<div className="row" style={{ marginTop: 12 }}>
 						<Button className="btn-sm">Preview changes</Button>

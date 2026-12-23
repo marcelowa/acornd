@@ -10,9 +10,6 @@ import {
 	allowedChoicesFromSelection,
 	completeHostname,
 	defaultModelKey,
-	doorPublished,
-	doorReportKeys,
-	doorReportState,
 	linkTokenFromLocation,
 	nextStep,
 	preferredDefaultKey,
@@ -482,13 +479,10 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 	const [previewBusy, setPreviewBusy] = useState(false);
 	const [applyBusy, setApplyBusy] = useState(false);
 	const [checking, setChecking] = useState(false);
-	const [forgetting, setForgetting] = useState(false);
 	const [enabling, setEnabling] = useState(false);
 	const [restarting, setRestarting] = useState(false);
 	const [restarted, setRestarted] = useState(false);
 	const [checkReport, setCheckReport] = useState<DoorReport | undefined>(undefined);
-	const [polls, setPolls] = useState(0);
-	const [opening, setOpening] = useState(false);
 
 	useEffect(() => {
 		let alive = true;
@@ -520,14 +514,15 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 	}, [preview]);
 
 	const zoneNames = preview?.zones.map((item) => item.name) ?? [];
-	const teamDomain = preview?.teamDomain ?? status?.teamDomain ?? "";
 	const target = completeHostname(hostname, zone);
 	const configured = status?.configured === true;
+	const needsOpening = configured && status?.restartRequired === true && !restarted;
+	const tunnel = tunnelLine(status?.tunnel, status?.tunnelDetail);
 
 	const checkToken = async (): Promise<void> => {
 		if (previewBusy) return;
 		const value = token.trim();
-		if (value === "" && status?.tokenStored !== true) {
+		if (value === "") {
 			setError("Cloudflare API token is required");
 			return;
 		}
@@ -550,7 +545,7 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 			setError("a hostname and the zone it belongs to are both needed");
 			return;
 		}
-		if (token.trim() === "" && status?.tokenStored !== true) {
+		if (token.trim() === "") {
 			setError("Cloudflare API token is required");
 			return;
 		}
@@ -569,44 +564,34 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 		}
 	};
 
-	const checkingRef = useRef(false);
-	const checkDoor = useCallback(async (silent = false): Promise<void> => {
-		if (checkingRef.current) return;
-		checkingRef.current = true;
+	const checkDoor = useCallback(async (): Promise<void> => {
+		if (checking) return;
 		setChecking(true);
-		if (!silent) setError(null);
+		setError(null);
 		try {
 			setCheckReport(await desktopBridge().remoteCheck());
 		} catch (caught) {
 			setCheckReport({
-				guarded: false,
+				ok: false,
 				status: 0,
-				keys: false,
 				detail: errorSentence(caught),
 			});
 		} finally {
-			checkingRef.current = false;
 			setChecking(false);
 		}
-	}, []);
+	}, [checking]);
 
-	const needsOpening = configured && status?.restartRequired === true && !restarted;
-	const published = doorPublished(checkReport?.login, status?.audience);
-	const tunnel = tunnelLine(status?.tunnel, status?.tunnelDetail);
-
-	const enableBusyRef = useRef(false);
-	const enableDoor = useCallback(async (automatic = false): Promise<void> => {
-		if (enableBusyRef.current) return;
-		enableBusyRef.current = true;
-		if (automatic) setOpening(true);
-		else setEnabling(true);
-		if (!automatic) setError(null);
+	const enableDoor = async (): Promise<void> => {
+		if (enabling) return;
+		setEnabling(true);
+		setError(null);
 		try {
 			const answer = await desktopBridge().remoteEnable();
 			setRestarted(true);
 			if (answer.restarting) {
 				setRestarting(true);
 			} else {
+				setRestarting(false);
 				setStatus((current) =>
 					current === undefined
 						? current
@@ -614,69 +599,13 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 				);
 			}
 		} catch (caught) {
-			if (!automatic) setError(errorSentence(caught));
-		} finally {
-			enableBusyRef.current = false;
-			setOpening(false);
-			if (!automatic) setEnabling(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		if (!needsOpening) {
-			setPolls(0);
-			return;
-		}
-		let cancelled = false;
-		const probe = (): void => {
-			if (cancelled) return;
-			void desktopBridge()
-				.remoteStatus()
-				.then(
-					(next) => {
-						if (!cancelled) setStatus(next);
-					},
-					() => undefined,
-				);
-			void checkDoor(true);
-		};
-		probe();
-		const timer = window.setInterval(() => {
-			probe();
-			setPolls((count) => count + 1);
-		}, 3000);
-		return () => {
-			cancelled = true;
-			window.clearInterval(timer);
-		};
-	}, [needsOpening, checkDoor]);
-
-	const openedRef = useRef(false);
-	useEffect(() => {
-		if (!needsOpening) {
-			openedRef.current = false;
-			setOpening(false);
-			return;
-		}
-		if (openedRef.current || !published) return;
-		openedRef.current = true;
-		void enableDoor(true);
-	}, [needsOpening, published, enableDoor]);
-
-	const forgetToken = async (): Promise<void> => {
-		if (forgetting) return;
-		setForgetting(true);
-		setError(null);
-		try {
-			setStatus(await desktopBridge().remoteForgetToken());
-		} catch (caught) {
 			setError(errorSentence(caught));
 		} finally {
-			setForgetting(false);
+			setEnabling(false);
 		}
 	};
 
-	const busy = previewBusy || applyBusy || checking || forgetting || enabling;
+	const busy = previewBusy || applyBusy || checking || enabling;
 
 	return (
 		<div className="ob-page">
@@ -707,6 +636,11 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 								<span className="ob-num">1</span>
 								<span>Connect your Cloudflare account</span>
 							</div>
+							<div className="ob-meta">
+								The token needs Account · Cloudflare Tunnel · Edit and Zone · DNS ·
+								Edit for the zone you pick. It is used for the apply and never
+								stored.
+							</div>
 							<div className="ob-field">
 								<label htmlFor="onboarding-remote-token">API token</label>
 								<input
@@ -735,22 +669,11 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 							<div className="ob-foot">
 								<Button
 									onClick={() => void checkToken()}
-									disabled={
-										busy ||
-										(token.trim() === "" && status?.tokenStored !== true)
-									}
+									disabled={busy || token.trim() === ""}
 									data-testid="onboarding-remote-preview"
 								>
 									{previewBusy ? "Checking…" : "Check the token"}
 								</Button>
-								{teamDomain !== "" ? (
-									<span
-										className="ob-meta"
-										data-testid="onboarding-remote-team-domain"
-									>
-										Team domain {teamDomain}
-									</span>
-								) : null}
 							</div>
 						</div>
 						<div className="ob-step">
@@ -823,11 +746,11 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 									busy ||
 									zone.trim() === "" ||
 									target === "" ||
-									(token.trim() === "" && status?.tokenStored !== true)
+									token.trim() === ""
 								}
 								data-testid="onboarding-remote-apply"
 							>
-								{applyBusy ? "Making it…" : "Make the door"}
+								{applyBusy ? "Making it…" : "Make the tunnel"}
 							</Button>
 						</div>
 					</form>
@@ -844,52 +767,41 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 								{status.hostname ?? "—"}
 							</span>
 						</div>
-						{status.teamDomain !== undefined && status.teamDomain !== "" ? (
-							<div className="ob-kv">
-								<span className="k">team domain</span>
-								<span className="v">{status.teamDomain}</span>
-							</div>
-						) : null}
-						{status.audience !== undefined && status.audience !== "" ? (
-							<div className="ob-kv">
-								<span className="k">audience</span>
-								<span className="v">{status.audience}</span>
-							</div>
-						) : null}
 						<div className="ob-kv">
 							<span className="k">tunnel</span>
 							<span className="v" data-testid="onboarding-remote-tunnel">
 								{tunnel === "" ? "not running" : tunnel}
 							</span>
 						</div>
-						<div className="ob-kv">
-							<span className="k">API token</span>
-							<span className="v">
-								{status.tokenStored === true ? "stored" : "not stored"}
-							</span>
-						</div>
 						{status.steps !== undefined && status.steps.length > 0 ? (
 							<div className="ob-step-list" data-testid="onboarding-remote-steps">
 								{status.steps.map((item) => (
 									<div key={item.name}>
-										<b>{item.name}</b> {remoteStepVerb(item)}
-										{item.detail !== undefined && item.detail !== ""
-											? ` · ${item.detail}`
-											: ""}
+										{item.name === "manual step" ? (
+											item.detail
+										) : item.name === "access cleanup" ? (
+											"removed old Cloudflare Access resources"
+										) : (
+											<>
+												<b>{item.name}</b> {remoteStepVerb(item)}
+												{item.detail !== undefined && item.detail !== ""
+													? ` · ${item.detail}`
+													: ""}
+											</>
+										)}
 									</div>
 								))}
 							</div>
 						) : null}
 						{needsOpening ? (
 							<div className="ob-meta">
-								{published
-									? "Cloudflare has published the application. Opening the door…"
-									: "Cloudflare is publishing the application. This usually takes a few seconds after the first apply."}
+								The console restarts once to start the tunnel and listen on loopback
+								only.
 							</div>
 						) : (
 							<>
 								<div className="ob-meta">
-									The console serves the door
+									The console serves the tunnel
 									{tunnel === "" ? "." : `, and ${tunnel}.`}
 								</div>
 								{status.hostname !== undefined && status.hostname !== "" ? (
@@ -916,37 +828,16 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 								disabled={busy || !configured}
 								data-testid="onboarding-remote-check"
 							>
-								{checking ? "Checking…" : "Check"}
+								{checking ? "Checking…" : "Check the tunnel"}
 							</Button>
-							{status.tokenStored === true ? (
-								<Button
-									onClick={() => void forgetToken()}
-									disabled={busy}
-									data-testid="onboarding-remote-forget"
-								>
-									{forgetting ? "Forgetting…" : "Forget token"}
-								</Button>
-							) : null}
 							{needsOpening ? (
 								<Button
 									variant="primary"
 									onClick={() => void enableDoor()}
-									disabled={
-										busy ||
-										opening ||
-										restarting ||
-										restarted ||
-										(!published && polls < 10)
-									}
+									disabled={busy || restarting || restarted}
 									data-testid="onboarding-remote-enable"
 								>
-									{enabling || opening || restarting
-										? "Opening…"
-										: published
-											? "Open the door"
-											: polls < 10
-												? "Waiting for Cloudflare…"
-												: "Open it anyway"}
+									{restarting ? "Restarting…" : "Turn it on"}
 								</Button>
 							) : null}
 							{restarting ? (
@@ -960,15 +851,11 @@ function RemoteStep({ onSkip, onContinue }: { onSkip: () => void; onContinue: ()
 						</div>
 						{checkReport !== undefined ? (
 							<div className="ob-meta" data-testid="onboarding-remote-check-result">
-								{checkReport.guarded ? "✅ " : "❌ "}
-								{checkReport.detail !== ""
-									? checkReport.detail
-									: doorReportState(checkReport)}
+								{checkReport.ok ? "✅ " : "❌ "}
+								{checkReport.detail}
 								{" · "}
-								{doorReportState(checkReport)} · {doorReportKeys(checkReport)}
-								{checkReport.login !== undefined && checkReport.login !== ""
-									? ` · login: ${checkReport.login}`
-									: ""}
+								status {checkReport.status} ·{" "}
+								{checkReport.ok ? "answers as acornd" : "not acornd"}
 							</div>
 						) : null}
 						<div className="ob-foot">

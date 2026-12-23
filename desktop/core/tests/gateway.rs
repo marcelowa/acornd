@@ -1035,7 +1035,7 @@ fn cookie_client_sends_cookie_header_not_authorization() {
 
 #[test]
 fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
-    let response = r#"{"configured":true,"tokenStored":true}"#;
+    let response = r#"{"configured":true}"#;
     let expected: serde_json::Value = serde_json::from_str(response).expect("response json");
     let gateway = FakeGateway::start(move |request| match request.target() {
         "/api/remote" if request.method() == "GET" => Reply::json("200 OK", response),
@@ -1043,7 +1043,6 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
         "/api/remote/apply" if request.method() == "POST" => Reply::json("200 OK", response),
         "/api/remote/enable" if request.method() == "POST" => Reply::json("200 OK", response),
         "/api/remote/check" if request.method() == "POST" => Reply::json("200 OK", response),
-        "/api/remote/forget-token" if request.method() == "POST" => Reply::json("200 OK", response),
         _ => Reply::text("404 Not Found", "no route"),
     });
     let client = Client::new(&gateway.address, TOKEN);
@@ -1061,10 +1060,6 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
     );
     assert_eq!(client.remote_enable().expect("enable"), expected);
     assert_eq!(client.remote_check().expect("check"), expected);
-    assert_eq!(
-        client.remote_forget_token().expect("forget token"),
-        expected
-    );
 
     let requests = gateway.requests();
     let cases: Vec<(&str, &str, Option<serde_json::Value>)> = vec![
@@ -1085,11 +1080,6 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
         ),
         ("POST", "/api/remote/enable", Some(serde_json::json!({}))),
         ("POST", "/api/remote/check", Some(serde_json::json!({}))),
-        (
-            "POST",
-            "/api/remote/forget-token",
-            Some(serde_json::json!({})),
-        ),
     ];
     assert_eq!(requests.len(), cases.len());
     for (request, (method, target, body)) in requests.iter().zip(cases) {
@@ -1135,7 +1125,7 @@ fn remote_routes_use_cookie_auth_and_preserve_refusal_sentences() {
     );
     assert_eq!(requests[0].header("authorization"), None);
 
-    let sentence = "there is no door to check yet: make it first";
+    let sentence = "there is no tunnel to check yet: make it first";
     let refusal = FakeGateway::start(move |_request| Reply::text("409 Conflict", sentence));
     let wrong = Client::new(&refusal.address, "wrong-token");
     let results = [
@@ -1144,7 +1134,6 @@ fn remote_routes_use_cookie_auth_and_preserve_refusal_sentences() {
         wrong.remote_apply("console.example.com", "example.com", "token"),
         wrong.remote_enable(),
         wrong.remote_check(),
-        wrong.remote_forget_token(),
     ];
     for result in results {
         match result {
@@ -1156,7 +1145,7 @@ fn remote_routes_use_cookie_auth_and_preserve_refusal_sentences() {
             other => panic!("expected refusal, got {other:?}"),
         }
     }
-    assert_eq!(refusal.requests().len(), 6);
+    assert_eq!(refusal.requests().len(), 5);
     for request in refusal.requests() {
         assert_eq!(
             request.header("authorization").as_deref(),

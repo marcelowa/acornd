@@ -436,7 +436,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 	const lifecycleHandlers = new Set<(event: LifecycleEvent) => void>();
 	const backHandlers = new Set<() => void>();
 	const onboardingHandlers = new Set<() => void>();
-	let remote: RemoteStatus = { configured: false, tokenStored: false };
+	let remote: RemoteStatus = { configured: false };
 	const previewReleases: UpdateRelease[] = [
 		{
 			tag: "v0.15.0-rc.1",
@@ -1215,7 +1215,6 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			if (token.trim() === "") throw new Error("a Cloudflare API token is required");
 			return {
 				zones: [{ name: "acornd.app", id: "zone-acornd", accountId: "account-acornd" }],
-				teamDomain: "acornd.cloudflareaccess.com",
 			};
 		},
 		async remoteApply(hostname: string, zone: string, token: string): Promise<RemoteStatus> {
@@ -1223,21 +1222,17 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			if (target === "" || zone.trim() === "") {
 				throw new Error("a hostname and the zone it belongs to are both needed");
 			}
+			if (token.trim() === "") throw new Error("a Cloudflare API token is required");
 			remote = {
 				configured: true,
-				tokenStored: token.trim() !== "",
 				hostname: target,
 				zoneId: zone.trim(),
-				teamDomain: "acornd.cloudflareaccess.com",
-				audience: "audience-acornd",
 				tunnel: "starting",
 				restartRequired: true,
 				steps: [
 					{ name: "tunnel", created: true },
 					{ name: "ingress", created: true },
 					{ name: "dns", created: true },
-					{ name: "application", created: true },
-					{ name: "group", created: true },
 				],
 			};
 			return { ...remote };
@@ -1248,15 +1243,10 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		},
 		async remoteCheck(): Promise<DoorReport> {
 			return {
-				guarded: true,
-				status: 302,
-				keys: true,
-				detail: "the door is up",
+				ok: true,
+				status: 200,
+				detail: "the hostname answers as this acornd: the public URL reaches its own sign-in, with no Cloudflare Access redirect",
 			};
-		},
-		async remoteForgetToken(): Promise<RemoteStatus> {
-			remote = { ...remote, tokenStored: false };
-			return { ...remote };
 		},
 		async onboardingDone(): Promise<void> {
 			for (const handler of [...onboardingHandlers]) handler();

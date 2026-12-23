@@ -671,9 +671,6 @@ export function createTauriBridge(): AppBridge {
 		async remoteCheck(): Promise<DoorReport> {
 			return parseDoorReport(await tauriInvoke<unknown>("remote_check"));
 		},
-		async remoteForgetToken(): Promise<RemoteStatus> {
-			return parseRemoteStatus(await tauriInvoke<unknown>("remote_forget_token"));
-		},
 		async onboardingDone(): Promise<void> {
 			await tauriInvoke<unknown>("onboarding_done");
 		},

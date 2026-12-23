@@ -577,19 +577,16 @@ test("people show gateway error sentences and keep the row", async ({ page }) =>
 	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("active");
 });
 
-test("remote access shows real status and runs preview, apply, enable, check and forget", async ({
+test("remote access shows real status and runs preview, apply, turn on and check", async ({
 	page,
 }) => {
 	await openSettings(page, {
 		remote: {
 			status: {
 				configured: true,
-				tokenStored: true,
 				hostname: "acornd.waisman.dev",
 				zoneId: "zone-acornd",
 				accountId: "account-acornd",
-				teamDomain: "acornd.cloudflareaccess.com",
-				audience: "audience-acornd",
 				updated: "2026-12-17T14:02:11Z",
 				tunnel: "connected",
 				tunnelDetail: "connector running",
@@ -601,27 +598,22 @@ test("remote access shows real status and runs preview, apply, enable, check and
 			},
 			preview: {
 				zones: [{ name: "acornd.app", id: "zone-acornd", accountId: "account-acornd" }],
-				teamDomain: "acornd.cloudflareaccess.com",
 			},
 			check: {
-				guarded: true,
-				status: 302,
-				login: "https://acornd.cloudflareaccess.com/cdn-cgi/access/login?kid=audience-acornd",
-				keys: true,
-				detail: "guarded by access",
+				ok: true,
+				status: 200,
+				detail: "the hostname answers as this acornd",
 			},
 		},
 	});
 	await openPane(page, "Remote access");
 	await expect(page.getByTestId("remote-configured")).toHaveText("configured");
-	await expect(page.getByTestId("remote-token-stored")).toHaveText("on file");
+	await expect(page.getByTestId("remote-token-stored")).toHaveCount(0);
+	await expect(page.getByTestId("remote-status-team-domain")).toHaveCount(0);
+	await expect(page.getByTestId("remote-status-audience")).toHaveCount(0);
 	await expect(page.getByTestId("remote-status-hostname")).toHaveText("acornd.waisman.dev");
 	await expect(page.getByTestId("remote-status-zone")).toHaveText("zone-acornd");
 	await expect(page.getByTestId("remote-status-account")).toHaveText("account-acornd");
-	await expect(page.getByTestId("remote-status-team-domain")).toHaveText(
-		"acornd.cloudflareaccess.com",
-	);
-	await expect(page.getByTestId("remote-status-audience")).toHaveText("audience-acornd");
 	await expect(page.getByTestId("remote-status-updated")).toHaveText("2026-12-17T14:02:11Z");
 	await expect(page.getByTestId("remote-tunnel")).toHaveText("the tunnel is connected");
 	await expect(page.getByTestId("remote-tunnel-detail")).toHaveText("connector running");
@@ -633,6 +625,8 @@ test("remote access shows real status and runs preview, apply, enable, check and
 	await expect(page.getByTestId("remote-hostname")).toHaveValue("acornd.waisman.dev");
 	await expect(page.getByTestId("remote-token")).toHaveAttribute("type", "password");
 	await expect(page.getByTestId("remote-token")).toHaveAttribute("dir", "ltr");
+	await expect(page.getByText("Account · Cloudflare Tunnel · Edit")).toBeVisible();
+	await page.getByTestId("remote-token").fill("cf-token");
 
 	await page.getByTestId("remote-preview").click();
 	await expect
@@ -641,8 +635,7 @@ test("remote access shows real status and runs preview, apply, enable, check and
 				(await fakeGatewayCalls(page)).find((call) => call.method === "remote_preview")
 					?.args[0],
 		)
-		.toEqual({ token: "" });
-	await expect(page.getByTestId("remote-team-domain")).toHaveText("acornd.cloudflareaccess.com");
+		.toEqual({ token: "cf-token" });
 	await expect(page.getByTestId("remote-zones")).toContainText("acornd.app");
 	await expect(page.getByTestId("remote-zone")).toHaveValue("acornd.app");
 
@@ -657,11 +650,13 @@ test("remote access shows real status and runs preview, apply, enable, check and
 		.toEqual({
 			hostname: "console.acornd.app",
 			zone: "acornd.app",
-			token: "",
+			token: "cf-token",
 		});
 	await expect(page.getByTestId("remote-status-hostname")).toHaveText("console.acornd.app");
-	await expect(page.getByTestId("remote-steps")).toContainText("application");
+	await expect(page.getByTestId("remote-steps")).toContainText("dns");
+	await expect(page.getByTestId("remote-steps")).not.toContainText("application");
 
+	await page.getByTestId("remote-enable").click();
 	await expect
 		.poll(async () =>
 			(await fakeGatewayCalls(page)).some((call) => call.method === "remote_enable"),
@@ -675,21 +670,12 @@ test("remote access shows real status and runs preview, apply, enable, check and
 			(await fakeGatewayCalls(page)).some((call) => call.method === "remote_check"),
 		)
 		.toBe(true);
-	await expect(page.getByTestId("remote-check-result")).toContainText("guarded");
-	await expect(page.getByTestId("remote-check-result")).toContainText("302");
-	await expect(page.getByTestId("remote-check-result")).toContainText("keys reachable");
 	await expect(page.getByTestId("remote-check-result")).toContainText(
-		"https://acornd.cloudflareaccess.com/cdn-cgi/access/login?kid=audience-acornd",
+		"the hostname answers as this acornd",
 	);
-	await expect(page.getByTestId("remote-check-result")).toContainText("guarded by access");
-
-	await page.getByTestId("remote-forget").click();
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page)).some((call) => call.method === "remote_forget_token"),
-		)
-		.toBe(true);
-	await expect(page.getByTestId("remote-token-stored")).toHaveText("not stored");
+	await expect(page.getByTestId("remote-check-result")).toContainText("200");
+	await expect(page.getByTestId("remote-check-result")).toContainText("answers as acornd");
+	await expect(page.getByTestId("remote-forget")).toHaveCount(0);
 });
 
 test("remote access shows gateway sentences for each action error", async ({ page }) => {
@@ -697,27 +683,24 @@ test("remote access shows gateway sentences for each action error", async ({ pag
 		remote: {
 			status: {
 				configured: true,
-				tokenStored: true,
 				hostname: "acornd.waisman.dev",
-				audience: "audience-acornd",
 				restartRequired: true,
 			},
 			check: {
-				guarded: true,
+				ok: false,
 				status: 302,
-				login: "https://acornd.cloudflareaccess.com/cdn-cgi/access/login?kid=audience-acornd",
-				keys: true,
-				detail: "guarded",
+				detail: "the hostname still redirects to Cloudflare Access",
 			},
 			applyError: "gateway: creating tunnel failed: 502",
 			enableError: "gateway: cannot restart without a token",
-			forgetTokenError: "gateway: could not forget the token",
 		},
 	});
 	await openPane(page, "Remote access");
+	await page.getByTestId("remote-enable").click();
 	await expect(page.getByTestId("remote-action-error")).toContainText(
 		"gateway: cannot restart without a token",
 	);
+	await page.getByTestId("remote-token").fill("cf-token");
 	await page.getByTestId("remote-preview").click();
 	await expect(page.getByTestId("remote-zone")).toHaveValue("acornd.app");
 	await page.getByTestId("remote-hostname").fill("console.acornd.app");
@@ -725,24 +708,19 @@ test("remote access shows gateway sentences for each action error", async ({ pag
 	await expect(page.getByTestId("remote-action-error")).toContainText(
 		"gateway: creating tunnel failed: 502",
 	);
-	await page.getByTestId("remote-forget").click();
-	await expect(page.getByTestId("remote-action-error")).toContainText(
-		"gateway: could not forget the token",
-	);
 });
 
-test("remote access shows a token preview refusal and a check failure as a door finding", async ({
-	page,
-}) => {
+test("remote access shows a token preview refusal as an action error", async ({ page }) => {
 	await openSettings(page, {
 		remote: {
-			status: { configured: false, tokenStored: true },
+			status: { configured: false },
 			previewError: "gateway: token cannot list zones",
 			check: undefined,
 			checkError: "gateway: door check timed out",
 		},
 	});
 	await openPane(page, "Remote access");
+	await page.getByTestId("remote-token").fill("bad-token");
 	await page.getByTestId("remote-preview").click();
 	await expect(page.getByTestId("remote-action-error")).toContainText(
 		"gateway: token cannot list zones",

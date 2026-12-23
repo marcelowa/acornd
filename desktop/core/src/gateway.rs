@@ -739,19 +739,14 @@ impl Client {
         )
     }
 
-    /// Turn on the recorded remote door, restarting the gateway when needed.
+    /// Turn on the recorded remote tunnel, restarting the gateway when needed.
     pub fn remote_enable(&self) -> Result<Value, GatewayError> {
         self.post_json("/api/remote/enable", json!({}))
     }
 
-    /// Check the recorded remote door from outside.
+    /// Check the recorded remote hostname from outside.
     pub fn remote_check(&self) -> Result<Value, GatewayError> {
         self.post_json("/api/remote/check", json!({}))
-    }
-
-    /// Forget the stored Cloudflare API token.
-    pub fn remote_forget_token(&self) -> Result<Value, GatewayError> {
-        self.post_json("/api/remote/forget-token", json!({}))
     }
 
     /// Read the workspace's secrets view: workspace, global, own and effective entries.

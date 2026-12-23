@@ -164,8 +164,6 @@ export interface FakeRemoteConfig {
 	enableError?: string;
 	check?: unknown;
 	checkError?: string;
-	forgetToken?: unknown;
-	forgetTokenError?: string;
 }
 
 export type FakeSlice8Method =
@@ -955,9 +953,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		calls.push({ method, args });
 	}
 
-	let remoteStatusData: unknown = clone(
-		config.remote.status ?? { configured: false, tokenStored: false },
-	);
+	let remoteStatusData: unknown = clone(config.remote.status ?? { configured: false });
 
 	const s8Config = config.slice8 ?? {};
 	const s8Errors: Record<string, string | undefined> = {
@@ -2356,7 +2352,6 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			}
 			return {
 				zones: [{ name: "acornd.app", id: "zone-acornd", accountId: "account-acornd" }],
-				teamDomain: "acornd.cloudflareaccess.com",
 			};
 		},
 		async remoteApply(hostname: string, zone: string, token: string): Promise<RemoteStatus> {
@@ -2379,20 +2374,14 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			const applied = {
 				...previous,
 				configured: true,
-				tokenStored: token.trim() !== "" || previous.tokenStored === true,
 				hostname,
 				zoneId: zone,
-				teamDomain: "acornd.cloudflareaccess.com",
-				audience: "audience-acornd",
 				tunnel: "starting",
 				restartRequired: true,
 				steps: [
 					{ name: "tunnel", created: true },
 					{ name: "ingress", created: true },
 					{ name: "dns", created: true },
-					{ name: "team domain", created: false, detail: "acornd.cloudflareaccess.com" },
-					{ name: "application", created: true },
-					{ name: "group", created: true },
 				],
 			};
 			remoteStatusData = applied;
@@ -2428,32 +2417,10 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				return clone(config.remote.check) as DoorReport;
 			}
 			return {
-				guarded: true,
-				status: 302,
-				login: "https://acornd.cloudflareaccess.com/cdn-cgi/access/login",
-				keys: true,
-				detail: "guarded",
+				ok: true,
+				status: 200,
+				detail: "the hostname answers as this acornd: the public URL reaches its own sign-in, with no Cloudflare Access redirect",
 			};
-		},
-		async remoteForgetToken(): Promise<RemoteStatus> {
-			record("remote_forget_token");
-			if (config.remote.forgetTokenError !== undefined) {
-				throw new Error(config.remote.forgetTokenError);
-			}
-			if (config.remote.forgetToken !== undefined) {
-				const result = clone(config.remote.forgetToken);
-				const previous = asRecord(remoteStatusData);
-				const next = asRecord(result);
-				if (previous !== null && next !== null) {
-					remoteStatusData = { ...previous, ...next };
-				} else {
-					remoteStatusData = result;
-				}
-				return clone(result) as RemoteStatus;
-			}
-			const previous = asRecord(remoteStatusData) ?? {};
-			remoteStatusData = { ...previous, tokenStored: false };
-			return clone(remoteStatusData) as RemoteStatus;
 		},
 		async onboardingDone(): Promise<void> {
 			record("onboarding_done");

@@ -10,7 +10,7 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
-    // Gateway and Cloudflare Access sessions live in the WebView cookie store. Accept cookies
+    // Gateway sessions live in the WebView cookie store. Accept cookies
     // and flush pending writes on every pause/stop/destroy so a close keeps the browser signed in.
     CookieManager.getInstance().setAcceptCookie(true)
     enableEdgeToEdge()
