@@ -57,7 +57,7 @@ func authOf(r *http.Request) (requestAuth, bool) {
 
 var errSessionEnded = errors.New("this browser's session has ended: sign in again")
 
-// authenticate accepts a session cookie or the install token (or the legacy assertion door). A
+// authenticate accepts a session cookie or the install token. A
 // session cookie is hashed and looked up, expired/ended records are refused, and the person is
 // loaded read-only so revocation and role changes apply on the next request. The status is 0 on
 // success, 403 when a proof was good but the person may not come in, 401 when no proof held, and
@@ -91,8 +91,8 @@ func (s *Server) doorProof(r *http.Request, sessionErr error) (requestAuth, int,
 	if err != nil {
 		return requestAuth{}, http.StatusForbidden, err
 	}
-	// Direct install-token (and legacy assertion) proofs are re-checked on every request, so
-	// they count as verified and never need a step-up (plan D6).
+	// Direct install-token proofs are re-checked on every request, so they count as verified
+	// and never need a step-up (plan D6).
 	return requestAuth{
 		caller:   control.Caller{Admin: admitted.Admin, Email: admitted.Email},
 		proof:    proofDoor,
