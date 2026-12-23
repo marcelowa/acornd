@@ -71,7 +71,7 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	hash, ok := s.hashClaimPassword(w, body.Password)
+	hash, ok := s.hashPasswordWithGate(w, body.Password)
 	if !ok {
 		return
 	}

@@ -278,11 +278,12 @@ func (s *Server) sessionSignOut(w http.ResponseWriter, r *http.Request) {
 }
 
 // deviceView is the safe shape a caller sees of its own sessions: metadata only, never the token
-// hash. Current marks the session making this request.
+// hash. Current marks the session making this request. The device list is one canonical document,
+// {"devices":[...]} (plan D5/D6).
 type deviceView struct {
 	ID        string          `json:"id"`
 	Client    sessions.Client `json:"client"`
-	Label     string          `json:"label,omitempty"`
+	Label     string          `json:"label"`
 	Created   time.Time       `json:"created"`
 	LastSeen  time.Time       `json:"last_seen"`
 	ExpiresAt time.Time       `json:"expires_at"`
@@ -320,7 +321,7 @@ func (s *Server) writeDevices(w http.ResponseWriter, email, currentID string) {
 			Current:   record.ID == currentID,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"devices": views, "sessions": views})
+	writeJSON(w, http.StatusOK, map[string]any{"devices": views})
 }
 
 // sessionDeviceRevoke ends one of the caller's own sessions. Revoking the current session clears
@@ -614,7 +615,7 @@ func (s *Server) setupClaim(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	hash, ok := s.hashClaimPassword(w, body.Password)
+	hash, ok := s.hashPasswordWithGate(w, body.Password)
 	if !ok {
 		return
 	}
@@ -649,7 +650,7 @@ func (s *Server) allowClaimCode(w http.ResponseWriter, r *http.Request, code str
 	return codeKey, true
 }
 
-func (s *Server) hashClaimPassword(w http.ResponseWriter, password string) (string, bool) {
+func (s *Server) hashPasswordWithGate(w http.ResponseWriter, password string) (string, bool) {
 	if !s.acquireArgon() {
 		s.refuseArgonBusy(w)
 		return "", false

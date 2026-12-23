@@ -28,6 +28,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", s.health)
 	s.sessionRoutes(mux)
+	s.accountRoutes(mux)
 	s.linkRoutes(mux)
 	s.updateRoutes(mux)
 	s.secretRoutes(mux)

@@ -658,17 +658,20 @@ func TestDevicesListRevokeAndSignOutAll(t *testing.T) {
 	if strings.Contains(listed.Body.String(), "token_hash") || strings.Contains(listed.Body.String(), "ana@example.com") {
 		t.Errorf("devices answer leaked: %s", listed.Body.String())
 	}
+	if strings.Contains(listed.Body.String(), `"sessions"`) {
+		t.Errorf("devices answer kept the duplicate sessions key: %s", listed.Body.String())
+	}
 	var answer struct {
-		Sessions []deviceView `json:"sessions"`
+		Devices []deviceView `json:"devices"`
 	}
 	if err := json.Unmarshal(listed.Body.Bytes(), &answer); err != nil {
 		t.Fatalf("devices json: %v", err)
 	}
-	if len(answer.Sessions) != 4 {
-		t.Fatalf("admin devices = %d, want 4: %+v", len(answer.Sessions), answer.Sessions)
+	if len(answer.Devices) != 4 {
+		t.Fatalf("admin devices = %d, want 4: %+v", len(answer.Devices), answer.Devices)
 	}
 	currentCount := 0
-	for _, view := range answer.Sessions {
+	for _, view := range answer.Devices {
 		if view.Current {
 			currentCount++
 		}
@@ -691,7 +694,7 @@ func TestDevicesListRevokeAndSignOutAll(t *testing.T) {
 
 	// Revoke the current session: cookie cleared and record gone.
 	currentID := ""
-	for _, view := range answer.Sessions {
+	for _, view := range answer.Devices {
 		if view.Current {
 			currentID = view.ID
 		}

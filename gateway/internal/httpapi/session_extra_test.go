@@ -232,7 +232,7 @@ func TestClaimHelpersCoverRefusalsAndArgonBusy(t *testing.T) {
 		t.Fatal("could not occupy the second argon slot")
 	}
 	recorder = httptest.NewRecorder()
-	if _, ok := server.hashClaimPassword(recorder, testPassword); ok || recorder.Code != http.StatusTooManyRequests {
+	if _, ok := server.hashPasswordWithGate(recorder, testPassword); ok || recorder.Code != http.StatusTooManyRequests {
 		t.Errorf("busy claim hash = %d %v", recorder.Code, ok)
 	}
 	server.releaseArgon()
