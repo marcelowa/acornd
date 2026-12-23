@@ -40,6 +40,7 @@ func TestLinkTokenDisplayAndNormalization(t *testing.T) {
 		{"lower case", strings.ToLower(display), token},
 		{"padded with whitespace", " \t" + display + "\n ", token},
 		{"spaces between groups", "ABCD 2345 EFGH 6789", token},
+		{"fragment marker pasted with it", "#" + display, token},
 		{"dropped separators", "A-B-C-D-2-3-4-5-E-F-G-H-6-7-8-9", token},
 	}
 	for _, test := range cases {

@@ -47,12 +47,13 @@ func DisplayLinkToken(token string) string {
 	return out.String()
 }
 
-// NormalizeLinkToken trims the ends, uppercases, and drops hyphens and whitespace. A pasted link
-// or a code typed in groups reaches the same canonical token as the one minted.
+// NormalizeLinkToken trims the ends, uppercases, and drops hyphens, whitespace and a pasted
+// fragment marker. A pasted link or a code typed in groups reaches the same canonical token as
+// the one minted.
 func NormalizeLinkToken(raw string) string {
 	var out strings.Builder
 	for _, r := range strings.ToUpper(strings.TrimSpace(raw)) {
-		if r == '-' || unicode.IsSpace(r) {
+		if r == '-' || r == '#' || unicode.IsSpace(r) {
 			continue
 		}
 		out.WriteRune(r)
