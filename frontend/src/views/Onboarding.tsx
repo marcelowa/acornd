@@ -13,6 +13,7 @@ import {
 	doorPublished,
 	doorReportKeys,
 	doorReportState,
+	linkTokenFromLocation,
 	nextStep,
 	preferredDefaultKey,
 	skipStep,
@@ -28,22 +29,6 @@ import {
 import { useOnboardingProviderFlow } from "../useOnboardingProviderFlow";
 
 const WORKSPACE = "personal";
-
-function claimTokenFromLocation(): string {
-	const rawHash = window.location.hash.replace(/^#/, "");
-	let token = "";
-	if (rawHash.trim() !== "") {
-		try {
-			token = decodeURIComponent(rawHash);
-		} catch {
-			token = rawHash;
-		}
-	}
-	if (token.trim() === "") {
-		token = new URLSearchParams(window.location.search).get("code") ?? "";
-	}
-	return token.trim();
-}
 
 function Brand() {
 	return (
@@ -78,7 +63,9 @@ export function Onboarding({ compact = false }: { compact?: boolean | undefined 
 	);
 	const [address, setAddress] = useState("");
 	const [secret, setSecret] = useState("");
-	const [claimCode, setClaimCode] = useState(() => claimTokenFromLocation());
+	const [claimCode, setClaimCode] = useState(() =>
+		linkTokenFromLocation(window.location.search, window.location.hash),
+	);
 	const [finished, setFinished] = useState(false);
 	const [finishing, setFinishing] = useState(false);
 	const [finishError, setFinishError] = useState<string | null>(null);
@@ -332,7 +319,9 @@ function ClaimStep({
 	onClaimed: () => void;
 	onSignIn: () => void;
 }) {
-	const [code, setCode] = useState(() => initialCode || claimTokenFromLocation());
+	const [code, setCode] = useState(
+		() => initialCode || linkTokenFromLocation(window.location.search, window.location.hash),
+	);
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
 	const [password, setPassword] = useState("");

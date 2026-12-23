@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { SessionInfo } from "../bridge";
+import { linkTokenFromLocation } from "../onboardingData";
 import { Button } from "../components/primitives";
 
 type GateState = "busy" | "setup" | "signin" | "app";
@@ -20,22 +21,6 @@ function gatePageOf(pathname: string): GatePage {
 	if (path === "/invite" || path.startsWith("/invite/")) return "invite";
 	if (path === "/reset" || path.startsWith("/reset/")) return "reset";
 	return "console";
-}
-
-function tokenFromLocation(): string {
-	const rawHash = window.location.hash.replace(/^#/, "");
-	let token = "";
-	if (rawHash.trim() !== "") {
-		try {
-			token = decodeURIComponent(rawHash);
-		} catch {
-			token = rawHash;
-		}
-	}
-	if (token.trim() === "") {
-		token = new URLSearchParams(window.location.search).get("code") ?? "";
-	}
-	return token.trim();
 }
 
 function clearTokenFromAddress(goHome: boolean): void {
@@ -66,9 +51,13 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 	const [session, setSession] = useState<SessionInfo | undefined>(undefined);
 	const [failure, setFailure] = useState<string | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
-	const [claimCode, setClaimCode] = useState(() => (page === "setup" ? tokenFromLocation() : ""));
+	const [claimCode, setClaimCode] = useState(() =>
+		page === "setup" ? linkTokenFromLocation(window.location.search, window.location.hash) : "",
+	);
 	const [linkToken, setLinkToken] = useState(() =>
-		page === "invite" || page === "reset" ? tokenFromLocation() : "",
+		page === "invite" || page === "reset"
+			? linkTokenFromLocation(window.location.search, window.location.hash)
+			: "",
 	);
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");

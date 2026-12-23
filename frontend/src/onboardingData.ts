@@ -8,6 +8,23 @@ import type {
 	SessionInfo,
 } from "./bridge";
 
+/** The token a gate page reads from its fragment, falling back to the old ?code= query. */
+export function linkTokenFromLocation(search: string, hash: string): string {
+	const rawHash = hash.replace(/^#/, "");
+	let token = "";
+	if (rawHash.trim() !== "") {
+		try {
+			token = decodeURIComponent(rawHash);
+		} catch {
+			token = rawHash;
+		}
+	}
+	if (token.trim() === "") {
+		token = new URLSearchParams(search).get("code") ?? "";
+	}
+	return token.trim();
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }

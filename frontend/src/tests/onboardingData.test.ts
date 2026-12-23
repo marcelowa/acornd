@@ -7,6 +7,7 @@ import {
 	doorPublished,
 	doorReportKeys,
 	doorReportState,
+	linkTokenFromLocation,
 	nextStep,
 	parseDoorReport,
 	parseRemoteEnable,
@@ -19,6 +20,14 @@ import {
 } from "../onboardingData";
 
 describe("onboarding flow helpers", () => {
+	it("reads a fragment token before the old query code and decodes it", () => {
+		expect(linkTokenFromLocation("?code=OLD", "#ABCD-EFGH")).toBe("ABCD-EFGH");
+		expect(linkTokenFromLocation("?code=OLD-CODE", "")).toBe("OLD-CODE");
+		expect(linkTokenFromLocation("", "#ABCD%2DEFGH")).toBe("ABCD-EFGH");
+		expect(linkTokenFromLocation("", "#%E0%A4%A")).toBe("%E0%A4%A");
+		expect(linkTokenFromLocation("?other=1", "  ")).toBe("");
+	});
+
 	it("completes a hostname label with the zone and keeps a whole name", () => {
 		expect(completeHostname("console", "acornd.app")).toBe("console.acornd.app");
 		expect(completeHostname(" console.acornd.app ", "acornd.app")).toBe("console.acornd.app");
