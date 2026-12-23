@@ -170,7 +170,7 @@ blocked state.
 - Resolve setup-code auth: claim with `POST /api/setup/claim`; either persist the
   session cookie in the Keychain for the Rust client or use the install token path
   chosen in slice 1, whichever the gateway supports cleanly for a desktop client.
-- Wire remote access preview/apply/enable/check/forget-token; short errors from the
+- Wire remote access preview/apply/enable/check; short errors from the
   gateway.
 - Empty console and blocked composer states come from real workspace state.
 

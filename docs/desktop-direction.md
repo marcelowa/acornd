@@ -144,7 +144,7 @@ One console window, `1440 × 900` at the desk.
    first admin, hands over rooms made before the claim, sets the cookie. The code stops working
    once an admin exists.
 3. **Onboarding steps, all skippable after claim.**
-   - Remote access: Cloudflare API token, `Check the token`, zone + hostname, `Make the door`
+   - Remote access: Cloudflare API token, `Check the token`, zone + hostname, `Make the tunnel`
      (`/api/remote/preview`, `/apply`), then `Open the door` (`/api/remote/enable`, restart).
    - Connect a provider: OAuth code in place or API key prompt (`/providers/login`, auth frames,
      `/auth/answer`, `/auth/cancel`).
@@ -186,7 +186,7 @@ Every action maps to an existing route:
 | People | `GET/POST /api/people`, `.../revoke`, `.../restore`, `.../models` |
 | Secrets | `/api/secrets`, `/api/workspaces/{ws}/secrets`, rotate, delete |
 | Agents | `GET .../agents`, `POST .../agents/reload` |
-| Remote access | `GET /api/remote`, `POST .../preview`, `/apply`, `/enable`, `/check`, `/forget-token` |
+| Remote access | `GET /api/remote`, `POST .../preview`, `/apply`, `/enable`, `/check` |
 | Updates | `GET /api/update/status`, `POST /api/update/check`, `/apply`, `/restart`, `/rollback`, `/settings` |
 | Session | `GET/POST/DELETE /api/session`, `POST /api/setup/claim` |
 | Gateways | client-side saved list; token in Keychain; connect/check/switch calls `GET /api/session` then `POST /api/session`; switch opens the SSE stream on the active gateway |

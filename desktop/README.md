@@ -105,7 +105,7 @@ Connect probes `/api/session` anonymously: a fresh install routes to Claim (setu
 name) via `POST /api/setup/claim`; the session cookie is captured and stored in the Keychain as a
 cookie credential (`credential: "cookie"` in config; tokens/cookies never reach the view), then the
 gateway is saved active. A claimed install connects with an install token as before. Optional steps:
-remote access (`remote_status`, `preview`, `apply`, `enable`, `check`, `forget-token`), provider
+remote access (`remote_status`, `preview`, `apply`, `enable`, `check`), provider
 connect (reuses the provider auth flow/dialog), allow models + default model (writes allowlist and
 default only on Done). Finishing emits `onboarding-finished`, refreshes the main console state, and
 closes the onboarding window. Main empty state says `No sessions yet`; blocked composer actions say

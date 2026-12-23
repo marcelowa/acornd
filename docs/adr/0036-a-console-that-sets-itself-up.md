@@ -1,6 +1,6 @@
 # ADR 0036 — The console sets itself up, and the run manages itself
 
-Status: accepted (2026-11-01)
+Status: accepted (2026-11-01); the Access door, identity overrides and people reconcile are superseded (amended 2026-12-23)
 Date: 2026-11-01
 
 ## Context
@@ -173,3 +173,20 @@ could fail quietly.
   documented path is now the file, and the demo stops using it.
 - **A month of session, not a year.** The alternative is our own login and our own mail, which is a
   different product decision; this ADR does not take it.
+
+## Amendment (2026-12-23): the door is acornd's, and remote is one tunnel
+
+Sections 4–7 are superseded where they name a Cloudflare Access assertion, `ACORND_IDENTITY*`
+overrides, a five-scope token, Access applications/policies/groups/providers, or a people-to-group
+reconcile. Under the own-login plan (D1, and the ADR 0033 amendment above):
+
+- The door proves the install token or an acornd device session cookie, and nothing else. Old
+  `ACORND_IDENTITY*` variables are ignored; the assertion verifier and its setup-blocked branch are
+  deleted.
+- `remote.json` carries the tunnel setup and tunnel token only; the Cloudflare API token is used for
+  one apply and dropped, with no stored-token or forget-token control.
+- The Remote screen asks for two scopes (`Account · Cloudflare Tunnel · Edit`, `Zone · DNS · Edit`),
+  applies the tunnel, ingress and DNS record, and restarts once so the tunnel starts and the listener
+  follows remote.json. `remote check` expects the public hostname to answer as this acornd, not a
+  Cloudflare Access redirect. Claiming the install, the setup code, the loopback default with remote
+  access configured and the self-restart for the tunnel remain.

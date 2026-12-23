@@ -13,7 +13,7 @@ storage, and its own sandbox.
 - **Many workspaces.** A workspace is a folder with its own agents, skills, commands, rules, and
   history.
 - **People and rooms.** Invite people, give each a personal workspace, and share rooms with guests.
-- **Remote access.** An optional Cloudflare tunnel with an email one-time PIN.
+- **Remote access.** An optional Cloudflare Tunnel carries a browser to the console; acornd is the only login.
 - **Linux and macOS**, on amd64 and arm64.
 
 ## Install from a release
@@ -58,8 +58,9 @@ ssh -L 7777:127.0.0.1:7777 user@machine
 ```
 
 The same tunnel is the way in when the console was started with `acornd start --host 127.0.0.1`.
-Use it for the first claim. After that, **Settings > Remote** puts the console behind Cloudflare,
-or keep using the tunnel.
+Use it for the first claim. After that, **Settings > Remote** carries the console through a Cloudflare
+Tunnel; sign-in is always acornd's own, and without a tunnel the console listens on every interface as
+before with the same login protecting it.
 
 ### By hand
 
@@ -289,17 +290,29 @@ client.
 
 ### Remote access
 
-**Settings > Remote** puts the console behind Cloudflare Access:
+**Settings > Remote** puts the console behind a Cloudflare Tunnel. Cloudflare only carries traffic; the
+login is acornd's own.
 
-1. Paste a Cloudflare API token. The screen lists the zones the token can see.
+1. Paste a Cloudflare API token. The screen lists the zones the token can see. The token needs two
+   permissions: `Account · Cloudflare Tunnel · Edit` and `Zone · DNS · Edit` for the zone you pick.
+   It is used for the apply and never stored.
 2. Pick a zone and type a hostname. A label (`console`) is completed with the zone. A full name
    outside the zone is refused.
-3. **Apply** creates what is missing: the tunnel, the DNS record (`CNAME`), the one-time PIN, the
-   Access application, the group, and its policy. A second press creates nothing.
+3. **Apply** creates the tunnel, its ingress to `http://127.0.0.1:7777`, and the proxied `CNAME`
+   record — nothing else. A second press creates nothing. An old install's recorded Cloudflare Access
+   application, policy and group are removed when the token allows it; otherwise the apply prints one
+   sentence naming the Cloudflare dashboard path for removing them by hand.
 4. **Turn on** restarts the console. It listens on 127.0.0.1 only, and the tunnel carries the
-   browser.
+   browser to acornd's own sign-in.
 
-After that, people sign in with a code sent to their email. The LAN address stops answering.
+A public request reaches the gateway and gets the acornd login page. There is no Cloudflare Access
+application, no redirect to a Cloudflare login, and no assertion header. **Check the tunnel** from
+outside expects the public hostname to answer as this acornd (200, or its own 401), and reports a
+redirect to Cloudflare Access as a failure. It needs no API token.
+
+People sign in with their acornd account. The LAN address stops answering while the tunnel is on.
+Without a tunnel the console still listens as it did before, and the same acornd login protects it; an
+address is never proof.
 
 Without a tunnel, listen on 127.0.0.1 only and use SSH:
 
@@ -310,9 +323,9 @@ ssh -L 7777:127.0.0.1:7777 desktop
 ```
 
 A script can call the API with `Authorization: Bearer $(acornd token)`. A browser signs in with the
-install token, or with the setup code on a fresh install, and gets a cookie that page scripts cannot
-read, for a month. The token is a 0600 file in the install folder, read per request, so a rotation
-takes effect at once.
+install token, the setup code on a fresh install, or an acornd account, and gets a long-lived session
+cookie that page scripts cannot read. The token is a 0600 file in the install folder, read per request,
+so a rotation takes effect at once.
 
 ### Models and providers
 
@@ -358,7 +371,7 @@ Every command answers `-h`. `acornd` with no arguments lists them.
 | `provider` | List, add, and remove model provider keys. |
 | `model` | List or choose the default model. |
 | `people` | Who may use this install, and what they may do. |
-| `remote` | The tunnel a browser comes through, and who it admits. |
+| `remote` | The Cloudflare Tunnel that carries a browser to this console. |
 | `token` | Print the token that proves you own this install. |
 | `update` | Check for a release, and install it. |
 | `version` | Print the running version. |
@@ -447,7 +460,7 @@ The install folder is `~/.acornd` by default (`--data-dir`, `ACORND_DATA_DIR`). 
 | `credentials.json` | Provider keys. 0600. |
 | `secrets.json` | Tool secrets. 0600. |
 | `people.json` | Who may use the install, and what they may do. |
-| `remote.json` | Tunnel and Access state, and the Cloudflare token. 0600. |
+| `remote.json` | Tunnel setup and the tunnel token. 0600. Holds no Cloudflare API token. |
 | `settings.json` | Install defaults and the allowed models. |
 | `workspaces.json` | The workspace registry. |
 | `token` | The install token. 0600. |
@@ -461,8 +474,9 @@ The install folder is `~/.acornd` by default (`--data-dir`, `ACORND_DATA_DIR`). 
 
 Workspace folders are in `~/acornd/workspaces` by default (`--workspaces-dir`).
 
-The gateway serves the console on every interface, port 7777, by default (`--host`, `--port`). Once
-remote access is configured, it listens on 127.0.0.1 only. A flag wins over `ACORND_DATA_DIR` and
+The gateway serves the console on every interface, port 7777, by default (`--host`, `--port`). Without
+a tunnel it listens as before and the same acornd login protects it. Once remote access is configured,
+it listens on 127.0.0.1 only and the tunnel forwards to it. A flag wins over `ACORND_DATA_DIR` and
 `ACORND_WORKER`.
 
 ## Development
