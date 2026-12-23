@@ -1,8 +1,8 @@
-// The setup code, from the command line: the credential that claims a fresh install, and the one line
-// that says where to claim it.
+// The setup code, from the command line: the credential that claims a fresh install, and the
+// fragment link that carries it.
 //
-// ADR 0036 §3. It prints the same way the token does — the value on stdout, so it can be piped, and
-// everything else on stderr, so a pipe never becomes part of a credential.
+// ADR 0036 §3. The grouped code and its /setup# fragment link go to stdout; every note goes to
+// stderr, so prose never becomes part of a credential.
 package main
 
 import (
@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 
 	"github.com/marcelowa/acornd/gateway/internal/identity"
@@ -38,8 +37,8 @@ func setupCodeCommand(argv []string) {
 	}
 }
 
-// printSetupCode is the command's whole job in a function a test can call, in printToken's shape: the
-// code on stdout and every note on stderr.
+// printSetupCode is the command's whole job in a function a test can call: the code and link on
+// stdout and every note on stderr.
 func printSetupCode(out, notes io.Writer, dir string, rotate, disable bool) error {
 	if rotate && disable {
 		return errors.New("--rotate replaces the code and --disable removes it: choose one")
@@ -57,7 +56,7 @@ func printSetupCode(out, notes io.Writer, dir string, rotate, disable bool) erro
 			return err
 		}
 		fmt.Fprintln(notes, "acornd: the previous setup code no longer works")
-		fmt.Fprintln(out, code)
+		printSetupCodeAnswer(out, code)
 		return nil
 	}
 	code, minted, err := identity.EnsureSetupCode(dir)
@@ -68,8 +67,15 @@ func printSetupCode(out, notes io.Writer, dir string, rotate, disable bool) erro
 		// Said out loud, because the file appearing is otherwise a credential nobody asked for.
 		fmt.Fprintln(notes, "acornd: this install had no setup code; a new one is in the install folder")
 	}
-	fmt.Fprintln(out, code)
+	printSetupCodeAnswer(out, code)
 	return nil
+}
+
+// printSetupCodeAnswer shows both ways to claim an install from the printed code: the grouped
+// code a person can type and the fragment link the browser reads without sending it to a proxy.
+func printSetupCodeAnswer(out io.Writer, code string) {
+	fmt.Fprintln(out, identity.DisplayLinkToken(code))
+	fmt.Fprintln(out, "/setup#"+identity.NormalizeLinkToken(code))
 }
 
 // ensureSetupCode mints a code for an install nobody owns yet, and does nothing for one somebody does:
@@ -90,10 +96,10 @@ func ensureSetupCode(dir string) {
 	_, _, _ = identity.EnsureSetupCode(dir)
 }
 
-// setupLine is the one line a fresh install owes the person who started it: where to claim it, and the
-// code that proves they may (ADR 0036 §3). It is empty once somebody owns the install or the code was
-// disabled, and it reads the two files rather than trusting a child that is still booting, because
-// `start -d` answers before the console does.
+// setupLine is what a fresh install owes the person who started it: the fragment URL to claim it and
+// the grouped code that proves they may (ADR 0036 §3). It is empty once somebody owns the install or
+// the code was disabled, and it reads the two files rather than trusting a child that is still
+// booting, because `start -d` answers before the console does.
 func setupLine(dir, address string) string {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -110,6 +116,8 @@ func setupLine(dir, address string) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("acornd: claim this install at http://%s/setup?code=%s",
-		net.JoinHostPort(displayHost(host), port), url.QueryEscape(code))
+	token := identity.NormalizeLinkToken(code)
+	display := identity.DisplayLinkToken(code)
+	return fmt.Sprintf("acornd: claim this install at http://%s/setup#%s\nacornd: setup code %s",
+		net.JoinHostPort(displayHost(host), port), token, display)
 }
