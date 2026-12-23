@@ -1,6 +1,5 @@
 mod support;
 
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -541,9 +540,7 @@ fn connect_checks_address_and_token_before_any_request() {
 
 #[test]
 fn connect_unreachable_returns_the_transport_sentence() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let address = "http://127.0.0.1:1".to_string();
     let config = MemoryConfigStore::new();
     let credentials = MemoryCredentialStore::new();
     let service = GatewayService::new(config.clone(), credentials);
@@ -990,9 +987,7 @@ fn switch_success_failure_and_offline_states_and_no_stale_active_client() {
         Some("token-a".to_string())
     );
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind closed port");
-    let closed = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let closed = "http://127.0.0.1:1".to_string();
     let mut offline_config = config.load().expect("config");
     offline_config.gateways.push(SavedGateway {
         id: "gone".to_string(),
@@ -1258,9 +1253,7 @@ fn update_active_address_reconnects_and_clears_client_on_failure() {
         Some("token-b".to_string())
     );
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind closed port");
-    let closed = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let closed = "http://127.0.0.1:1".to_string();
     let mut snapshots = Vec::new();
     let store = service
         .update_gateway_observed("beta", None, Some(&closed), |snapshot| {

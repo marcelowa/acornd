@@ -470,6 +470,20 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		return requestJson(path, { method: "GET" });
 	}
 
+	function rememberSession(info: SessionInfo): SessionInfo {
+		if (info.signedIn) {
+			resetSessionLost();
+			applyGatewayState("connected", info.email);
+		}
+		return info;
+	}
+
+	async function tokenLogin(secret: string): Promise<SessionInfo> {
+		return rememberSession(
+			parseSessionInfo(await requestPost(SESSION_TOKEN_PATH, { secret, client: clientName })),
+		);
+	}
+
 	function updateLayout(next: LayoutMode): void {
 		if (layout === next) return;
 		layout = next;
@@ -1117,42 +1131,22 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			};
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(
-				await requestPost(SESSION_TOKEN_PATH, { secret, client: clientName }),
-			);
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
+			return await tokenLogin(secret);
 		},
 		async signInPassword(email: string, password: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(
-				await requestPost(SESSION_PATH, { email, password, client: clientName }),
+			return rememberSession(
+				parseSessionInfo(
+					await requestPost(SESSION_PATH, { email, password, client: clientName }),
+				),
 			);
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
 		},
 		async signInToken(secret: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(
-				await requestPost(SESSION_TOKEN_PATH, { secret, client: clientName }),
-			);
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
+			return await tokenLogin(secret);
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(await requestPost(SESSION_VERIFY_PATH, { password }));
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
+			return rememberSession(
+				parseSessionInfo(await requestPost(SESSION_VERIFY_PATH, { password })),
+			);
 		},
 		async listSessions(): Promise<SessionDevicesAnswer> {
 			return parseSessionDevicesAnswer(await requestGet(SESSION_DEVICES_PATH));

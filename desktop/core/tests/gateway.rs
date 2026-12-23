@@ -1,7 +1,5 @@
 mod support;
 
-use std::net::TcpListener;
-
 use acornd_core::gateway::{Client, GatewayError, SessionInfo, StreamItem, STREAM_LAZY_QUERY};
 use support::{FakeGateway, Reply};
 
@@ -262,9 +260,7 @@ fn connect_without_token_refuses_before_a_request() {
 
 #[test]
 fn transport_errors_are_reported() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let address = "http://127.0.0.1:1".to_string();
     let client = Client::with_cookie(&address, TOKEN);
 
     match client.session() {
@@ -823,9 +819,7 @@ fn probe_session_reports_transport_and_status_errors() {
         other => panic!("expected status error, got {other:?}"),
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let address = "http://127.0.0.1:1".to_string();
     match acornd_core::gateway::probe_session(&address) {
         Err(GatewayError::Transport(error)) => {
             assert!(error.to_string().contains("error") || !error.to_string().is_empty());

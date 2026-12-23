@@ -747,7 +747,7 @@ impl GatewayService {
     /// keychain session are untouched. Clearing the credential is local and happens even when
     /// the gateway request fails, because a network error must not leave the secret on disk after
     /// the person asked to sign out.
-    fn clear_active_credential(&self) -> Result<Option<String>, String> {
+    fn clear_active_credential(&self) -> Result<(), String> {
         let config = self.config.load()?;
         let active_id = config.active_id.clone();
         *self.active_lock() = None;
@@ -755,7 +755,7 @@ impl GatewayService {
             self.set_runtime_result(id, GatewayState::Unauthorized, None);
             self.credentials.delete_token(id)?;
         }
-        Ok(active_id)
+        Ok(())
     }
 
     /// Sign out the active gateway: call the gateway's sign-out route when connected, clear its

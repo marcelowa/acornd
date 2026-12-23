@@ -585,6 +585,19 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		},
 	];
 	const sessionLostHandlers = new Set<() => void>();
+	function tokenLogin(secret: string): SessionInfo {
+		const value = secret.trim();
+		if (value === "") throw new Error("Token or setup code is required");
+		if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
+		previewSession = {
+			...previewSession,
+			signedIn: true,
+			verified: true,
+			email: previewSession.email || "marcelo@waisman.dev",
+		};
+		return { ...previewSession };
+	}
+
 	function finishPreviewWindow(): void {
 		const params = new URLSearchParams(window.location.search);
 		params.delete("view");
@@ -1198,16 +1211,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			};
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
-			const value = secret.trim();
-			if (value === "") throw new Error("Token or setup code is required");
-			if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
-			previewSession = {
-				...previewSession,
-				signedIn: true,
-				verified: true,
-				email: previewSession.email || "marcelo@waisman.dev",
-			};
-			return { ...previewSession };
+			return tokenLogin(secret);
 		},
 		async signInPassword(email: string, password: string): Promise<SessionInfo> {
 			const address = email.trim();
@@ -1227,16 +1231,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			return { ...previewSession };
 		},
 		async signInToken(secret: string): Promise<SessionInfo> {
-			const value = secret.trim();
-			if (value === "") throw new Error("Token or setup code is required");
-			if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
-			previewSession = {
-				...previewSession,
-				signedIn: true,
-				verified: true,
-				email: previewSession.email || "marcelo@waisman.dev",
-			};
-			return { ...previewSession };
+			return tokenLogin(secret);
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
 			if (password === "") throw new Error("a password is required");
