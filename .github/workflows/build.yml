@@ -373,7 +373,6 @@ jobs:
         id: build
         env:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
-          CHANNEL: ${{ needs.meta.outputs.channel }}
           SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -386,7 +385,7 @@ jobs:
         run: |
           set -o pipefail
           signed=false
-          if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
+          if [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
             export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
             export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
             if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
@@ -402,6 +401,28 @@ jobs:
           CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
           cd desktop
           npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Verify the macOS arm64 signature
+        if: steps.build.outputs.signed == 'true'
+        run: |
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found for signature verification"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          apps=("$bundle"/macos/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::expected a .app bundle to verify"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          app="${apps[0]}"
+          codesign -dv --verbose=4 "$app" 2>&1
+          codesign --verify --deep --strict "$app"
       - name: Upload the macos-arm64 dmg to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -471,7 +492,6 @@ jobs:
         id: build
         env:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
-          CHANNEL: ${{ needs.meta.outputs.channel }}
           SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -484,7 +504,7 @@ jobs:
         run: |
           set -o pipefail
           signed=false
-          if [ "$CHANNEL" = "release" ] && [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
+          if [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
             export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
             export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
             if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
@@ -500,6 +520,28 @@ jobs:
           CONFIG_JSON=$(printf '{"version":"%s","build":{"beforeBuildCommand":""}}' "$APP_VERSION")
           cd desktop
           npx tauri build --ci --config "$CONFIG_JSON" 2>&1 | tee ../build.log
+      - name: Verify the macOS Intel signature
+        if: steps.build.outputs.signed == 'true'
+        run: |
+          bundle=""
+          for candidate in desktop/target/release/bundle desktop/src-tauri/target/release/bundle; do
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          if [ -z "$bundle" ]; then
+            echo "::error::no Tauri bundle directory found for signature verification"
+            find desktop -path '*/release/bundle*' -maxdepth 6 -type f || true
+            exit 1
+          fi
+          shopt -s nullglob
+          apps=("$bundle"/macos/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::expected a .app bundle to verify"
+            find "$bundle" -maxdepth 3 -type f || true
+            exit 1
+          fi
+          app="${apps[0]}"
+          codesign -dv --verbose=4 "$app" 2>&1
+          codesign --verify --deep --strict "$app"
       - name: Upload the macos-intel dmg to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
