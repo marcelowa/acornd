@@ -43,6 +43,7 @@ async function enterCompact(
 		await expect(page.getByTestId("web-claim-code")).toHaveValue(code);
 		await page.getByTestId("web-claim-email").fill(journeyEmail);
 		await page.getByTestId("web-claim-name").fill(journeyName);
+		await page.getByTestId("web-claim-password").fill("journey password");
 		await page.getByTestId("web-claim-submit").click();
 	} else {
 		await page.getByTestId("web-sign-in-secret").fill(token);

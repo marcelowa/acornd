@@ -31,6 +31,7 @@ export function parseSessionInfo(raw: unknown): SessionInfo {
 		owner: textOf(record.owner) ?? "",
 		email: textOf(record.email) ?? "",
 		signedIn: booleanOf(record.signedIn) ?? false,
+		verified: booleanOf(record.verified) ?? false,
 	};
 }
 

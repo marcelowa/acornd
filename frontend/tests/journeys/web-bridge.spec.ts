@@ -134,6 +134,7 @@ function sessionAnswer(gateway: MockGateway): unknown {
 		owner: gateway.owner,
 		email: gateway.signedIn ? gateway.owner : "",
 		signedIn: gateway.signedIn,
+		verified: gateway.signedIn,
 	};
 }
 
@@ -207,7 +208,7 @@ async function installMockGateway(page: Page, gateway: MockGateway): Promise<voi
 			await json(route, sessionAnswer(gateway));
 			return;
 		}
-		if (url.pathname === "/api/session" && method === "POST") {
+		if (url.pathname === "/api/session/token" && method === "POST") {
 			const parsed = JSON.parse(body) as { secret?: string };
 			if (parsed.secret !== "install-token") {
 				await text(
@@ -229,7 +230,12 @@ async function installMockGateway(page: Page, gateway: MockGateway): Promise<voi
 			return;
 		}
 		if (url.pathname === "/api/setup/claim" && method === "POST") {
-			const parsed = JSON.parse(body) as { code?: string; email?: string; name?: string };
+			const parsed = JSON.parse(body) as {
+				code?: string;
+				email?: string;
+				name?: string;
+				password?: string;
+			};
 			if (parsed.code !== "K7QM-2XPD") {
 				await text(
 					route,
@@ -437,6 +443,7 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 	await page.getByTestId("web-claim-code").fill("WRONG");
 	await page.getByTestId("web-claim-email").fill("ada@example.com");
 	await page.getByTestId("web-claim-name").fill("Ada");
+	await page.getByTestId("web-claim-password").fill("ada password");
 	await page.getByTestId("web-claim-submit").click();
 	await expect(page.getByTestId("web-session-error")).toContainText(
 		"that is not this install's setup code",

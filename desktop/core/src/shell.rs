@@ -501,12 +501,13 @@ impl GatewayService {
         code: &str,
         email: &str,
         name: &str,
+        password: &str,
     ) -> Result<GatewayInfo, String> {
         let address = gateway::normalize_address(address);
         if address.is_empty() {
             return Err(NO_ADDRESS.to_string());
         }
-        let claimed = gateway::claim_gateway(&address, code, email, name)
+        let claimed = gateway::claim_gateway(&address, code, email, name, password)
             .map_err(|error| error.to_string())?;
         let client = Client::with_cookie(&address, &claimed.cookie);
         let session = verified_session(&client).map_err(|error| error.to_string())?;
@@ -581,8 +582,9 @@ impl GatewayService {
         code: &str,
         email: &str,
         name: &str,
+        password: &str,
     ) -> Result<GatewayInfo, String> {
-        self.claim(address, code, email, name)
+        self.claim(address, code, email, name, password)
     }
 
     /// Probe the public session document without an active gateway or credential.
@@ -617,6 +619,7 @@ impl GatewayService {
             owner: session.owner,
             email: String::new(),
             signed_in: false,
+            verified: false,
         })
     }
 

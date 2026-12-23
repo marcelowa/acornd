@@ -50,6 +50,7 @@ test.describe("web host against a real gateway", () => {
 		await expect(page.getByLabel(/address/i)).toHaveCount(0);
 		await page.getByTestId("web-claim-email").fill("web-journey@example.com");
 		await page.getByTestId("web-claim-name").fill("Web Journey");
+		await page.getByTestId("web-claim-password").fill("web journey password");
 		await page.getByTestId("web-claim-submit").click();
 		await expect(page.getByTestId("composer-input")).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByTestId("gateway-switcher")).toBeDisabled();

@@ -33,6 +33,7 @@ function installGatewayFetch(phase: SessionPhase): void {
 		owner: phase.mode === "signedin" ? "ada@example.com" : "",
 		email: phase.mode === "signedin" ? "ada@example.com" : "",
 		signedIn: phase.mode === "signedin",
+		verified: phase.mode === "signedin",
 	});
 	vi.stubGlobal(
 		"fetch",
@@ -51,10 +52,13 @@ function installGatewayFetch(phase: SessionPhase): void {
 			if (url === "/api/session" && method === "GET") return json(session());
 			if (url === "/api/setup/claim" && method === "POST") {
 				if (body.code !== "K7QM-2XPD") return text("wrong setup code", 401);
+				if (typeof body.password !== "string" || body.password.length < 12) {
+					return text("password must be at least 12 characters", 400);
+				}
 				phase.mode = "signedin";
 				return json({ email: body.email, name: body.name });
 			}
-			if (url === "/api/session" && method === "POST") {
+			if (url === "/api/session/token" && method === "POST") {
 				if (body.secret !== "install-token") return text("wrong secret", 401);
 				phase.mode = "signedin";
 				return json(session());
@@ -102,6 +106,7 @@ describe("web session gate", () => {
 
 		await user.type(screen.getByLabelText("Admin email"), "ada@example.com");
 		await user.type(screen.getByLabelText("Name"), "Ada");
+		await user.type(screen.getByLabelText("Password"), "a long enough password");
 		await user.click(screen.getByTestId("web-claim-submit"));
 		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
 		expect(window.location.search).toBe("");
@@ -121,6 +126,7 @@ describe("web session gate", () => {
 		await user.type(await screen.findByLabelText("Setup code"), "WRONG");
 		await user.type(screen.getByLabelText("Admin email"), "ada@example.com");
 		await user.type(screen.getByLabelText("Name"), "Ada");
+		await user.type(screen.getByLabelText("Password"), "a long enough password");
 		await user.click(screen.getByTestId("web-claim-submit"));
 		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
 			"wrong setup code",

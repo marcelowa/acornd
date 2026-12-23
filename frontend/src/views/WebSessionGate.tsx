@@ -34,6 +34,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 	const [claimCode, setClaimCode] = useState(() => setupCodeFrom(window.location.search));
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
+	const [password, setPassword] = useState("");
 	const [secret, setSecret] = useState("");
 
 	const refresh = useCallback(async (): Promise<void> => {
@@ -48,6 +49,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 				owner: current?.owner ?? "",
 				email: "",
 				signedIn: false,
+				verified: false,
 			}));
 		}
 	}, []);
@@ -64,7 +66,13 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 				(caught: unknown) => {
 					if (!alive) return;
 					setFailure(errorSentence(caught));
-					setSession({ setup: false, owner: "", email: "", signedIn: false });
+					setSession({
+						setup: false,
+						owner: "",
+						email: "",
+						signedIn: false,
+						verified: false,
+					});
 				},
 			);
 		void desktopBridge()
@@ -76,6 +84,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 					owner: current?.owner ?? "",
 					email: "",
 					signedIn: false,
+					verified: false,
 				}));
 				setFailure("Your session ended. Sign in again.");
 			})
@@ -111,6 +120,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 				claimCode.trim(),
 				email.trim(),
 				name.trim(),
+				password,
 			);
 			const url = new URL(window.location.href);
 			url.searchParams.delete("code");
@@ -124,6 +134,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 					owner: info.email,
 					email: info.email,
 					signedIn: true,
+					verified: true,
 				};
 			}
 			setSession(next);
@@ -224,6 +235,22 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							data-testid="web-claim-name"
 						/>
 					</div>
+					<div className="ob-field">
+						<label htmlFor="web-claim-password">Password</label>
+						<input
+							id="web-claim-password"
+							className="ob-input"
+							type="password"
+							value={password}
+							onChange={(event) => {
+								setPassword(event.target.value);
+								setFailure(undefined);
+							}}
+							autoComplete="new-password"
+							disabled={busy}
+							data-testid="web-claim-password"
+						/>
+					</div>
 					<div className="ob-meta">
 						<code>acornd start</code> prints the setup code;{" "}
 						<code>acornd setup-code</code> prints it again.
@@ -262,14 +289,14 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 						: `This install belongs to ${session?.owner ?? ""}. This browser is not signed in yet.`}
 				</div>
 				<div className="ob-field">
-					<label htmlFor="web-sign-in-secret">Install token or setup code</label>
+					<label htmlFor="web-sign-in-secret">Install token</label>
 					<input
 						id="web-sign-in-secret"
 						className="ob-input mono"
 						type="password"
 						dir="ltr"
 						value={secret}
-						placeholder="Paste the install token or setup code"
+						placeholder="Paste the install token"
 						onChange={(event) => {
 							setSecret(event.target.value);
 							setFailure(undefined);
@@ -281,8 +308,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 					/>
 				</div>
 				<div className="ob-meta">
-					<code>acornd token</code> prints the install token;{" "}
-					<code>acornd setup-code</code> prints the setup code.
+					<code>acornd token</code> prints the install token.
 				</div>
 				{failure !== undefined ? (
 					<div className="ob-err" role="alert" data-testid="web-session-error" dir="auto">

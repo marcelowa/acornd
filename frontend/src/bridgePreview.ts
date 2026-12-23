@@ -560,6 +560,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		owner: "",
 		email: "marcelo@waisman.dev",
 		signedIn: true,
+		verified: true,
 	};
 	const sessionLostHandlers = new Set<() => void>();
 	function finishPreviewWindow(): void {
@@ -1141,6 +1142,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			_code: string,
 			email: string,
 			name: string,
+			_password: string,
 		): Promise<GatewayInfo> {
 			const value = address.trim();
 			if (value === "") throw new Error("Address is required");
@@ -1154,6 +1156,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 				owner: email.trim(),
 				email: email.trim(),
 				signedIn: true,
+				verified: true,
 			};
 			return {
 				id: nameFromAddress(value),
@@ -1169,12 +1172,13 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			previewSession = {
 				...previewSession,
 				signedIn: true,
+				verified: true,
 				email: previewSession.email || "marcelo@waisman.dev",
 			};
 			return { ...previewSession };
 		},
 		async signOut(): Promise<SessionInfo> {
-			previewSession = { ...previewSession, signedIn: false, email: "" };
+			previewSession = { ...previewSession, signedIn: false, verified: false, email: "" };
 			return { ...previewSession };
 		},
 		async onSessionLost(handler: () => void): Promise<() => void> {

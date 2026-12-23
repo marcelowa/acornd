@@ -26,6 +26,7 @@ fn session_sends_the_bearer_token_and_reads_fields() {
             owner: "marcelo@example.com".to_string(),
             email: String::new(),
             signed_in: true,
+            verified: false,
         }
     );
 
@@ -55,6 +56,7 @@ fn sign_out_sends_delete_session_with_bearer_or_cookie_auth() {
         owner: "owner@example.com".to_string(),
         email: String::new(),
         signed_in: false,
+        verified: false,
     };
 
     let token_client = Client::new(&gateway.address, TOKEN);
@@ -855,6 +857,7 @@ fn claim_gateway_posts_anonymous_json_captures_cookie_and_person() {
         "ABCD-EFGH",
         "owner@example.com",
         "Owner Name",
+        "a long enough password",
     )
     .expect("claim");
     assert_eq!(claimed.cookie, "cookie-value.abc.def");
@@ -879,7 +882,8 @@ fn claim_gateway_posts_anonymous_json_captures_cookie_and_person() {
         serde_json::json!({
             "code": "ABCD-EFGH",
             "email": "owner@example.com",
-            "name": "Owner Name"
+            "name": "Owner Name",
+            "password": "a long enough password"
         })
     );
     assert!(requests[0]
@@ -908,6 +912,7 @@ fn claim_gateway_falls_back_to_the_input_email_when_person_omits_it() {
         "CODE",
         "fallback@example.com",
         "Owner",
+        "a long enough password",
     )
     .expect("claim");
     assert_eq!(claimed.cookie, "cookie-1");
@@ -938,6 +943,7 @@ fn claim_gateway_preserves_refusal_status_and_sentence() {
             "CODE",
             "owner@example.com",
             "Owner",
+            "a long enough password",
         ) {
             Err(GatewayError::Status(error)) => {
                 let code = status
@@ -976,6 +982,7 @@ fn claim_gateway_rejects_missing_or_empty_session_cookie() {
             "CODE",
             "owner@example.com",
             "Owner",
+            "a long enough password",
         )
         .expect_err("missing cookie");
         assert!(

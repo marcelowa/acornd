@@ -79,6 +79,7 @@ import {
 export const WEB_WIDE_MIN_WIDTH = 900;
 
 const SESSION_PATH = "/api/session";
+const SESSION_TOKEN_PATH = "/api/session/token";
 const SETUP_CLAIM_PATH = "/api/setup/claim";
 const WORKSPACES_PATH = "/api/workspaces";
 
@@ -113,6 +114,7 @@ function secretPath(workspace: string, scope: string, tail = ""): string {
 function answersItsOwnRefusal(path: string): boolean {
 	return (
 		path === SESSION_PATH ||
+		path === SESSION_TOKEN_PATH ||
 		path.startsWith(`${SESSION_PATH}?`) ||
 		path.startsWith("/api/setup/")
 	);
@@ -1055,8 +1057,9 @@ export function createWebBridge(): AppBridge {
 			code: string,
 			email: string,
 			name: string,
+			password: string,
 		): Promise<GatewayInfo> {
-			const raw = await requestPost(SETUP_CLAIM_PATH, { code, email, name });
+			const raw = await requestPost(SETUP_CLAIM_PATH, { code, email, name, password });
 			const record = isRecord(raw) ? raw : {};
 			const personEmail = textOf(record.email)?.trim() || email.trim();
 			resetSessionLost();
@@ -1071,7 +1074,7 @@ export function createWebBridge(): AppBridge {
 			};
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(await requestPost(SESSION_PATH, { secret }));
+			const info = parseSessionInfo(await requestPost(SESSION_TOKEN_PATH, { secret }));
 			if (info.signedIn) {
 				resetSessionLost();
 				applyGatewayState("connected", info.email || info.owner);

@@ -99,6 +99,8 @@ pub struct SessionInfo {
     pub email: String,
     #[serde(default)]
     pub signed_in: bool,
+    #[serde(default)]
+    pub verified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1075,9 +1077,10 @@ pub fn claim_gateway(
     code: &str,
     email: &str,
     name: &str,
+    password: &str,
 ) -> Result<ClaimResult, GatewayError> {
     let client = Client::anonymous(address);
-    let body = json!({"code": code, "email": email, "name": name});
+    let body = json!({"code": code, "email": email, "name": name, "password": password});
     let request = client.authorize(client.http.post(client.url(SETUP_CLAIM_PATH)).json(&body))?;
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;

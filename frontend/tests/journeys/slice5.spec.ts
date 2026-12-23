@@ -170,6 +170,7 @@ async function connectAndClaim(
 	await expect(popup.getByLabel("Setup code")).toHaveValue(code);
 	await popup.getByLabel("Admin email").fill(email);
 	await popup.getByLabel("Name").fill(name);
+	await popup.getByLabel("Password").fill("fresh install password");
 	await popup.getByTestId("onboarding-claim-submit").click();
 }
 
@@ -195,6 +196,7 @@ test("fresh install claims through setup errors, skips optional steps and lands 
 	await popup.getByLabel("Setup code").fill("AAAA-AAAA");
 	await popup.getByLabel("Admin email").fill("marcelo@example.com");
 	await popup.getByLabel("Name").fill("Marcelo");
+	await popup.getByLabel("Password").fill("fresh install password");
 	await popup.getByTestId("onboarding-claim-submit").click();
 	await expect(popup.getByTestId("onboarding-claim-error")).toHaveText(
 		"that is not this install's setup code: read it again with `acornd setup-code`",
@@ -369,6 +371,7 @@ test("already claimed shows the conflict and Sign in instead resets to connect",
 	await popup.getByTestId("onboarding-connect-submit").click();
 	await popup.getByLabel("Admin email").fill("marcelo@example.com");
 	await popup.getByLabel("Name").fill("Marcelo");
+	await popup.getByLabel("Password").fill("fresh install password");
 	await popup.getByTestId("onboarding-claim-submit").click();
 	await expect(popup.getByTestId("onboarding-claim-error")).toHaveText(
 		"this install already has an owner: sign in instead of claiming it",

@@ -332,10 +332,13 @@ fn claim_gateway(
     code: String,
     email: String,
     name: String,
+    password: String,
 ) -> Result<GatewayInfo, String> {
     state.cancel_stream();
     state.cancel_provider_auth();
-    let info = state.shell.claim(&address, &code, &email, &name)?;
+    let info = state
+        .shell
+        .claim(&address, &code, &email, &name, &password)?;
     if let Ok(store) = state.shell.gateways_state() {
         emit_gateways_changed(&app, &store);
     }

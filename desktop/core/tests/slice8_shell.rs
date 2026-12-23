@@ -892,6 +892,7 @@ fn sign_out_clears_active_credential_and_keeps_other_gateways() {
             owner: "b@example.com".to_string(),
             email: String::new(),
             signed_in: false,
+            verified: false,
         }
     );
     assert_eq!(

@@ -276,6 +276,7 @@ describe("Tauri release and session commands", () => {
 			owner: "owner@example.com",
 			email: "",
 			signedIn: false,
+			verified: false,
 		});
 		expect(tauriMocks.invoke.mock.calls).toEqual([
 			["update_releases", { includePrerelease: true, limit: 5 }],

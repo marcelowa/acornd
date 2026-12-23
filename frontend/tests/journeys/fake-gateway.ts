@@ -941,6 +941,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 	let sessionOwner = config.session.owner ?? "";
 	let sessionEmail = config.session.email ?? config.email;
 	let sessionSignedIn = config.session.signedIn ?? false;
+	let sessionVerified = sessionSignedIn;
 	let sessionClaimed = config.session.claimed ?? false;
 	const setupCode = config.session.setupCode ?? "K7QM-2XPD";
 	const slashCommands: SlashCommand[] = clone(config.commands ?? []);
@@ -2216,6 +2217,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				owner: sessionOwner,
 				email: sessionEmail,
 				signedIn: sessionSignedIn,
+				verified: sessionVerified,
 			};
 		},
 		async claimGateway(
@@ -2223,8 +2225,9 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			code: string,
 			email: string,
 			name: string,
+			password: string,
 		): Promise<GatewayInfo> {
-			record("claim_gateway", { address, code, email, name });
+			record("claim_gateway", { address, code, email, name, password });
 			const value = address.trim();
 			if (value === "") throw new Error(config.connectErrors.addressRequired);
 			if (value.includes("unreachable")) {
@@ -2267,6 +2270,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			sessionOwner = adminEmail;
 			sessionEmail = adminEmail;
 			sessionSignedIn = true;
+			sessionVerified = true;
 			return {
 				id,
 				name: gatewayName,
@@ -2281,6 +2285,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			if (value === "") throw new Error(config.connectErrors.tokenRequired);
 			if (value.toLowerCase() === "wrong") throw new Error(config.connectErrors.badToken);
 			sessionSignedIn = true;
+			sessionVerified = true;
 			if (sessionEmail === "") sessionEmail = config.email;
 			if (sessionOwner === "") sessionOwner = sessionEmail;
 			return {
@@ -2288,17 +2293,20 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				owner: sessionOwner,
 				email: sessionEmail,
 				signedIn: sessionSignedIn,
+				verified: sessionVerified,
 			};
 		},
 		async signOut(): Promise<SessionInfo> {
 			record("sign_out");
 			sessionSignedIn = false;
+			sessionVerified = false;
 			sessionEmail = "";
 			return {
 				setup: sessionSetup,
 				owner: sessionOwner,
 				email: "",
 				signedIn: false,
+				verified: false,
 			};
 		},
 		async onSessionLost(handler: () => void): Promise<() => void> {

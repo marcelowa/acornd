@@ -319,6 +319,7 @@ function ClaimStep({
 	const [code, setCode] = useState(initialCode);
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
+	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -333,6 +334,7 @@ function ClaimStep({
 				code.trim(),
 				email.trim(),
 				name.trim(),
+				password,
 			);
 			setBusy(false);
 			onClaimed();
@@ -397,6 +399,22 @@ function ClaimStep({
 						autoComplete="off"
 						disabled={busy}
 						data-testid="onboarding-claim-name"
+					/>
+				</div>
+				<div className="ob-field">
+					<label htmlFor="onboarding-claim-password">Password</label>
+					<input
+						id="onboarding-claim-password"
+						className="ob-input"
+						type="password"
+						value={password}
+						onChange={(event) => {
+							setPassword(event.target.value);
+							setError(null);
+						}}
+						autoComplete="new-password"
+						disabled={busy}
+						data-testid="onboarding-claim-password"
 					/>
 				</div>
 				{error !== null ? (

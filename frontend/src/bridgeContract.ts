@@ -1,4 +1,6 @@
-import type { WireView } from "./wire";
+import type { SessionInfo, WireView } from "./wire";
+
+export type { SessionInfo } from "./wire";
 
 export type WindowName = "settings" | "workspaces" | "runs" | "gateways" | "onboarding";
 
@@ -81,13 +83,6 @@ export interface Gateway {
 export interface GatewayStore {
 	gateways: Gateway[];
 	activeId: string;
-}
-
-export interface SessionInfo {
-	setup: boolean;
-	owner: string;
-	email: string;
-	signedIn: boolean;
 }
 
 export interface RemoteStep {
@@ -562,7 +557,13 @@ export interface AppBridge {
 	onMenuEvent(handler: (name: string) => void): Promise<() => void>;
 	onGatewayChanged(handler: (info: GatewayInfo | null) => void): Promise<() => void>;
 	probeGateway(address: string): Promise<SessionInfo>;
-	claimGateway(address: string, code: string, email: string, name: string): Promise<GatewayInfo>;
+	claimGateway(
+		address: string,
+		code: string,
+		email: string,
+		name: string,
+		password: string,
+	): Promise<GatewayInfo>;
 	signIn(secret: string): Promise<SessionInfo>;
 	signOut(): Promise<SessionInfo>;
 	onSessionLost(handler: () => void): Promise<() => void>;

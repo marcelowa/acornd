@@ -627,12 +627,14 @@ export function createTauriBridge(): AppBridge {
 			code: string,
 			email: string,
 			name: string,
+			password: string,
 		): Promise<GatewayInfo> {
 			const raw = await tauriInvoke<unknown>("claim_gateway", {
 				address,
 				code,
 				email,
 				name,
+				password,
 			});
 			const info = normalizeGatewayInfo(raw);
 			if (info === null) throw new Error("gateway: invalid response");

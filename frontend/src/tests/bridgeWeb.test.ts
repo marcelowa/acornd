@@ -194,19 +194,26 @@ describe("session, claim and cookies", () => {
 		const { calls } = installFetch((url, init) => {
 			const method = init?.method ?? "GET";
 			if (url === "/api/session" && method === "GET") {
-				return jsonResponse({ setup: true, owner: "", email: "", signedIn: false });
+				return jsonResponse({
+					setup: true,
+					owner: "",
+					email: "",
+					signedIn: false,
+					verified: false,
+				});
 			}
 			if (url === "/api/setup/claim" && method === "POST") {
 				return jsonResponse({ email: "ada@example.com", name: "Ada" }, 200, {
 					"set-cookie": "acornd_session=secret; Path=/; HttpOnly",
 				});
 			}
-			if (url === "/api/session" && method === "POST") {
+			if (url === "/api/session/token" && method === "POST") {
 				return jsonResponse({
 					setup: false,
 					owner: "ada@example.com",
 					email: "ada@example.com",
 					signedIn: true,
+					verified: true,
 				});
 			}
 			if (url === "/api/session" && method === "DELETE") {
@@ -215,6 +222,7 @@ describe("session, claim and cookies", () => {
 					owner: "ada@example.com",
 					email: "",
 					signedIn: false,
+					verified: false,
 				});
 			}
 			return textResponse("unexpected", 404);
@@ -225,9 +233,16 @@ describe("session, claim and cookies", () => {
 			owner: "",
 			email: "",
 			signedIn: false,
+			verified: false,
 		});
 		await expect(
-			bridge.claimGateway("https://elsewhere.example", "K7QM", "ada@example.com", "Ada"),
+			bridge.claimGateway(
+				"https://elsewhere.example",
+				"K7QM",
+				"ada@example.com",
+				"Ada",
+				"a long password",
+			),
 		).resolves.toMatchObject({
 			address: window.location.origin,
 			email: "ada@example.com",
@@ -239,7 +254,7 @@ describe("session, claim and cookies", () => {
 		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
 			"GET /api/session",
 			"POST /api/setup/claim",
-			"POST /api/session",
+			"POST /api/session/token",
 			"DELETE /api/session",
 		]);
 		for (const call of calls) {
@@ -253,6 +268,7 @@ describe("session, claim and cookies", () => {
 			code: "K7QM",
 			email: "ada@example.com",
 			name: "Ada",
+			password: "a long password",
 		});
 		expect(bodyOf(calls[2])).toEqual({ secret: "install-token" });
 		expect(window.localStorage.length).toBe(0);
@@ -260,7 +276,7 @@ describe("session, claim and cookies", () => {
 
 	it("reports session-lost on protected 401s but keeps 403 and sign-in refusals as sentences", async () => {
 		const handler = (url: string, init: RequestInit | undefined): Response => {
-			if (url === "/api/session") return textResponse("wrong secret", 401);
+			if (url === "/api/session/token") return textResponse("wrong secret", 401);
 			if (url === "/api/setup/claim") return textResponse("wrong setup code", 401);
 			if (url === "/api/workspaces") {
 				return init?.method === "POST"
@@ -274,9 +290,9 @@ describe("session, claim and cookies", () => {
 		const lost = vi.fn();
 		const off = await bridge.onSessionLost(lost);
 		await expect(bridge.signIn("wrong")).rejects.toThrow("wrong secret");
-		await expect(bridge.claimGateway("", "bad", "ada@example.com", "Ada")).rejects.toThrow(
-			"wrong setup code",
-		);
+		await expect(
+			bridge.claimGateway("", "bad", "ada@example.com", "Ada", "a long password"),
+		).rejects.toThrow("wrong setup code");
 		await expect(bridge.listWorkspaces()).rejects.toThrow("this is the install's own business");
 		expect(lost).not.toHaveBeenCalled();
 		await expect(bridge.createWorkspace({ name: "room" })).rejects.toThrow("no cookie");

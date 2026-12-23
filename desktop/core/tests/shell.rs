@@ -2046,6 +2046,7 @@ fn claim_saves_cookie_gateway_upserts_address_keeps_others_and_leaks_no_secret()
             "ABCD-EFGH",
             "owner@example.com",
             "Owner Name",
+            "a long enough password",
         )
         .expect("claim");
     assert_eq!(info.id, "beta");
@@ -2098,7 +2099,8 @@ fn claim_saves_cookie_gateway_upserts_address_keeps_others_and_leaks_no_secret()
         serde_json::json!({
             "code": "ABCD-EFGH",
             "email": "owner@example.com",
-            "name": "Owner Name"
+            "name": "Owner Name",
+            "password": "a long enough password"
         })
     );
     for request in &requests[1..] {
@@ -2137,7 +2139,13 @@ fn claim_new_gateway_derives_host_label_and_refusal_saves_nothing() {
     let service = GatewayService::new(config.clone(), credentials.clone());
 
     let info = service
-        .claim(&gateway.address, "CODE", "fallback@example.com", "Owner")
+        .claim(
+            &gateway.address,
+            "CODE",
+            "fallback@example.com",
+            "Owner",
+            "a long enough password",
+        )
         .expect("claim new");
     assert_eq!(info.id, "127-0-0-1");
     assert_eq!(info.name, "127.0.0.1");
@@ -2154,7 +2162,13 @@ fn claim_new_gateway_derives_host_label_and_refusal_saves_nothing() {
     let refused_credentials = MemoryCredentialStore::new();
     let refused_service = GatewayService::new(refused_config.clone(), refused_credentials);
     let error = refused_service
-        .claim(&refused.address, "CODE", "owner@example.com", "Owner")
+        .claim(
+            &refused.address,
+            "CODE",
+            "owner@example.com",
+            "Owner",
+            "a long enough password",
+        )
         .expect_err("refused claim");
     assert_eq!(error, sentence);
     assert_eq!(

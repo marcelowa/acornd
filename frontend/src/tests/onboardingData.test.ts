@@ -45,6 +45,7 @@ describe("onboarding flow helpers", () => {
 			owner: "",
 			email: "",
 			signedIn: false,
+			verified: false,
 		});
 		expect(
 			parseSessionInfo({
@@ -52,12 +53,14 @@ describe("onboarding flow helpers", () => {
 				owner: "owner@example.com",
 				email: "owner@example.com",
 				signedIn: true,
+				verified: true,
 			}),
 		).toEqual({
 			setup: true,
 			owner: "owner@example.com",
 			email: "owner@example.com",
 			signedIn: true,
+			verified: true,
 		});
 		expect(
 			parseRemoteStatus({
