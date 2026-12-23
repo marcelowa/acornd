@@ -116,5 +116,6 @@ commands.allow = [
   "open_url",
   "onboarding_done",
   "mobile_gateway_get",
-  "mobile_gateway_set"
+  "mobile_gateway_set",
+  "mobile_gateway_clear"
 ]

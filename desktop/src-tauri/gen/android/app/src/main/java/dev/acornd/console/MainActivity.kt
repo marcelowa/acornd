@@ -2,6 +2,7 @@ package dev.acornd.console
 
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -9,8 +10,26 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Gateway and Cloudflare Access sessions live in the WebView cookie store. Accept cookies
+    // and flush pending writes on every pause/stop/destroy so a close keeps the browser signed in.
+    CookieManager.getInstance().setAcceptCookie(true)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+  }
+
+  override fun onPause() {
+    super.onPause()
+    CookieManager.getInstance().flush()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    CookieManager.getInstance().flush()
+  }
+
+  override fun onDestroy() {
+    super.onDestroy()
+    CookieManager.getInstance().flush()
   }
 
   override fun onWebViewCreate(webView: WebView) {
