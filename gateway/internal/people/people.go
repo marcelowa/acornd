@@ -62,6 +62,12 @@ type Person struct {
 	// all", and a clock in a file two processes write is a merge nobody needs.
 	Created  string `json:"created,omitempty"`
 	LastSeen string `json:"last_seen,omitempty"`
+	// PasswordHash is the PHC-encoded argon2id hash, never the password. Passkeys are the registered
+	// WebAuthn credentials, and Link is the one active invite or reset link. These fields live in
+	// the file but not in PersonView, which is the only shape an HTTP response serializes.
+	PasswordHash string    `json:"password_hash,omitempty"`
+	Passkeys     []Passkey `json:"passkeys,omitempty"`
+	Link         *Link     `json:"link,omitempty"`
 }
 
 // The refusals. Each is a sentence the person reads, because the people behind this file are family
@@ -298,6 +304,11 @@ func (b *Book) Claim(email, name string) (Person, error) {
 // Add names a person. They are invited until they first sign in, so a typo in an address costs nothing
 // and nobody holds a workspace they never visited.
 func (b *Book) Add(email, name string) (Person, error) {
+	return b.add(email, name, nil)
+}
+
+// add is the one write path for a new record, shared by a plain invite and an invite with a link.
+func (b *Book) add(email, name string, link *Link) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -323,6 +334,7 @@ func (b *Book) Add(email, name string) (Person, error) {
 		// only thing there is to share, so a person who cannot make one can never lead a room (ADR 0034 §3).
 		CanCreate: true,
 		Created:   b.today(),
+		Link:      link,
 	}
 	if err := b.write(append(records, added)); err != nil {
 		return Person{}, err
@@ -355,14 +367,19 @@ func (b *Book) Revoke(email string) error {
 			return errors.New("the admin cannot be revoked: there would be no one left to add anybody")
 		}
 		records[index].State = Revoked
+		// A revoked person loses every way back in: credentials and any open link are cleared, and
+		// restore starts them as invited so the admin sends a fresh link (plan D3).
+		records[index].PasswordHash = ""
+		records[index].Passkeys = nil
+		records[index].Link = nil
 		return b.write(records)
 	}
 	return ErrUnknown{Email: address}
 }
 
-// Restore names a revoked person again. Their rooms never lost their name, so this is the whole of coming back:
-// the door admits them, and the rooms they were in are theirs again (ADR 0034 §1). Somebody who never signed in
-// returns to invited rather than active.
+// Restore names a revoked person again. Revocation cleared their credentials and link, so restore
+// always returns them to invited and the admin sends a fresh invite link (plan D3); their rooms
+// never lost their name, so they are theirs again once they redeem it (ADR 0034 §1).
 func (b *Book) Restore(email string) (Person, error) {
 	address, err := address(email)
 	if err != nil {
@@ -383,9 +400,9 @@ func (b *Book) Restore(email string) (Person, error) {
 			return Person{}, errors.New("the admin was never revoked: there is nothing to restore")
 		}
 		records[index].State = Invited
-		if records[index].LastSeen != "" {
-			records[index].State = Active
-		}
+		records[index].PasswordHash = ""
+		records[index].Passkeys = nil
+		records[index].Link = nil
 		if err := b.write(records); err != nil {
 			return Person{}, err
 		}
@@ -523,10 +540,14 @@ func address(email string) (string, error) {
 }
 
 func (b *Book) today() string {
+	return b.now().Format("2006-01-02")
+}
+
+func (b *Book) now() time.Time {
 	if b.Now != nil {
-		return b.Now().Format("2006-01-02")
+		return b.Now()
 	}
-	return time.Now().Format("2006-01-02")
+	return time.Now()
 }
 
 // read answers the document and its records under a shared lock, so a read never sees a half-written

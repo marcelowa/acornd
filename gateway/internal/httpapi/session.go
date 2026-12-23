@@ -175,7 +175,7 @@ func (s *Server) setupClaim(w http.ResponseWriter, r *http.Request) {
 	// The book changed, so the door's group follows it like any other edit (ADR 0036 §7). Best effort
 	// beside the write, and a no-op on an install with no remote access.
 	go s.reconcileAfterPeople()
-	writeJSON(w, http.StatusOK, person)
+	writeJSON(w, http.StatusOK, person.View())
 }
 
 // handOverWorkspaces gives the install's rooms to the person who just claimed it: they were made before there

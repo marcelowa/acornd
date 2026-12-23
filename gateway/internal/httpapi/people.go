@@ -24,7 +24,7 @@ func (s *Server) peopleRoutes(mux *http.ServeMux) {
 // list that was refetched between a write and a read cannot show the screen a state that never existed.
 func (s *Server) peopleAnswer(w http.ResponseWriter) {
 	if s.gate.People == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"people": []people.Person{}})
+		writeJSON(w, http.StatusOK, map[string]any{"people": []people.PersonView{}})
 		return
 	}
 	list, err := s.gate.People.List()
@@ -32,7 +32,11 @@ func (s *Server) peopleAnswer(w http.ResponseWriter) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"people": list})
+	views := make([]people.PersonView, len(list))
+	for index, person := range list {
+		views[index] = person.View()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"people": views})
 }
 
 func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) {

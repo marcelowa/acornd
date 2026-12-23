@@ -572,7 +572,7 @@ func TestANewMemberMayMakeRoomsUntilTheAdminSaysNo(t *testing.T) {
 }
 
 // A revoked person keeps their record and their rooms, so naming them again is the whole of bringing them back;
-// somebody who never signed in comes back as invited rather than active (ADR 0034 §1).
+// revocation cleared their credentials and link, so they come back invited until a fresh link is redeemed.
 func TestARevokedPersonComesBackWhenNamed(t *testing.T) {
 	opened := book(t)
 	if _, err := opened.Claim("me@example.com", "Me"); err != nil {
@@ -591,8 +591,8 @@ func TestARevokedPersonComesBackWhenNamed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if restored.State != Active {
-		t.Errorf("somebody who had signed in came back as %q", restored.State)
+	if restored.State != Invited {
+		t.Errorf("somebody who had signed in came back as %q, want invited after revoke", restored.State)
 	}
 	if _, err := opened.Restore("me@example.com"); err == nil {
 		t.Error("the admin was restored")

@@ -90,9 +90,11 @@ var Allowed = map[string][]string{
 	"internal/layout": {},
 	"internal/netns":  {},
 	// Who may use the install: a list of people, a file, and the rule that nobody unnamed gets in. A
-	// leaf: it knows nothing about a workspace or an engine (ADR 0032 §3). It locks and writes its file with
-	// layout's lock and write, which the vault and the registry share.
-	"internal/people":   {"internal/layout"},
+	// leaf at the workspace layer: it knows nothing about a workspace or an engine (ADR 0032 §3). It
+	// locks and writes its file with layout's lock and write, which the vault and the registry share,
+	// and asks identity to hash link tokens and verify password hashes so neither a token nor a hash
+	// is compared or produced a second way.
+	"internal/people":   {"internal/layout", "internal/identity"},
 	"internal/protocol": {},
 	"internal/ready":    {"internal/update"},
 	// What carries a browser to the console: the tunnel, its record, and the Access application that admits the
