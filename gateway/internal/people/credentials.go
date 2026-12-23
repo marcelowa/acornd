@@ -189,6 +189,10 @@ func (b *Book) CheckPassword(email, password string) (PasswordCheck, error) {
 		return PasswordCheck{}, ErrRevoked{Email: address}
 	}
 	if person.PasswordHash == "" {
+		// A person with no password and an unknown address must take the same work as a wrong
+		// password so login timing does not reveal which accounts exist (plan D4/D7). The dummy
+		// hash is a compile-time PHC string pinned by identity's own tests, so it cannot fail to parse.
+		_, _ = identity.VerifyPassword(identity.DummyPasswordHash, password)
 		return PasswordCheck{}, nil
 	}
 	check, err := identity.VerifyPassword(person.PasswordHash, password)

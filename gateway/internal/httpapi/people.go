@@ -13,11 +13,11 @@ import (
 
 func (s *Server) peopleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/people", s.admin(s.peopleList))
-	mux.HandleFunc("POST /api/people", s.admin(s.peopleAdd))
-	mux.HandleFunc("POST /api/people/{email}/revoke", s.admin(s.peopleRevoke))
-	mux.HandleFunc("POST /api/people/{email}/restore", s.admin(s.peopleRestore))
-	mux.HandleFunc("POST /api/people/{email}/models", s.admin(s.peopleModels))
-	mux.HandleFunc("POST /api/people/{email}/can_create", s.admin(s.peopleCanCreate))
+	mux.HandleFunc("POST /api/people", s.admin(s.sensitive(s.peopleAdd)))
+	mux.HandleFunc("POST /api/people/{email}/revoke", s.admin(s.sensitive(s.peopleRevoke)))
+	mux.HandleFunc("POST /api/people/{email}/restore", s.admin(s.sensitive(s.peopleRestore)))
+	mux.HandleFunc("POST /api/people/{email}/models", s.admin(s.sensitive(s.peopleModels)))
+	mux.HandleFunc("POST /api/people/{email}/can_create", s.admin(s.sensitive(s.peopleCanCreate)))
 }
 
 // peopleAnswer is the book as the screen reads it, after whatever the request changed: one document, so a
@@ -85,9 +85,18 @@ func (s *Server) peopleRevoke(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this install has no book of people", http.StatusConflict)
 		return
 	}
-	if err := s.gate.People.Revoke(r.PathValue("email")); err != nil {
+	email := r.PathValue("email")
+	if err := s.gate.People.Revoke(email); err != nil {
 		http.Error(w, err.Error(), peopleStatus(err))
 		return
+	}
+	// Revoking clears every way back in; ending the person's device sessions here keeps an old
+	// cookie from coming back after a later restore and invite redemption (plan D5).
+	if address, err := people.Address(email); err == nil && s.gate.Sessions != nil {
+		if err := s.gate.Sessions.RevokeAll(address); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	go s.reconcileAfterPeople()
 	s.peopleAnswer(w)

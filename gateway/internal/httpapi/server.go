@@ -10,11 +10,13 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 	"github.com/marcelowa/acornd/gateway/internal/update"
 	"io"
 	"io/fs"
 	"net/http"
 	"sync"
+	"time"
 )
 
 type Server struct {
@@ -22,6 +24,13 @@ type Server struct {
 	static     fs.FS
 	update     *update.Manager
 	gate       Gate
+	// limiter holds the in-memory fixed-window counters and growing failure pauses (plan D7). Its
+	// clock is injected through gate.Now or the session store's clock so tests never sleep.
+	limiter *limiter
+	// argon is the server-wide concurrency cap on argon2id work: two hashes at once. Each hash
+	// uses 64 MiB and two threads, so two hashes fit this install's memory and CPU budget while
+	// excess requests answer 429 instead of piling up work behind a slow login (plan D4/D7).
+	argon chan struct{}
 	// restart is how a press replaces this process with itself, keeping the argv and the environment it was
 	// started with: the update tier's exec, for a different reason (ADR 0036 §6). It is a field rather than a
 	// call straight into that tier so a test can press the button without the test process becoming a console.
@@ -39,6 +48,12 @@ type Server struct {
 type Gate struct {
 	Door   identity.Door
 	People *people.Book
+	// Sessions is the device-session store in the install folder: the door looks a cookie's token
+	// hash up here, and login, step-up, device management and sign-out write the same file.
+	Sessions *sessions.Store
+	// Now is the edge's clock for rate limits and step-up freshness. Nil uses the session store's
+	// clock when it has one, then time.Now, so a test's fake clock governs both.
+	Now func() time.Time
 	// Dir is the install folder. The remote-access screen reads and writes remote.json there, the
 	// sign-in routes read the token and the setup code, and nothing else on the edge needs a path.
 	Dir string
@@ -112,7 +127,30 @@ func New(workspaces *control.Workspaces, static fs.FS, updates *update.Manager, 
 		// remote.json as the door it now is (ADR 0036 §6).
 		server.restart = updates.Restart
 	}
+	server.initRuntime()
 	return server
+}
+
+// initRuntime builds the per-server limiter and argon cap, using the injected clock. Handler calls
+// it too so a Server built as a struct literal in a test still has them.
+func (s *Server) initRuntime() {
+	if s.limiter == nil {
+		s.limiter = newLimiter(s.now)
+	}
+	if s.argon == nil {
+		s.argon = make(chan struct{}, argonConcurrency)
+	}
+}
+
+// now is the edge's clock: an injected Gate.Now wins, then the session store's clock, then time.Now.
+func (s *Server) now() time.Time {
+	if s.gate.Now != nil {
+		return s.gate.Now()
+	}
+	if s.gate.Sessions != nil && s.gate.Sessions.Now != nil {
+		return s.gate.Sessions.Now()
+	}
+	return time.Now()
 }
 
 // controlFor finds the workspace a request is about. The workspace-scoped routes name it;
@@ -327,6 +365,30 @@ func decode(w http.ResponseWriter, r *http.Request, out any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		http.Error(w, "cannot read body", http.StatusBadRequest)
+		return false
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// decodeCredential reads the small JSON body of a login, claim or verification request. Four KiB
+// is far past an email, name and password; a streamed megabyte of JSON is a denial of service
+// rather than a longer password (plan D7).
+func decodeCredential(w http.ResponseWriter, r *http.Request, out any) bool {
+	if r.ContentLength > credentialBodyLimit {
+		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, credentialBodyLimit+1))
+	if err != nil {
+		http.Error(w, "cannot read body", http.StatusBadRequest)
+		return false
+	}
+	if len(body) > credentialBodyLimit {
+		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
 		return false
 	}
 	if err := json.Unmarshal(body, out); err != nil {

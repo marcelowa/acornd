@@ -31,6 +31,7 @@ import (
 // token or a cookie reaches everything else in setup mode exactly as it does behind the door.
 func (s *Server) admit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.initRuntime()
 		if r.URL.Path == "/healthz" {
 			next.ServeHTTP(w, r)
 			return
@@ -47,38 +48,51 @@ func (s *Server) admit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		caller, err := s.gate.Door.Prove(r)
+		auth, status, err := s.authenticate(r)
 		if err != nil {
-			refuseProof(w, settingUp, err)
+			s.refuseAuth(w, settingUp, status, err)
 			return
 		}
-		caller, err = s.admitted(caller)
-		if err != nil {
-			// 403 rather than 401: the proof was good and this person may not come in. Signing in again
-			// would not help, and a page that says so only sends them round the loop.
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(withCaller(r.Context(), s.who(caller))))
+		// A session approaching the last 90 days of its sliding lifetime renews the browser cookie
+		// with the same token and a full Max-Age, so a long-lived active session does not age out
+		// with the browser's cookie (plan D5).
+		s.renewSessionCookie(w, r, auth)
+		ctx := withCaller(r.Context(), auth.caller)
+		ctx = withAuth(ctx, auth)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-// withoutProof reports whether this request reaches its handler with no proof, given the gate's mode. Setup
-// is the one state with such routes: the interface has to load before it can draw a claim form, and signing
-// in has to work before there is anything to sign in to. Once the install has an owner only the sign-in
-// routes stay open, because a browser that lost its cookie could otherwise never get one back (ADR 0036
-// §3–§4).
+// withoutProof reports whether this request reaches its handler with no proof, given the gate's mode.
+// The interface and the exact sign-in routes are public in every closed mode: the bundle carries no
+// install data and draws the claim and sign-in forms, and those forms have to answer before a browser
+// has a cookie. While nobody owns the install the claim route is public too. Every other API path,
+// including the device list and verify, needs a proof (ADR 0036 §3–§4, plan D5/D6).
 func withoutProof(settingUp bool, r *http.Request) bool {
-	// The interface itself is public in every closed mode: it is a static bundle with no install data in
-	// it, and it is what draws the claim form and the sign-in. Refusing it would leave a browser holding a
-	// 401 with nothing to render — the API behind it is what stays closed.
 	if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
 		return true
 	}
-	if settingUp {
-		return openDuringSetup(r)
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/session", "POST /api/session", "POST /api/session/token", "DELETE /api/session":
+		return true
+	case "POST /api/setup/claim":
+		return settingUp
 	}
-	return signInRoute(r)
+	return false
+}
+
+// refuseAuth writes the refusal for authenticate's failure. A 403 is a good proof whose person
+// may not come in (signing in again would not help); a 500 is the session file failing to read;
+// anything else is the door's 401, with the setup sentence while nobody owns the install.
+func (s *Server) refuseAuth(w http.ResponseWriter, settingUp bool, status int, err error) {
+	switch status {
+	case http.StatusForbidden:
+		http.Error(w, err.Error(), http.StatusForbidden)
+	case http.StatusInternalServerError:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		refuseProof(w, settingUp, err)
+	}
 }
 
 // refuseProof is the 401 a request gets in one of the gate's two closed modes: the setup sentence while
@@ -96,23 +110,30 @@ func refuseProof(w http.ResponseWriter, settingUp bool, err error) {
 	http.Error(w, err.Error(), http.StatusUnauthorized)
 }
 
-// admitted applies the book to a caller a door proved: a person must be named in it, and the address it
-// names as the admin is the admin whatever door proved them. Without this the admin arrives through the
-// same door as everybody else and is a lesser caller for it (ADR 0032 §3).
+// admitted applies the book to a caller a door proved: a person must be named in it, active, and not
+// revoked. It is read-only, because every request asks this and writing people.json per request would
+// be a write storm (plan D5); the role comes from the record, so a role change applies on the next
+// request. The install token proves the admin without needing a record (ADR 0032 §3).
 //
 // A door with no book has no allowlist, and nobody passes that: the entry point always opens a book, so
 // this is a gate built by a test that is about something else.
 func (s *Server) admitted(caller identity.Caller) (identity.Caller, error) {
 	if caller.Admin {
+		if caller.Email == "" && s.gate.People != nil {
+			if admin, ok, err := s.gate.People.Admin(); err == nil && ok {
+				caller.Email = admin.Email
+			}
+		}
 		return caller, nil
 	}
 	if s.gate.People == nil {
 		return identity.Caller{}, errors.New("this install has no book of people yet, so it cannot know who may come in")
 	}
-	person, err := s.gate.People.SignIn(caller.Email)
+	person, err := s.gate.People.Admit(caller.Email)
 	if err != nil {
 		return identity.Caller{}, err
 	}
+	caller.Email = person.Email
 	caller.Admin = person.Role == people.RoleAdmin
 	return caller, nil
 }
@@ -220,24 +241,6 @@ func sameSite(r *http.Request) bool {
 // refused": the interface shows the claim form for the first and a sign-in for the second.
 const setupHeader = "X-Acornd-Setup"
 
-// openDuringSetup is what a caller may reach while nobody owns the install: the four routes that make
-// an owner or sign one in, on top of the interface every closed mode serves. Everything else is the
-// install's own business, and an install with no owner has no business to be about (ADR 0036 §3).
-func openDuringSetup(r *http.Request) bool {
-	switch r.Method + " " + r.URL.Path {
-	case "GET /api/session", "POST /api/session", "DELETE /api/session", "POST /api/setup/claim":
-		return true
-	}
-	return false
-}
-
-// signInRoute is how a browser becomes somebody again once the install has an owner: the sign-in form
-// has to answer before there is a cookie to check, or a browser that lost its cookie could never get
-// one back (ADR 0036 §4).
-func signInRoute(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, "/api/session")
-}
-
 // callerKey carries who a proven request is from, in control's words, from the edge to the handlers that
 // have to ask. Unexported, so the only way a caller gets there is a door proving it.
 type callerKey struct{}
@@ -253,18 +256,6 @@ func callerOf(r *http.Request) control.Caller {
 		return caller
 	}
 	return control.Caller{Admin: true}
-}
-
-// who turns a proof into control's own caller. The token proves the admin but not which address they are,
-// and membership is written in terms of an address, so the book answers that one question.
-func (s *Server) who(caller identity.Caller) control.Caller {
-	who := control.Caller{Admin: caller.Admin, Email: caller.Email}
-	if who.Admin && who.Email == "" && s.gate.People != nil {
-		if admin, ok, err := s.gate.People.Admin(); err == nil && ok {
-			who.Email = admin.Email
-		}
-	}
-	return who
 }
 
 // admin wraps a route that is the install's own: its workspaces' lifecycle, its credentials, its policy. A

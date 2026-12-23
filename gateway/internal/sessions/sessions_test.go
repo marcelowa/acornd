@@ -76,7 +76,7 @@ func TestCreateStoresHashedTokenAndRecordFields(t *testing.T) {
 		t.Errorf("token hash = %q, want SHA-256 of the token", record.TokenHash)
 	}
 	if !record.Created.Equal(createdAt) || !record.LastSeen.Equal(createdAt) ||
-		!record.ExpiresAt.Equal(createdAt.Add(180*24*time.Hour)) || !record.VerifiedAt.Equal(createdAt) {
+		!record.ExpiresAt.Equal(createdAt.Add(Lifetime)) || !record.VerifiedAt.Equal(createdAt) {
 		t.Errorf("record times = %+v, want created/last-seen/verified now and expiry in 180 days", record)
 	}
 	raw, err := os.ReadFile(path)
@@ -226,7 +226,7 @@ func TestLookupSlidesExpiryAndThrottlesToOnceAnHour(t *testing.T) {
 	if err != nil || !found || got.ID != record.ID {
 		t.Fatalf("lookup inside the hour: found=%v err=%v got=%+v", found, err, got)
 	}
-	if !got.LastSeen.Equal(createdAt) || !got.ExpiresAt.Equal(createdAt.Add(180*24*time.Hour)) {
+	if !got.LastSeen.Equal(createdAt) || !got.ExpiresAt.Equal(createdAt.Add(Lifetime)) {
 		t.Errorf("lookup inside the hour moved the clock: %+v", got)
 	}
 	unchanged, err := os.ReadFile(path)
@@ -242,7 +242,7 @@ func TestLookupSlidesExpiryAndThrottlesToOnceAnHour(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("lookup at the hour: found=%v err=%v", found, err)
 	}
-	if !got.LastSeen.Equal(*now) || !got.ExpiresAt.Equal(now.Add(180*24*time.Hour)) {
+	if !got.LastSeen.Equal(*now) || !got.ExpiresAt.Equal(now.Add(Lifetime)) {
 		t.Errorf("lookup at the hour did not slide: %+v", got)
 	}
 	afterTouch, err := os.ReadFile(path)
@@ -274,7 +274,7 @@ func TestLookupSlidesExpiryAndThrottlesToOnceAnHour(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("lookup two hours later: found=%v err=%v", found, err)
 	}
-	if !got.LastSeen.Equal(*now) || !got.ExpiresAt.Equal(now.Add(180*24*time.Hour)) {
+	if !got.LastSeen.Equal(*now) || !got.ExpiresAt.Equal(now.Add(Lifetime)) {
 		t.Errorf("lookup after another hour did not slide: %+v", got)
 	}
 }
@@ -311,7 +311,7 @@ func TestSessionExpiresAfterInactivityAndHasNoAbsoluteMaximum(t *testing.T) {
 	}
 
 	// A session untouched for the full 180 days is gone at the boundary, and cleaned from the file.
-	*now = createdAt.Add(200*24*time.Hour + 180*24*time.Hour)
+	*now = createdAt.Add(200*24*time.Hour + Lifetime)
 	if _, found, err := store.Lookup(record.TokenHash); err != nil || found {
 		t.Errorf("expired lookup found=%v err=%v, want gone", found, err)
 	}
@@ -327,7 +327,7 @@ func TestSessionIsAliveOneSecondBeforeExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	*now = createdAt.Add(180*24*time.Hour - time.Second)
+	*now = createdAt.Add(Lifetime - time.Second)
 	if _, found, err := store.Lookup(record.TokenHash); err != nil || !found {
 		t.Errorf("a session one second before expiry found=%v err=%v", found, err)
 	}
@@ -387,9 +387,9 @@ func TestNeedsRenewalBelowNinetyDays(t *testing.T) {
 		at   time.Time
 		want bool
 	}{
-		{"far from expiry", record.Created.Add(89 * 24 * time.Hour), false},
-		{"exactly ninety days left", record.Created.Add(90 * 24 * time.Hour), false},
-		{"one second past ninety days", record.Created.Add(90*24*time.Hour + time.Second), true},
+		{"far from expiry", record.Created.Add(RenewalWindow - 24*time.Hour), false},
+		{"exactly ninety days left", record.Created.Add(RenewalWindow), false},
+		{"one second past ninety days", record.Created.Add(RenewalWindow + time.Second), true},
 		{"past expiry", record.ExpiresAt.Add(time.Second), true},
 	}
 	for _, test := range cases {
@@ -856,5 +856,43 @@ func TestWriteDropsExpiredRecordsEvenWhenCalledDirectly(t *testing.T) {
 	}
 	if records := readRecords(t, path); len(records) != 0 {
 		t.Errorf("write kept an expired record: %+v", records)
+	}
+}
+
+// LookupForRequest reports renewal from the remaining lifetime before its touch slides the expiry
+// back to a full lifetime, including the exact boundary (< RenewalWindow, not <=).
+func TestLookupForRequestReportsRenewalBeforeSliding(t *testing.T) {
+	store, now, _ := freshStore(t)
+	created := *now
+	record, err := createForTest(store, "ana@example.com")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	*now = created.Add(RenewalWindow)
+	got, found, renew, err := store.LookupForRequest(record.TokenHash)
+	if err != nil || !found {
+		t.Fatalf("lookup at ninety days: found=%v err=%v", found, err)
+	}
+	if renew {
+		t.Error("exactly ninety days remaining reported renewal")
+	}
+	if !got.ExpiresAt.Equal(now.Add(Lifetime)) {
+		t.Errorf("expiry after lookup = %s, want %s", got.ExpiresAt, now.Add(Lifetime))
+	}
+
+	second, err := createForTest(store, "bo@example.com")
+	if err != nil {
+		t.Fatalf("second: %v", err)
+	}
+	*now = now.Add(RenewalWindow + time.Second)
+	got, found, renew, err = store.LookupForRequest(second.TokenHash)
+	if err != nil || !found {
+		t.Fatalf("lookup past ninety days: found=%v err=%v", found, err)
+	}
+	if !renew {
+		t.Error("past ninety days reported no renewal")
+	}
+	if !got.ExpiresAt.Equal(now.Add(Lifetime)) {
+		t.Errorf("renewed expiry = %s, want %s", got.ExpiresAt, now.Add(Lifetime))
 	}
 }

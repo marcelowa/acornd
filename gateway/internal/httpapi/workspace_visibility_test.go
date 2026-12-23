@@ -28,6 +28,7 @@ func visibilityFixture(t *testing.T) memberFixture {
 		if _, err := opened.Add(person.email, person.name); err != nil {
 			t.Fatalf("add %s: %v", person.email, err)
 		}
+		activateForDoor(t, opened, person.email)
 	}
 	store, err := vault.Open(filepath.Join(t.TempDir(), "secrets.json"))
 	if err != nil {

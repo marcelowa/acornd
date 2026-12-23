@@ -29,6 +29,7 @@ var Allowed = map[string][]string{
 		"internal/sandbox/bwrap",
 		"internal/sandbox/microsandbox",
 		"internal/sandbox/youki",
+		"internal/sessions",
 		"internal/supervise",
 		"internal/support",
 		"internal/update",
@@ -71,6 +72,10 @@ var Allowed = map[string][]string{
 		"internal/people",
 		"internal/protocol",
 		"internal/ready",
+		// Device sessions are the edge's own login records: the door looks a cookie token's hash up
+		// here, and login, step-up, device listing and sign-out read and write the same store. The
+		// package is a leaf over layout, so the edge learns no other layer through it (plan D5).
+		"internal/sessions",
 		"internal/support",
 		"internal/update",
 		"internal/vault",

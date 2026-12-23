@@ -93,6 +93,14 @@ func (e ErrRevoked) Error() string {
 	return fmt.Sprintf("%s no longer has access to this install: ask the admin", e.Email)
 }
 
+// ErrInvited is the refusal for an invited person who has not redeemed their link yet: they have no
+// credential to sign in with, and their link is how they get one (plan D2/D3).
+type ErrInvited struct{ Email string }
+
+func (e ErrInvited) Error() string {
+	return fmt.Sprintf("%s has been invited but has not redeemed their invitation: ask the admin for their link", e.Email)
+}
+
 // DisplayName is what a shared room puts in front of this person's words: the name the admin gave, or the part of
 // the address before the @ when they gave none. It is never empty for a person that exists.
 func (p Person) DisplayName() string {
@@ -279,7 +287,15 @@ func (b *Book) Find(email string) (Person, bool, error) {
 
 // Claim names the install's admin, once. It is a command-line operation on purpose: the token already
 // proves ownership, so there is no first-come race through the API and no self-promotion (ADR 0032 §3).
+// The CLI admin starts without a credential; the browser setup claim uses ClaimWithPassword instead.
 func (b *Book) Claim(email, name string) (Person, error) {
+	return b.ClaimWithPassword(email, name, "")
+}
+
+// ClaimWithPassword names the install's admin with its first password hash in one write, so a refused
+// claim leaves no half-made admin and a successful one is complete before the door reads it. The hash
+// is produced by identity before the lock is taken.
+func (b *Book) ClaimWithPassword(email, name, passwordHash string) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -295,6 +311,14 @@ func (b *Book) Claim(email, name string) (Person, error) {
 	if err != nil {
 		return Person{}, err
 	}
+	claimed.PasswordHash = passwordHash
+	if passwordHash != "" {
+		claimed.Passkeys = nil
+		claimed.Link = nil
+	}
+	// promote appended its return value to kept before we set the credential, so the write uses
+	// the updated copy rather than writing the old one back.
+	kept[len(kept)-1] = claimed
 	if err := b.write(kept); err != nil {
 		return Person{}, err
 	}
@@ -490,10 +514,34 @@ func modelList(models []string) ([]string, error) {
 	return cleaned, nil
 }
 
-// SignIn is the door's question, asked after it proved an address: may this person in, and it counts as
-// a visit. An invited record becomes active here, which is the moment their personal workspace is
-// created (ADR 0032 §3), so the answer carries the record the caller needs.
-func (b *Book) SignIn(email string) (Person, error) {
+// Admit is the door's read-only question after it proved an address: may this person in, and what
+// may they do? It never writes the book, because every request asks it. An invited record has not
+// redeemed its link and cannot sign in yet; a revoked one is refused with its sentence. The role
+// comes from the record, so a role change or revocation applies on the next request (plan D5/D6).
+func (b *Book) Admit(email string) (Person, error) {
+	address, err := address(email)
+	if err != nil {
+		return Person{}, err
+	}
+	person, found, err := b.Find(address)
+	if err != nil {
+		return Person{}, err
+	}
+	if !found {
+		return Person{}, ErrUnknown{Email: address}
+	}
+	if person.State == Revoked {
+		return Person{}, ErrRevoked{Email: address}
+	}
+	if person.State != Active {
+		return Person{}, ErrInvited{Email: address}
+	}
+	return person, nil
+}
+
+// RecordLogin is the one book write a successful login makes: the person's last_seen date, and
+// nothing else. It is separate from Admit so a request that only reads the book leaves it alone.
+func (b *Book) RecordLogin(email string) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -512,7 +560,9 @@ func (b *Book) SignIn(email string) (Person, error) {
 		if records[index].State == Revoked {
 			return Person{}, ErrRevoked{Email: address}
 		}
-		records[index].State = Active
+		if records[index].State != Active {
+			return Person{}, ErrInvited{Email: address}
+		}
 		records[index].LastSeen = b.today()
 		if err := b.write(records); err != nil {
 			return Person{}, err

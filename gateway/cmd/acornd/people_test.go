@@ -8,6 +8,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 )
 
 // capture runs a command with stdout swapped, which is the only way to test one whose whole job is to
@@ -79,5 +80,25 @@ func TestTheCommandLineNamesPeopleAndTakesAccessAway(t *testing.T) {
 	}
 	if len(records) != 2 || records[0].Email != "me@example.com" || records[1].State != people.Revoked {
 		t.Errorf("the book reads %+v", records)
+	}
+}
+
+// Revoking from the command line ends that person's device sessions too, so a later restore and
+// new invitation cannot revive an old browser cookie (plan D5).
+func TestRevokingFromTheCommandLineEndsSessions(t *testing.T) {
+	dir := t.TempDir()
+	capture(t, func() { peopleClaim([]string{"--data-dir", dir, "me@example.com"}) })
+	capture(t, func() { peopleAdd([]string{"--data-dir", dir, "ana@example.com"}) })
+	store, err := sessions.Open(layout.Sessions(dir))
+	if err != nil {
+		t.Fatalf("open sessions: %v", err)
+	}
+	if _, _, err := store.Create("ana@example.com", sessions.ClientWeb, "Browser"); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	capture(t, func() { peopleRevoke([]string{"--data-dir", dir, "ana@example.com"}) })
+	left, err := store.List("ana@example.com")
+	if err != nil || len(left) != 0 {
+		t.Fatalf("ana sessions after CLI revoke = %+v, %v", left, err)
 	}
 }

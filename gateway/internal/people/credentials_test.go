@@ -114,8 +114,8 @@ func TestReplaceAndClearLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if cleared.Link != nil {
-		t.Errorf("clear left link %+v", cleared.Link)
+	if cleared.Link != nil || cleared.Email != "ana@example.com" || cleared.Name != "Ana" {
+		t.Errorf("clear returned %+v, want ana with no link", cleared)
 	}
 	if again, err := b.ClearLink("ana@example.com"); err != nil || again.Link != nil {
 		t.Errorf("clearing twice = %+v, %v", again.Link, err)

@@ -12,6 +12,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 )
 
 // interfaceBuild is the new frontend with a distinct document and asset, so an answer says which
@@ -191,14 +192,19 @@ func TestSupportBundleRouteAcceptsTheSessionCookie(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 	workspaces := control.NewWorkspaces(control.WorkspacesOptions{DataDir: t.TempDir(), AdminEmail: "marcelo@example.com"})
+	sessionStore, err := sessions.Open(layout.Sessions(console.dir))
+	if err != nil {
+		t.Fatalf("sessions: %v", err)
+	}
 	gate := Gate{
-		Door:   identity.Any(identity.Token{Dir: console.dir}, identity.Session{Dir: console.dir}),
-		People: book,
-		Dir:    console.dir,
+		Door:     identity.Token{Dir: console.dir},
+		People:   book,
+		Sessions: sessionStore,
+		Dir:      console.dir,
 	}
 	handler := New(workspaces, interfaceBuild(), nil, gate).Handler()
 
-	signIn := do(t, handler, http.MethodPost, "/api/session", `{"secret":"`+console.token+`"}`)
+	signIn := do(t, handler, http.MethodPost, "/api/session/token", `{"secret":"`+console.token+`"}`)
 	if signIn.Code != http.StatusOK {
 		t.Fatalf("sign in = %d (%s)", signIn.Code, signIn.Body.String())
 	}

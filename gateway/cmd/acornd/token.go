@@ -15,6 +15,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
 	"github.com/marcelowa/acornd/gateway/internal/remote"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 )
 
 // tokenCommand prints the install's token, minting one on first use.
@@ -86,9 +87,18 @@ func openGate(dir, host string) (httpapi.Gate, error) {
 			return httpapi.Gate{}, err
 		}
 	}
+	// Device sessions live beside the book in the install folder, which no sandbox mounts, so the edge
+	// can revoke one device's record without the token ever leaving the browser (plan D5).
+	sessionStore, err := sessions.Open(layout.Sessions(dir))
+	if err != nil {
+		return httpapi.Gate{}, err
+	}
 	// The two facts the remote screen cannot read for itself: whether this boot built the door, and the address
 	// the run was started with, which an exec would keep (ADR 0036 §6).
-	return httpapi.Gate{Door: door, People: book, Dir: dir, Publisher: publisher, RunHost: recordedHost(dir)}, nil
+	return httpapi.Gate{
+		Door: door, People: book, Sessions: sessionStore, Dir: dir,
+		Publisher: publisher, RunHost: recordedHost(dir),
+	}, nil
 }
 
 // identityDoor builds the proof this run requires: the install token, the owner's session cookie, and
@@ -117,8 +127,8 @@ func identityDoor(dir, host string) (identity.Door, bool, error) {
 		// so an install with no remote access keeps binding 0.0.0.0 (ADR 0036 §5).
 		return nil, false, fmt.Errorf("a console behind a publisher listens on loopback only, and --host %q is not one: bind 127.0.0.1 and reach it through cloudflared", host)
 	}
-	// The session cookie is signed with a key derived from this token, so every install has one, door or
-	// no door (ADR 0036 §4).
+	// Every install has an install token, door or no door: the CLI reads it, and the browser can use it
+	// for the admin break-glass sign-in (ADR 0036 §3, plan D5).
 	if _, minted, err := identity.EnsureToken(dir); err != nil {
 		return nil, false, err
 	} else if minted {
@@ -130,9 +140,9 @@ func identityDoor(dir, host string) (identity.Door, bool, error) {
 		return nil, false, err
 	}
 	if publisher == nil {
-		return identity.Any(identity.Token{Dir: dir}, identity.Session{Dir: dir}), false, nil
+		return identity.Token{Dir: dir}, false, nil
 	}
-	return identity.Any(identity.Token{Dir: dir}, publisher, identity.Session{Dir: dir}), true, nil
+	return identity.Any(identity.Token{Dir: dir}, publisher), true, nil
 }
 
 // identityEnvironment is the four variables that put a publisher in front of the console by hand. Any of them

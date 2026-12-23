@@ -52,6 +52,27 @@ func claimed(t *testing.T) *people.Book {
 	return opened
 }
 
+// activateForDoor redeems an invitation so a test member is active and can be admitted by the
+// read-only door (plan D2/D3). The tests that add a member and then call an authenticated route
+// use this after book.Add.
+func activateForDoor(t *testing.T, opened *people.Book, email string) {
+	t.Helper()
+	token, err := identity.NewLinkToken()
+	if err != nil {
+		t.Fatalf("invite token: %v", err)
+	}
+	if _, err := opened.ReplaceLink(email, people.LinkInvite, token); err != nil {
+		t.Fatalf("replace link: %v", err)
+	}
+	hash, err := identity.HashPassword("a long enough password")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if _, err := opened.RedeemInvite(email, token, people.Credential{PasswordHash: hash}); err != nil {
+		t.Fatalf("redeem invite: %v", err)
+	}
+}
+
 // A request nothing proved never reaches a handler. The route used here is one that answers without any
 // state at all, so the 401 is the door's and not a nil dereference wearing a 500.
 func TestARequestNoDoorProvedIsRefused(t *testing.T) {
@@ -121,16 +142,13 @@ func TestAnEmailTheAdminNeverNamedIsRefused(t *testing.T) {
 	}
 }
 
-// An invited person becomes active on their first real request, which is the moment their personal
-// workspace is created (ADR 0032 §3). One request is one visit, and the visit is recorded.
-func TestAnInvitedPersonIsActiveAfterTheirFirstRequest(t *testing.T) {
+// An invited person cannot sign in until they redeem their invitation; once active the door admits
+// them read-only without writing the book on the request (plan D2/D5).
+func TestAnInvitedPersonIsRefusedUntilActivatedAndRequestsDoNotWrite(t *testing.T) {
 	opened := claimed(t)
 	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	// The door alone, in front of a handler that only records that it ran: the routes this suite can
-	// reach without a workspace are the install's own, and those would refuse a member for a different
-	// reason than the one this test is about.
 	var reached bool
 	server := New(nil, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil,
 		Gate{Door: stubDoor{caller: identity.Caller{Email: "ana@example.com"}}, People: opened})
@@ -140,15 +158,25 @@ func TestAnInvitedPersonIsActiveAfterTheirFirstRequest(t *testing.T) {
 	}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/state", nil))
+	if recorder.Code != http.StatusForbidden || reached {
+		t.Fatalf("an invited person = %d reached=%v, want 403", recorder.Code, reached)
+	}
+	activateForDoor(t, opened, "ana@example.com")
+	before, found, err := opened.Find("ana@example.com")
+	if err != nil || !found {
+		t.Fatalf("find: %v, %v", found, err)
+	}
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/state", nil))
 	if recorder.Code != http.StatusOK || !reached {
 		t.Fatalf("status = %d, reached = %v, want the door to let her through", recorder.Code, reached)
 	}
-	ana, found, err := opened.Find("ana@example.com")
+	after, found, err := opened.Find("ana@example.com")
 	if err != nil || !found {
-		t.Fatalf("find = %v, %v", found, err)
+		t.Fatalf("find after: %v, %v", found, err)
 	}
-	if ana.State != people.Active {
-		t.Errorf("state = %q, want active", ana.State)
+	if after.LastSeen != before.LastSeen || after.State != before.State {
+		t.Errorf("a read-only request wrote the book: before %+v after %+v", before, after)
 	}
 }
 
@@ -159,6 +187,7 @@ func TestARevokedPersonIsRefused(t *testing.T) {
 	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
+	activateForDoor(t, opened, "ana@example.com")
 	if err := opened.Revoke("ana@example.com"); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -243,6 +272,7 @@ func TestAnInstallRouteIsTheAdminsOnly(t *testing.T) {
 	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
+	activateForDoor(t, opened, "ana@example.com")
 	cases := []struct {
 		name   string
 		caller identity.Caller
@@ -341,6 +371,7 @@ func TestTheAdminsAddressMayDoTheInstallsBusiness(t *testing.T) {
 	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
+	activateForDoor(t, opened, "ana@example.com")
 	other := admitted(t, Gate{Door: stubDoor{caller: identity.Caller{Email: "ana@example.com"}}, People: opened})
 	recorder = httptest.NewRecorder()
 	other.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/update/status", nil))

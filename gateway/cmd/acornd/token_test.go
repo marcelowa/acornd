@@ -12,9 +12,9 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/people"
 )
 
-// The console is closed from the first minute: with no publisher named the door is still there, and it is
-// the install token plus the owner's cookie. ADR 0036 §3–§4 replaced ADR 0020's console that answered
-// whoever reached the port.
+// The console is closed from the first minute: with no publisher named the door is still there, proven
+// by the install token; the session cookie is proved by the edge against its session store before the
+// token door is asked. ADR 0036 §3–§4 replaced ADR 0020's console that answered whoever reached the port.
 func TestTheDoorExistsEvenWithNoPublisherNamed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ACORND_IDENTITY", "")
@@ -39,14 +39,10 @@ func TestTheDoorExistsEvenWithNoPublisherNamed(t *testing.T) {
 		t.Fatalf("the command line was refused: %+v, %v", caller, err)
 	}
 
-	cookie, err := (identity.Session{Dir: dir}).Mint("", true)
-	if err != nil {
-		t.Fatalf("mint: %v", err)
-	}
-	browser := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
-	browser.AddCookie(cookie)
-	if caller, err := door.Prove(browser); err != nil || !caller.Admin {
-		t.Fatalf("the session cookie was refused: %+v, %v", caller, err)
+	if gate, err := openGate(dir, "127.0.0.1"); err != nil {
+		t.Fatalf("open gate: %v", err)
+	} else if gate.Sessions == nil {
+		t.Fatal("open gate did not open the session store")
 	}
 }
 

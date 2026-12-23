@@ -23,11 +23,12 @@ import (
 )
 
 const (
-	// lifetime is 180 days of inactivity: activity slides it and there is no absolute maximum.
-	lifetime = 180 * 24 * time.Hour
-	// renewalWindow is when a browser's cookie should be refreshed: remaining lifetime below 90
+	// Lifetime is 180 days of inactivity: activity slides it and there is no absolute maximum.
+	// It is exported so the cookie layer sets Max-Age from the same number rather than repeating it.
+	Lifetime = 180 * 24 * time.Hour
+	// RenewalWindow is when a browser's cookie should be refreshed: remaining lifetime below 90
 	// days, so a browser that caps cookies near 400 days does not drop a live session.
-	renewalWindow = 90 * 24 * time.Hour
+	RenewalWindow = 90 * 24 * time.Hour
 	// touchInterval throttles last_seen and expiry writes to at most once per hour per session.
 	touchInterval = time.Hour
 	// maxPerUser is the device cap. A new login over the cap drops only that user's least recently
@@ -129,6 +130,16 @@ func (s *Store) Create(email string, client Client, label string) (Record, strin
 	if strings.TrimSpace(email) == "" {
 		return Record{}, "", errors.New("a session needs an email address")
 	}
+	return s.create(email, client, label)
+}
+
+// CreateInstallAdmin mints the break-glass session for an install that has no admin record yet:
+// the install token proved the admin, so the record carries no email until someone claims one.
+func (s *Store) CreateInstallAdmin(client Client, label string) (Record, string, error) {
+	return s.create("", client, label)
+}
+
+func (s *Store) create(email string, client Client, label string) (Record, string, error) {
 	if !validClient(client) {
 		return Record{}, "", fmt.Errorf("%q is not a session client: use web, desktop or mobile", client)
 	}
@@ -158,7 +169,7 @@ func (s *Store) Create(email string, client Client, label string) (Record, strin
 		Label:      label,
 		Created:    now,
 		LastSeen:   now,
-		ExpiresAt:  now.Add(lifetime),
+		ExpiresAt:  now.Add(Lifetime),
 		VerifiedAt: now,
 	}
 	records = append(records, record)
@@ -173,41 +184,51 @@ func (s *Store) Create(email string, client Client, label string) (Record, strin
 // once per hour: inside the hour it neither changes the record nor rewrites the file, so a
 // stream or polling client does not cause a write storm. Expired records are cleaned on load.
 func (s *Store) Lookup(tokenHash string) (Record, bool, error) {
+	record, found, _, err := s.LookupForRequest(tokenHash)
+	return record, found, err
+}
+
+// LookupForRequest is Lookup plus whether the browser cookie should be renewed: the record's
+// remaining lifetime was below RenewalWindow before this request's touch slid it back to a full
+// lifetime. Checking before the slide is what makes a session returning after ninety idle days
+// refresh its cookie instead of losing it (plan D5).
+func (s *Store) LookupForRequest(tokenHash string) (Record, bool, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	release, records, dirty, now, err := s.lockLoad()
 	if err != nil {
-		return Record{}, false, err
+		return Record{}, false, false, err
 	}
 	defer release()
 	index := findByTokenHash(records, tokenHash)
 	if index < 0 {
 		if dirty {
 			if err := s.write(records, now); err != nil {
-				return Record{}, false, err
+				return Record{}, false, false, err
 			}
 		}
-		return Record{}, false, nil
+		return Record{}, false, false, nil
 	}
 	record := &records[index]
+	renew := record.ExpiresAt.Sub(now) < RenewalWindow
 	touched := false
 	if now.Sub(record.LastSeen) >= touchInterval {
 		record.LastSeen = now
-		record.ExpiresAt = now.Add(lifetime)
+		record.ExpiresAt = now.Add(Lifetime)
 		touched = true
 	}
 	if dirty || touched {
 		if err := s.write(records, now); err != nil {
-			return Record{}, false, err
+			return Record{}, false, false, err
 		}
 	}
-	return *record, true, nil
+	return *record, true, renew, nil
 }
 
 // NeedsRenewal reports whether a session's remaining lifetime is below 90 days, which is the
 // point to send the browser a fresh cookie.
 func (s *Store) NeedsRenewal(record Record) bool {
-	return record.ExpiresAt.Sub(s.now()) < renewalWindow
+	return record.ExpiresAt.Sub(s.now()) < RenewalWindow
 }
 
 // SetVerified records that the device re-authenticated for a sensitive action at the store's
