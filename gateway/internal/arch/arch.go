@@ -23,8 +23,8 @@ var Allowed = map[string][]string{
 		"internal/netns",
 		"internal/people",
 		"internal/protocol",
-		"internal/remote",
 		"internal/ready",
+		"internal/remote",
 		"internal/sandbox",
 		"internal/sandbox/bwrap",
 		"internal/sandbox/microsandbox",
@@ -59,19 +59,14 @@ var Allowed = map[string][]string{
 
 	// The edge translates HTTP into domain calls. It must not learn what an engine is: asking
 	// control is the rule, and a second copy of "which engines exist" is how the two drift apart.
-	// It reaches `remote` for the two calls the remote-access screen makes: that package is a leaf
+	// It reaches `remote` for the calls the remote-access screen makes: that package is a leaf
 	// that talks to Cloudflare, and control does not own a tunnel (ADR 0033 §2).
-	// The edge's one look at readiness: the door asks whether this install has a provider key, because a door that
-	// opens onto a half-configured console is not a door (ADR 0036 §3). It uses ready's reader rather than a
-	// second parse of the same file. It asks layout where the install's settings file is, for the same check.
 	"internal/httpapi": {
 		"internal/control",
-		"internal/layout",
 		"internal/remote",
 		"internal/identity",
 		"internal/people",
 		"internal/protocol",
-		"internal/ready",
 		// Device sessions are the edge's own login records: the door looks a cookie token's hash up
 		// here, and login, step-up, device listing and sign-out read and write the same store. The
 		// package is a leaf over layout, so the edge learns no other layer through it (plan D5).
@@ -86,8 +81,8 @@ var Allowed = map[string][]string{
 	// fetch a file, hash it, run it and restart it, and nothing about workspaces, people or Cloudflare's API
 	// (ADR 0033 §5). The tunnel's token is handed in by cmd, which is the only layer that reads remote.json.
 	"internal/cloudflared": {},
-	// Who is calling, proven: the token file or a signed assertion. A leaf, because the door is a
-	// fact about a request and knows nothing about workspaces or engines (ADR 0032).
+	// Who is calling, proven by the install token, plus password and link token helpers. A leaf, because the
+	// door is a fact about a request and knows nothing about workspaces or engines (ADR 0032).
 	"internal/identity": {},
 	// The install folder's file layout: every file's name, the atomic write, and the lock two processes take
 	// before they change a file. A leaf below every package that keeps a file there, so none of them spells a
@@ -106,8 +101,8 @@ var Allowed = map[string][]string{
 	// engines stay free to depend on sessions rather than the other way round (plan D5).
 	"internal/sessions": {"internal/layout"},
 	"internal/ready":    {"internal/update"},
-	// What carries a browser to the console: the tunnel, its record, and the Access application that admits the
-	// book. A leaf — it talks to Cloudflare and to nothing else (ADR 0033).
+	// What carries a browser to the console: the Cloudflare Tunnel, its ingress and its DNS record. A leaf —
+	// it talks to Cloudflare and to nothing else (ADR 0033).
 	"internal/remote": {"internal/layout"},
 	// One workspace's secrets proxy: loopback, the vault's grants handed in, nothing of this
 	// project imported. It is a leaf on purpose — the package that knows the vault stays control.
@@ -145,6 +140,9 @@ var AllowedInTests = map[string][]string{
 	// Its foundation check also pins the install-folder contract across layout, people, identity and
 	// sessions before the HTTP routes exist for it, which keeps the foundation reachable from the test root.
 	"internal/e2e": {"internal/identity", "internal/layout", "internal/people", "internal/sandbox", "internal/sandbox/microsandbox", "internal/sandbox/youki", "internal/sessions"},
+	// The edge's unit tests build install folders and write layout's files directly, as a fixture for the
+	// routes that read remote.json, people.json and the install settings.
+	"internal/httpapi": {"internal/layout"},
 	// The sandbox package's tests use the helpers in sandboxtest.
 	"internal/sandbox": {"internal/sandbox/sandboxtest"},
 	// The engines' tests reach netns for the test binary's netns helper, which runs the same

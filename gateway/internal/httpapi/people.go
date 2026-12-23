@@ -106,7 +106,6 @@ func (s *Server) peopleAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	go s.reconcileAfterPeople()
 	s.peopleLinkAnswer(w, newLinkAnswer(people.LinkInvite, token, person.Link.Expires))
 }
 
@@ -190,7 +189,6 @@ func (s *Server) peopleRevoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	go s.reconcileAfterPeople()
 	s.peopleAnswer(w)
 }
 
@@ -205,7 +203,6 @@ func (s *Server) peopleRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), peopleStatus(err))
 		return
 	}
-	go s.reconcileAfterPeople()
 	s.peopleAnswer(w)
 }
 

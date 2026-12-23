@@ -178,8 +178,8 @@ type settings struct {
 	// environment variable because tests run in parallel: one test's mirror must not be another
 	// test's, and os.Setenv while another test reads the environment is a data race.
 	updateURL string
-	// extraEnv is what one test's install needs beyond the curated environment: the remote door's
-	// three values, for instance, which have to reach the gateway process and not this one.
+	// extraEnv is what one test's install needs beyond the curated environment, appended for that gateway
+	// process and not this one.
 	extraEnv []string
 }
 
@@ -195,7 +195,7 @@ func withOwnBinary() func(*settings) {
 }
 
 // withEnv adds environment for this install alone. Values are appended after the curated ones, so a test
-// that needs a door can name its publisher without changing what every other test starts with.
+// can set what its gateway needs without changing what every other test starts with.
 func withEnv(values ...string) func(*settings) {
 	return func(s *settings) { s.extraEnv = append(s.extraEnv, values...) }
 }
@@ -737,11 +737,11 @@ func writeFile(t *testing.T, path, content string) {
 type client struct {
 	t    *testing.T
 	base string
-	// identity is the signed assertion this client sends, when a test starts a door that wants one. Empty
-	// is a console whose clients are the install's admin, which is what the token is for.
-	identity string
+	// session is a device session token sent as the browser cookie, for a test that acts as a person
+	// other than the admin. Empty falls back to the install token, which proves the admin.
+	session string
 	// token is the install's own credential. The console is closed from the first minute, so a client
-	// with no assertion and no token is refused before any handler runs (ADR 0036 §3).
+	// with no proof is refused before any handler runs (ADR 0036 §3).
 	token string
 	http  *http.Client
 	// stream is the same client without a timeout: a stream is meant to stay open.
@@ -778,12 +778,12 @@ func (p proof) RoundTrip(request *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(request)
 }
 
-// authorize makes this request somebody's: the assertion a door test minted, or the install's token for a
-// client that is the admin. A door test's client always has an identity and never falls back to the token,
+// authorize makes this request somebody's: a device session cookie when the test acts as a signed-in person,
+// or the install's token for a client that is the admin. A client with a session never falls back to the token,
 // or every guest would be the admin.
 func (c *client) authorize(request *http.Request) {
-	if c.identity != "" {
-		request.Header.Set("Cf-Access-Jwt-Assertion", c.identity)
+	if c.session != "" {
+		request.AddCookie(&http.Cookie{Name: "acornd_session", Value: c.session})
 		return
 	}
 	if c.token != "" {

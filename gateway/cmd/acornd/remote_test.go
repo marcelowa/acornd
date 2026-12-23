@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -40,5 +41,27 @@ func TestApplyingALabelSaysTheNameItBecame(t *testing.T) {
 				t.Errorf("the line %q does not name both %q and the zone %q", line, test.want, test.zone)
 			}
 		})
+	}
+}
+
+// The one manual cleanup sentence is printed as itself, with the Cloudflare dashboard path a person must follow,
+// rather than wrapped in a step line or replaced by the token-bearing API error.
+func TestTheManualCleanupSentenceIsPrintedPlainly(t *testing.T) {
+	var out bytes.Buffer
+	printSteps(&out, []remote.Step{
+		{Name: "tunnel", Detail: "acornd-console"},
+		{Name: "manual step", Detail: remote.ManualAccessCleanup},
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("printed %d lines, want 2: %q", len(lines), out.String())
+	}
+	if lines[1] != remote.ManualAccessCleanup {
+		t.Errorf("manual line = %q, want the one sentence", lines[1])
+	}
+	for _, want := range []string{"Cloudflare dashboard", "Zero Trust", "Access → Applications", "Access → Groups"} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("the manual sentence does not name %q: %q", want, lines[1])
+		}
 	}
 }

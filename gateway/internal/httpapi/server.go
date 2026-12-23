@@ -15,7 +15,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"sync"
 	"time"
 )
 
@@ -35,9 +34,6 @@ type Server struct {
 	// started with: the update tier's exec, for a different reason (ADR 0036 §6). It is a field rather than a
 	// call straight into that tier so a test can press the button without the test process becoming a console.
 	restart func() error
-	// peopleReconcile serialises the applies a People change starts. They run beside the write, so two changes a
-	// second apart each start one; without this the slower one can write the older list last.
-	peopleReconcile sync.Mutex
 }
 
 // Gate is what the edge admits by: the door that proves who is calling, and the book of people it has to
@@ -57,10 +53,13 @@ type Gate struct {
 	// Dir is the install folder. The remote-access screen reads and writes remote.json there, the
 	// sign-in routes read the token and the setup code, and nothing else on the edge needs a path.
 	Dir string
-	// Publisher says this boot built the Access verifier, so assertions from the edge are checked. It is what
-	// remote.json cannot answer: a file written after the listener opened is a door this process does not have,
-	// and the screen can say a restart is what is missing rather than a second apply (ADR 0036 §6).
-	Publisher bool
+	// RemoteActive says this boot started with remote.json configured and its tunnel token present, so the
+	// listener is on loopback and the connector is running. It is what remote.json cannot answer: a file written
+	// after the listener opened needs a restart to start the tunnel and bind loopback.
+	RemoteActive bool
+	// RemoteTunnelID is the tunnel this boot started the connector with; a file that now names another tunnel
+	// needs a restart to use it.
+	RemoteTunnelID string
 	// Tunnel is what this install's connector is doing, when it has one: a state word and the reason it is
 	// not running. Nil means no remote access, and a handler answers with nothing.
 	Tunnel func() (string, string)
@@ -124,7 +123,7 @@ func New(workspaces *control.Workspaces, static fs.FS, updates *update.Manager, 
 	server := &Server{workspaces: workspaces, static: static, update: updates, gate: gate}
 	if updates != nil {
 		// The same exec the update screen finishes with: same args, same environment, a new process that reads
-		// remote.json as the door it now is (ADR 0036 §6).
+		// remote.json and starts the recorded tunnel (ADR 0036 §6).
 		server.restart = updates.Restart
 	}
 	server.initRuntime()

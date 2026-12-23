@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,9 +202,6 @@ func (s *Server) clientAddress(r *http.Request) string {
 }
 
 func (s *Server) remoteAccessConfigured() bool {
-	if strings.TrimSpace(os.Getenv("ACORND_IDENTITY")) != "" {
-		return true
-	}
 	if s.gate.Dir == "" {
 		return false
 	}

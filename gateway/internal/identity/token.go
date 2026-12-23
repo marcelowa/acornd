@@ -48,7 +48,7 @@ func (t Token) Prove(r *http.Request) (Caller, error) {
 	want, err := ReadToken(t.Dir)
 	if err != nil {
 		// No token file is not a proof of anything. It is also not a reason to refuse the whole
-		// install: the remote door may still prove someone, so the reason is the answer.
+		// install: the edge's session cookie may still prove someone, so the reason is the answer.
 		return Caller{}, fmt.Errorf("this install has no token file yet: %w", err)
 	}
 	if !sameSecret(got, want) {

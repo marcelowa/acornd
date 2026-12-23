@@ -17,6 +17,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/remote"
 	"github.com/marcelowa/acornd/gateway/internal/sessions"
 	"golang.org/x/crypto/argon2"
 )
@@ -862,7 +863,6 @@ func TestStepUpAppliesToTheListedSensitiveRoutesAndNotNormalOnes(t *testing.T) {
 		{"workspace remove", http.MethodPost, "/api/workspaces/personal/remove", `{}`},
 		{"remote apply", http.MethodPost, "/api/remote/apply", `{}`},
 		{"remote enable", http.MethodPost, "/api/remote/enable", `{}`},
-		{"remote forget token", http.MethodPost, "/api/remote/forget-token", `{}`},
 		{"update apply", http.MethodPost, "/api/update/apply", `{}`},
 		{"update restart", http.MethodPost, "/api/update/restart", `{}`},
 		{"update rollback", http.MethodPost, "/api/update/rollback", `{}`},
@@ -1108,8 +1108,17 @@ func TestClientAddressKeysIPv6By64AndTrustsForwardedHeaderOnlyForLoopback(t *tes
 	if got := server.clientAddress(makeRequest("127.0.0.1:1234", "203.0.113.9")); got != "127.0.0.1" {
 		t.Errorf("CF header was trusted without remote access: %q", got)
 	}
-	// A non-loopback request ignores it too, even with remote access configured.
+	// The old Access environment variable no longer configures remote access, so a forged header is still ignored.
 	t.Setenv("ACORND_IDENTITY", "access")
+	if got := server.clientAddress(makeRequest("127.0.0.1:1234", "203.0.113.9")); got != "127.0.0.1" {
+		t.Errorf("CF header was trusted from an old environment variable: %q", got)
+	}
+	if err := remote.Save(dir, remote.Setup{
+		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+	}, time.Now()); err != nil {
+		t.Fatalf("save remote: %v", err)
+	}
+	// A non-loopback request ignores it too, even with remote access configured.
 	if got := server.clientAddress(makeRequest("192.0.2.5:1234", "203.0.113.9")); got != "192.0.2.5" {
 		t.Errorf("CF header was trusted from a non-loopback socket: %q", got)
 	}

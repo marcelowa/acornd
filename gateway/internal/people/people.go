@@ -2,9 +2,8 @@
 // that nobody the admin has not named reaches the process at all. See
 // docs/adr/0032-who-may-call-the-console.md.
 //
-// The file is the authority and the door only enforces it. A second list — an Access policy edited by
-// hand, a group somebody added an address to — is a second place to forget a revocation, so the door's
-// list is derived from this one rather than maintained beside it.
+// The file is the authority and the door only enforces it. A second list beside this one would be a second
+// place to forget a revocation, so the door's list is derived from this one rather than maintained beside it.
 package people
 
 import (

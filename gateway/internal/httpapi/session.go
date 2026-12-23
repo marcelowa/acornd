@@ -696,9 +696,6 @@ func (s *Server) finishSetupClaim(w http.ResponseWriter, r *http.Request, person
 	}
 	s.limiter.reset(codeKey)
 	s.setSessionCookie(w, r, raw)
-	// The book changed, so the door's group follows it like any other edit (ADR 0036 §7). Best
-	// effort beside the write, and a no-op on an install with no remote access.
-	go s.reconcileAfterPeople()
 	writeJSON(w, http.StatusOK, person.View())
 }
 
