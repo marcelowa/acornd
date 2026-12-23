@@ -255,7 +255,6 @@ test("narrow web uses history for compact screens and sheets close first on back
 		session: {
 			signedIn: true,
 			setup: false,
-			owner: "marcelo@waisman.dev",
 			email: "marcelo@waisman.dev",
 		},
 		workspaceStates: { personal: workspaceState("personal", [first]) },

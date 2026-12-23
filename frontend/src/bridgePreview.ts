@@ -22,6 +22,7 @@ import type {
 	LifecycleEvent,
 	Person,
 	PeopleAnswer,
+	PersonLinkAnswer,
 	RemoteEnableResult,
 	RemotePreview,
 	RemoteStatus,
@@ -557,7 +558,6 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 	];
 	let previewSession: SessionInfo = {
 		setup: false,
-		owner: "",
 		email: "marcelo@waisman.dev",
 		signedIn: true,
 		verified: true,
@@ -573,6 +573,16 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			`${window.location.pathname}${query === "" ? "" : `?${query}`}`,
 		);
 		window.dispatchEvent(new PopStateEvent("popstate"));
+	}
+	function previewLinkAnswer(kind: "invite" | "reset", expires: string): PersonLinkAnswer {
+		const token = kind === "invite" ? "ABCDEFGH23456789" : "JKMNPRSTUVWXYZ23";
+		const code = `${token.slice(0, 4)}-${token.slice(4, 8)}-${token.slice(8, 12)}-${token.slice(12, 16)}`;
+		return previewClone({
+			people,
+			url: `/${kind}#${token}`,
+			code,
+			expires,
+		});
 	}
 	const workspacesDir = "/home/marcelo/acornd/workspaces";
 	const workspacePath = (name: string) => `${workspacesDir}/${name}`;
@@ -1153,7 +1163,6 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			const label = name.trim() || nameFromAddress(value);
 			previewSession = {
 				setup: false,
-				owner: email.trim(),
 				email: email.trim(),
 				signedIn: true,
 				verified: true,
@@ -1174,6 +1183,18 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 				signedIn: true,
 				verified: true,
 				email: previewSession.email || "marcelo@waisman.dev",
+			};
+			return { ...previewSession };
+		},
+		async redeemLink(token: string, password: string): Promise<SessionInfo> {
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (password.length < 12) throw new Error("password must be at least 12 characters");
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "invited@example.com",
 			};
 			return { ...previewSession };
 		},
@@ -1656,9 +1677,10 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		async listPeople(): Promise<PeopleAnswer> {
 			return previewClone({ people });
 		},
-		async addPerson(body: unknown): Promise<PeopleAnswer> {
+		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
 			const record = previewRecord(body);
 			const email = previewText(record.email).trim();
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 			if (email !== "" && !people.some((person) => person.email === email)) {
 				people = [
 					...people,
@@ -1671,9 +1693,29 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 						can_create: previewBool(record.can_create, true),
 						created: today(),
 						last_seen: undefined,
+						has_password: false,
+						link: { kind: "invite", expires },
 					},
 				];
 			}
+			return previewLinkAnswer("invite", expires);
+		},
+		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			people = people.map((person) =>
+				person.email === email ? { ...person, link: { kind: "invite", expires } } : person,
+			);
+			return previewLinkAnswer("invite", expires);
+		},
+		async createResetLink(email: string): Promise<PersonLinkAnswer> {
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			people = people.map((person) =>
+				person.email === email ? { ...person, link: { kind: "reset", expires } } : person,
+			);
+			return previewLinkAnswer("reset", expires);
+		},
+		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
+			void email;
 			return previewClone({ people });
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {

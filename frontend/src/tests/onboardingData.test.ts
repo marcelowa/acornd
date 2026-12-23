@@ -42,7 +42,6 @@ describe("onboarding flow helpers", () => {
 	it("parses the bridge session, remote and door shapes", () => {
 		expect(parseSessionInfo(null)).toEqual({
 			setup: false,
-			owner: "",
 			email: "",
 			signedIn: false,
 			verified: false,
@@ -50,14 +49,13 @@ describe("onboarding flow helpers", () => {
 		expect(
 			parseSessionInfo({
 				setup: true,
-				owner: "owner@example.com",
+				owner: "ignored@example.com",
 				email: "owner@example.com",
 				signedIn: true,
 				verified: true,
 			}),
 		).toEqual({
 			setup: true,
-			owner: "owner@example.com",
 			email: "owner@example.com",
 			signedIn: true,
 			verified: true,

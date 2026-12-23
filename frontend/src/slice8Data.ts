@@ -10,6 +10,9 @@ import type {
 	DefaultModelBinding,
 	Person,
 	PeopleAnswer,
+	PersonLinkAnswer,
+	PersonPasskey,
+	PersonLink,
 	ResolvedAgentView,
 	RunRow,
 	RunsAnswer,
@@ -452,10 +455,39 @@ export function parseSecretsAnswer(raw: unknown): SecretsAnswer {
 	};
 }
 
+function parsePasskey(raw: unknown): PersonPasskey | undefined {
+	if (!isRecord(raw)) return undefined;
+	const name = textOf(raw.name);
+	const created = textOf(raw.created);
+	if ((name === undefined || name === "") && (created === undefined || created === "")) {
+		return undefined;
+	}
+	return {
+		...(name === undefined || name === "" ? {} : { name }),
+		...(created === undefined || created === "" ? {} : { created }),
+	};
+}
+
+function parsePersonLink(raw: unknown): PersonLink | undefined {
+	if (!isRecord(raw)) return undefined;
+	const kind = textOf(raw.kind);
+	const expires = textOf(raw.expires);
+	if (kind === undefined || kind === "" || expires === undefined) return undefined;
+	return { kind, expires };
+}
+
 function parsePerson(raw: unknown): Person | undefined {
 	if (!isRecord(raw)) return undefined;
 	const email = (textOf(raw.email) ?? "").trim();
 	if (email === "") return undefined;
+	const passkeys: PersonPasskey[] = [];
+	if (Array.isArray(raw.passkeys)) {
+		for (const item of raw.passkeys) {
+			const parsed = parsePasskey(item);
+			if (parsed !== undefined) passkeys.push(parsed);
+		}
+	}
+	const link = parsePersonLink(raw.link);
 	return {
 		email,
 		name: textOf(raw.name),
@@ -465,6 +497,9 @@ function parsePerson(raw: unknown): Person | undefined {
 		can_create: booleanOf(raw.can_create) ?? false,
 		created: textOf(raw.created),
 		last_seen: textOf(raw.last_seen),
+		has_password: booleanOf(raw.has_password) ?? false,
+		...(passkeys.length === 0 ? {} : { passkeys }),
+		...(link === undefined ? {} : { link }),
 	};
 }
 
@@ -478,6 +513,17 @@ export function parsePeopleAnswer(raw: unknown): PeopleAnswer {
 		}
 	}
 	return { people };
+}
+
+export function parsePersonLinkAnswer(raw: unknown): PersonLinkAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const people = parsePeopleAnswer(raw);
+	return {
+		...people,
+		url: textOf(record.url) ?? "",
+		code: textOf(record.code) ?? "",
+		expires: textOf(record.expires) ?? "",
+	};
 }
 
 function parseUpdateRunning(raw: unknown): UpdateRunning | undefined {

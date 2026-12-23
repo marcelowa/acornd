@@ -4,6 +4,8 @@ import type { SessionInfo } from "../bridge";
 import { Button } from "../components/primitives";
 
 type GateState = "busy" | "setup" | "signin" | "app";
+type LinkPage = "invite" | "reset";
+type GatePage = "setup" | LinkPage | "console";
 
 function gateStateOf(session: SessionInfo | undefined): GateState {
 	if (session === undefined) return "busy";
@@ -12,8 +14,40 @@ function gateStateOf(session: SessionInfo | undefined): GateState {
 	return "app";
 }
 
-function setupCodeFrom(search: string): string {
-	return new URLSearchParams(search).get("code") ?? "";
+function gatePageOf(pathname: string): GatePage {
+	const path = pathname.replace(/\/+$/, "") || "/";
+	if (path === "/setup" || path.startsWith("/setup/")) return "setup";
+	if (path === "/invite" || path.startsWith("/invite/")) return "invite";
+	if (path === "/reset" || path.startsWith("/reset/")) return "reset";
+	return "console";
+}
+
+function tokenFromLocation(): string {
+	const rawHash = window.location.hash.replace(/^#/, "");
+	let token = "";
+	if (rawHash.trim() !== "") {
+		try {
+			token = decodeURIComponent(rawHash);
+		} catch {
+			token = rawHash;
+		}
+	}
+	if (token.trim() === "") {
+		token = new URLSearchParams(window.location.search).get("code") ?? "";
+	}
+	return token.trim();
+}
+
+function clearTokenFromAddress(goHome: boolean): void {
+	if (goHome) {
+		window.history.replaceState({}, "", "/");
+		return;
+	}
+	const url = new URL(window.location.href);
+	url.searchParams.delete("code");
+	url.hash = "";
+	const search = url.searchParams.toString();
+	window.history.replaceState({}, "", `${url.pathname}${search === "" ? "" : `?${search}`}`);
 }
 
 function Brand() {
@@ -28,13 +62,18 @@ function Brand() {
 }
 
 export function WebSessionGate({ children }: { children: ReactNode }): ReactNode {
+	const page = gatePageOf(window.location.pathname);
 	const [session, setSession] = useState<SessionInfo | undefined>(undefined);
 	const [failure, setFailure] = useState<string | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
-	const [claimCode, setClaimCode] = useState(() => setupCodeFrom(window.location.search));
+	const [claimCode, setClaimCode] = useState(() => (page === "setup" ? tokenFromLocation() : ""));
+	const [linkToken, setLinkToken] = useState(() =>
+		page === "invite" || page === "reset" ? tokenFromLocation() : "",
+	);
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
 	const [password, setPassword] = useState("");
+	const [linkPassword, setLinkPassword] = useState("");
 	const [secret, setSecret] = useState("");
 
 	const refresh = useCallback(async (): Promise<void> => {
@@ -44,13 +83,12 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 			setFailure(undefined);
 		} catch (caught) {
 			setFailure(errorSentence(caught));
-			setSession((current) => ({
+			setSession({
 				setup: false,
-				owner: current?.owner ?? "",
 				email: "",
 				signedIn: false,
 				verified: false,
-			}));
+			});
 		}
 	}, []);
 
@@ -68,7 +106,6 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 					setFailure(errorSentence(caught));
 					setSession({
 						setup: false,
-						owner: "",
 						email: "",
 						signedIn: false,
 						verified: false,
@@ -79,13 +116,12 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 			.onSessionLost(() => {
 				if (!alive) return;
 				setBusy(false);
-				setSession((current) => ({
+				setSession({
 					setup: false,
-					owner: current?.owner ?? "",
 					email: "",
 					signedIn: false,
 					verified: false,
-				}));
+				});
 				setFailure("Your session ended. Sign in again.");
 			})
 			.then(
@@ -122,21 +158,34 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 				name.trim(),
 				password,
 			);
-			const url = new URL(window.location.href);
-			url.searchParams.delete("code");
-			window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+			clearTokenFromAddress(false);
 			let next: SessionInfo;
 			try {
 				next = await desktopBridge().probeGateway(window.location.origin);
 			} catch {
 				next = {
 					setup: false,
-					owner: info.email,
 					email: info.email,
 					signedIn: true,
 					verified: true,
 				};
 			}
+			setSession(next);
+		} catch (caught) {
+			setFailure(errorSentence(caught));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const redeem = async (event: FormEvent): Promise<void> => {
+		event.preventDefault();
+		if (busy) return;
+		setBusy(true);
+		setFailure(undefined);
+		try {
+			const next = await desktopBridge().redeemLink(linkToken.trim(), linkPassword);
+			clearTokenFromAddress(true);
 			setSession(next);
 		} catch (caught) {
 			setFailure(errorSentence(caught));
@@ -159,6 +208,84 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 			setBusy(false);
 		}
 	};
+
+	if (page === "invite" || page === "reset") {
+		const inviting = page === "invite";
+		return (
+			<div className="ob-page" data-testid="web-session-gate">
+				<form className="ob" onSubmit={(event) => void redeem(event)} noValidate>
+					<Brand />
+					<h1>{inviting ? "Accept your invite" : "Reset your password"}</h1>
+					<div className="ob-meta">
+						{inviting
+							? "Set a password to finish joining this install."
+							: "Set a new password for your account."}
+					</div>
+					<div className="ob-field">
+						<label htmlFor={`web-${page}-code`}>
+							{inviting ? "Invite code" : "Reset code"}
+						</label>
+						<input
+							id={`web-${page}-code`}
+							className="ob-input mono"
+							dir="ltr"
+							value={linkToken}
+							placeholder="ABCD-EFGH-JKMN-PQRS"
+							onChange={(event) => {
+								setLinkToken(event.target.value);
+								setFailure(undefined);
+							}}
+							autoComplete="off"
+							spellCheck={false}
+							disabled={busy}
+							data-testid={`web-${page}-code`}
+						/>
+					</div>
+					<div className="ob-field">
+						<label htmlFor={`web-${page}-password`}>Password</label>
+						<input
+							id={`web-${page}-password`}
+							className="ob-input"
+							type="password"
+							value={linkPassword}
+							onChange={(event) => {
+								setLinkPassword(event.target.value);
+								setFailure(undefined);
+							}}
+							autoComplete="new-password"
+							disabled={busy}
+							data-testid={`web-${page}-password`}
+						/>
+					</div>
+					{failure !== undefined ? (
+						<div
+							className="ob-err"
+							role="alert"
+							data-testid="web-session-error"
+							dir="auto"
+						>
+							{failure}
+						</div>
+					) : null}
+					<Button
+						variant="primary"
+						type="submit"
+						className="ob-btn"
+						disabled={busy}
+						data-testid={`web-${page}-submit`}
+					>
+						{busy
+							? inviting
+								? "Joining…"
+								: "Resetting…"
+							: inviting
+								? "Join"
+								: "Reset password"}
+					</Button>
+				</form>
+			</div>
+		);
+	}
 
 	const state = gateStateOf(session);
 
@@ -190,7 +317,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							className="ob-input mono"
 							dir="ltr"
 							value={claimCode}
-							placeholder="ABCD-EFGH"
+							placeholder="ABCD-EFGH-JKMN-PQRS"
 							onChange={(event) => {
 								setClaimCode(event.target.value);
 								setFailure(undefined);
@@ -283,11 +410,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 			<form className="ob" onSubmit={(event) => void signIn(event)} noValidate>
 				<Brand />
 				<h1>Sign in</h1>
-				<div className="ob-meta">
-					{(session?.owner ?? "") === ""
-						? "This browser is not signed in yet."
-						: `This install belongs to ${session?.owner ?? ""}. This browser is not signed in yet.`}
-				</div>
+				<div className="ob-meta">This browser is not signed in yet.</div>
 				<div className="ob-field">
 					<label htmlFor="web-sign-in-secret">Install token</label>
 					<input

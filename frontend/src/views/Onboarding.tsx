@@ -29,6 +29,22 @@ import { useOnboardingProviderFlow } from "../useOnboardingProviderFlow";
 
 const WORKSPACE = "personal";
 
+function claimTokenFromLocation(): string {
+	const rawHash = window.location.hash.replace(/^#/, "");
+	let token = "";
+	if (rawHash.trim() !== "") {
+		try {
+			token = decodeURIComponent(rawHash);
+		} catch {
+			token = rawHash;
+		}
+	}
+	if (token.trim() === "") {
+		token = new URLSearchParams(window.location.search).get("code") ?? "";
+	}
+	return token.trim();
+}
+
 function Brand() {
 	return (
 		<div className="ob-brand">
@@ -62,7 +78,7 @@ export function Onboarding({ compact = false }: { compact?: boolean | undefined 
 	);
 	const [address, setAddress] = useState("");
 	const [secret, setSecret] = useState("");
-	const [claimCode, setClaimCode] = useState("");
+	const [claimCode, setClaimCode] = useState(() => claimTokenFromLocation());
 	const [finished, setFinished] = useState(false);
 	const [finishing, setFinishing] = useState(false);
 	const [finishError, setFinishError] = useState<string | null>(null);
@@ -316,7 +332,7 @@ function ClaimStep({
 	onClaimed: () => void;
 	onSignIn: () => void;
 }) {
-	const [code, setCode] = useState(initialCode);
+	const [code, setCode] = useState(() => initialCode || claimTokenFromLocation());
 	const [email, setEmail] = useState("");
 	const [name, setName] = useState("");
 	const [password, setPassword] = useState("");
@@ -336,6 +352,20 @@ function ClaimStep({
 				name.trim(),
 				password,
 			);
+			if (
+				window.location.hash !== "" ||
+				new URLSearchParams(window.location.search).has("code")
+			) {
+				const url = new URL(window.location.href);
+				url.hash = "";
+				url.searchParams.delete("code");
+				const search = url.searchParams.toString();
+				window.history.replaceState(
+					{},
+					"",
+					`${url.pathname}${search === "" ? "" : `?${search}`}`,
+				);
+			}
 			setBusy(false);
 			onClaimed();
 		} catch (caught) {

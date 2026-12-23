@@ -230,7 +230,6 @@ describe("session, claim and cookies", () => {
 		const bridge = createWebBridge();
 		await expect(bridge.probeGateway("https://elsewhere.example")).resolves.toEqual({
 			setup: true,
-			owner: "",
 			email: "",
 			signedIn: false,
 			verified: false,
@@ -603,6 +602,81 @@ describe("HTTP bridge routes and bodies", () => {
 			bodyOf(calls.find((call) => call.url === "/api/people/ada%40example.com/models")),
 		).toEqual({
 			models: ["openai/gpt"],
+		});
+	});
+});
+
+describe("link redemption and People link routes", () => {
+	it("redeems a link and calls the owner People link actions", async () => {
+		const link = {
+			people: [
+				{
+					email: "ana@example.com",
+					role: "member",
+					state: "invited",
+					has_password: false,
+					link: { kind: "invite", expires: "2026-12-24T12:00:00Z" },
+				},
+			],
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
+		};
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/links/redeem" && method === "POST") {
+				return jsonResponse({
+					setup: false,
+					email: "ana@example.com",
+					signedIn: true,
+					verified: true,
+				});
+			}
+			if (url === "/api/people" && method === "POST") return jsonResponse(link);
+			if (url.endsWith("/invite") && method === "POST") return jsonResponse(link);
+			if (url.endsWith("/reset") && method === "POST") {
+				return jsonResponse({
+					...link,
+					url: "/reset#JKMNPRSTUVWXYZ23",
+					code: "JKMN-PRST-UVWX-YZ23",
+				});
+			}
+			if (url.endsWith("/sessions/revoke") && method === "POST") {
+				return jsonResponse({ people: link.people });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.redeemLink("ABCDEFGH23456789", "a long password")).resolves.toEqual({
+			setup: false,
+			email: "ana@example.com",
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.addPerson({ email: "ana@example.com" })).resolves.toMatchObject({
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
+		});
+		await expect(bridge.createInviteLink("ana@example.com")).resolves.toMatchObject({
+			url: "/invite#ABCDEFGH23456789",
+		});
+		await expect(bridge.createResetLink("ana@example.com")).resolves.toMatchObject({
+			url: "/reset#JKMNPRSTUVWXYZ23",
+		});
+		await expect(bridge.revokePersonSessions("ana@example.com")).resolves.toMatchObject({
+			people: [{ email: "ana@example.com" }],
+		});
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/links/redeem",
+			"POST /api/people",
+			"POST /api/people/ana%40example.com/invite",
+			"POST /api/people/ana%40example.com/reset",
+			"POST /api/people/ana%40example.com/sessions/revoke",
+		]);
+		expect(bodyOf(calls[0])).toEqual({
+			token: "ABCDEFGH23456789",
+			password: "a long password",
 		});
 	});
 });

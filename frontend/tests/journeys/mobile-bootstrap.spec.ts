@@ -12,7 +12,6 @@ test("mobile remote gateways flow changes the gateway origin without a token", a
 		session: {
 			signedIn: true,
 			setup: false,
-			owner: "marcelo@waisman.dev",
 			email: "marcelo@waisman.dev",
 		},
 	});

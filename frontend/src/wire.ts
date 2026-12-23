@@ -9,7 +9,6 @@ import { stripAnsi } from "./lib/text";
 /** The session document `GET /api/session` and the login routes answer with. */
 export interface SessionInfo {
 	setup: boolean;
-	owner: string;
 	email: string;
 	signedIn: boolean;
 	verified: boolean;

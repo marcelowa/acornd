@@ -24,6 +24,7 @@ import type {
 	LifecycleEvent,
 	Person,
 	PeopleAnswer,
+	PersonLinkAnswer,
 	ProviderAuthEvent,
 	ProviderAuthPayload,
 	ProviderAuthType,
@@ -136,12 +137,13 @@ export interface FakeConversationEvent {
 
 export interface FakeSessionConfig {
 	setup?: boolean;
-	owner?: string;
 	email?: string;
 	signedIn?: boolean;
 	setupCode?: string;
 	claimed?: boolean;
 	probeError?: string | undefined;
+	linkEmail?: string;
+	linkError?: string;
 }
 
 export interface FakeClaimErrors {
@@ -938,7 +940,6 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 	let input: InputCapabilities = clone(config.inputCapabilities);
 	const capabilities: HostCapabilities = config.capabilities;
 	let sessionSetup = config.session.setup ?? false;
-	let sessionOwner = config.session.owner ?? "";
 	let sessionEmail = config.session.email ?? config.email;
 	let sessionSignedIn = config.session.signedIn ?? false;
 	let sessionVerified = sessionSignedIn;
@@ -1145,6 +1146,17 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 
 	function s8PeopleAnswer(): PeopleAnswer {
 		return clone({ people: s8People });
+	}
+
+	function s8LinkAnswer(kind: "invite" | "reset", expires: string): PersonLinkAnswer {
+		const token = kind === "invite" ? "ABCDEFGH23456789" : "JKMNPRSTUVWXYZ23";
+		const code = `${token.slice(0, 4)}-${token.slice(4, 8)}-${token.slice(8, 12)}-${token.slice(12, 16)}`;
+		return clone({
+			...s8PeopleAnswer(),
+			url: `/${kind}#${token}`,
+			code,
+			expires,
+		});
 	}
 
 	function s8StatusAnswer(): UpdateStatus {
@@ -2214,7 +2226,6 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			}
 			return {
 				setup: sessionSetup,
-				owner: sessionOwner,
 				email: sessionEmail,
 				signedIn: sessionSignedIn,
 				verified: sessionVerified,
@@ -2267,7 +2278,6 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			}
 			sessionClaimed = true;
 			sessionSetup = false;
-			sessionOwner = adminEmail;
 			sessionEmail = adminEmail;
 			sessionSignedIn = true;
 			sessionVerified = true;
@@ -2287,13 +2297,28 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			sessionSignedIn = true;
 			sessionVerified = true;
 			if (sessionEmail === "") sessionEmail = config.email;
-			if (sessionOwner === "") sessionOwner = sessionEmail;
 			return {
 				setup: sessionSetup,
-				owner: sessionOwner,
 				email: sessionEmail,
 				signedIn: sessionSignedIn,
 				verified: sessionVerified,
+			};
+		},
+		async redeemLink(token: string, password: string): Promise<SessionInfo> {
+			record("redeem_link", { token, password });
+			if (config.session.linkError !== undefined) throw new Error(config.session.linkError);
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (password.length < 12) throw new Error("password must be at least 12 characters");
+			sessionSetup = false;
+			sessionSignedIn = true;
+			sessionVerified = true;
+			sessionEmail = config.session.linkEmail ?? sessionEmail;
+			if (sessionEmail === "") sessionEmail = config.email;
+			return {
+				setup: false,
+				email: sessionEmail,
+				signedIn: true,
+				verified: true,
 			};
 		},
 		async signOut(): Promise<SessionInfo> {
@@ -2303,7 +2328,6 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			sessionEmail = "";
 			return {
 				setup: sessionSetup,
-				owner: sessionOwner,
 				email: "",
 				signedIn: false,
 				verified: false,
@@ -3380,11 +3404,12 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			await s8Prepare("listPeople");
 			return s8PeopleAnswer();
 		},
-		async addPerson(body: unknown): Promise<PeopleAnswer> {
+		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
 			record("add_person", { body });
 			await s8Prepare("addPerson");
 			const input = asRecord(body) ?? {};
 			const email = s8Text(input.email).trim();
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 			if (email !== "" && s8FindPerson(email) === undefined) {
 				const name = s8Text(input.name).trim();
 				s8People = [
@@ -3397,9 +3422,32 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 						models: Array.isArray(input.models) ? s8Strings(input.models) : [],
 						can_create: typeof input.can_create === "boolean" ? input.can_create : true,
 						created: s8Today(),
+						has_password: false,
+						link: { kind: "invite", expires },
 					},
 				];
 			}
+			return s8LinkAnswer("invite", expires);
+		},
+		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
+			record("create_invite_link", { email });
+			await s8Prepare("createInviteLink");
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			const person = s8FindPerson(email);
+			if (person !== undefined) person.link = { kind: "invite", expires };
+			return s8LinkAnswer("invite", expires);
+		},
+		async createResetLink(email: string): Promise<PersonLinkAnswer> {
+			record("create_reset_link", { email });
+			await s8Prepare("createResetLink");
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			const person = s8FindPerson(email);
+			if (person !== undefined) person.link = { kind: "reset", expires };
+			return s8LinkAnswer("reset", expires);
+		},
+		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
+			record("revoke_person_sessions", { email });
+			await s8Prepare("revokePersonSessions");
 			return s8PeopleAnswer();
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
@@ -4069,7 +4117,6 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 		},
 		session: {
 			setup: options.session?.setup ?? false,
-			owner: options.session?.owner ?? "",
 			email: options.session?.email ?? options.email ?? "marcelo@waisman.dev",
 			signedIn: options.session?.signedIn ?? false,
 			setupCode: options.session?.setupCode ?? "K7QM-2XPD",

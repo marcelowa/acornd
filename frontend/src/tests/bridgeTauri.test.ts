@@ -273,7 +273,6 @@ describe("Tauri release and session commands", () => {
 		await expect(bridge.updateNotes(["v1.0.0"])).resolves.toEqual({ "v1.0.0": "notes" });
 		await expect(bridge.signOut()).resolves.toEqual({
 			setup: false,
-			owner: "owner@example.com",
 			email: "",
 			signedIn: false,
 			verified: false,

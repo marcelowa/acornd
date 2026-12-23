@@ -27,6 +27,7 @@ import type {
 	LayoutMode,
 	LifecycleEvent,
 	PeopleAnswer,
+	PersonLinkAnswer,
 	ProviderAuthPayload,
 	ProviderAuthType,
 	RemoteEnableResult,
@@ -68,6 +69,7 @@ import {
 	parseAgentsData,
 	parseDefaultsState,
 	parsePeopleAnswer,
+	parsePersonLinkAnswer,
 	parseRunsAnswer,
 	parseSecretsAnswer,
 	parseUpdateStatus,
@@ -81,6 +83,7 @@ export const WEB_WIDE_MIN_WIDTH = 900;
 const SESSION_PATH = "/api/session";
 const SESSION_TOKEN_PATH = "/api/session/token";
 const SETUP_CLAIM_PATH = "/api/setup/claim";
+const LINK_REDEEM_PATH = "/api/links/redeem";
 const WORKSPACES_PATH = "/api/workspaces";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,7 +119,8 @@ function answersItsOwnRefusal(path: string): boolean {
 		path === SESSION_PATH ||
 		path === SESSION_TOKEN_PATH ||
 		path.startsWith(`${SESSION_PATH}?`) ||
-		path.startsWith("/api/setup/")
+		path.startsWith("/api/setup/") ||
+		path === LINK_REDEEM_PATH
 	);
 }
 
@@ -905,7 +909,7 @@ export function createWebBridge(): AppBridge {
 					const info = parseSessionInfo(await requestGet(SESSION_PATH));
 					if (info.signedIn) {
 						resetSessionLost();
-						applyGatewayState("connected", info.email || info.owner);
+						applyGatewayState("connected", info.email);
 						return "connected";
 					}
 					applyGatewayState("unauthorized", "");
@@ -1046,7 +1050,7 @@ export function createWebBridge(): AppBridge {
 			const info = parseSessionInfo(await requestGet(SESSION_PATH));
 			if (info.signedIn) {
 				resetSessionLost();
-				applyGatewayState("connected", info.email || info.owner);
+				applyGatewayState("connected", info.email);
 			} else {
 				applyGatewayState(info.setup ? "connected" : "unauthorized", "");
 			}
@@ -1077,7 +1081,15 @@ export function createWebBridge(): AppBridge {
 			const info = parseSessionInfo(await requestPost(SESSION_TOKEN_PATH, { secret }));
 			if (info.signedIn) {
 				resetSessionLost();
-				applyGatewayState("connected", info.email || info.owner);
+				applyGatewayState("connected", info.email);
+			}
+			return info;
+		},
+		async redeemLink(token: string, password: string): Promise<SessionInfo> {
+			const info = parseSessionInfo(await requestPost(LINK_REDEEM_PATH, { token, password }));
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
 			}
 			return info;
 		},
@@ -1542,8 +1554,23 @@ export function createWebBridge(): AppBridge {
 		async listPeople(): Promise<PeopleAnswer> {
 			return parsePeopleAnswer(await requestGet("/api/people"));
 		},
-		async addPerson(body: unknown): Promise<PeopleAnswer> {
-			return parsePeopleAnswer(await requestPost("/api/people", body));
+		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(await requestPost("/api/people", body));
+		},
+		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(
+				await requestPost(`/api/people/${encodeURIComponent(email)}/invite`, {}),
+			);
+		},
+		async createResetLink(email: string): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(
+				await requestPost(`/api/people/${encodeURIComponent(email)}/reset`, {}),
+			);
+		},
+		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
+			return parsePeopleAnswer(
+				await requestPost(`/api/people/${encodeURIComponent(email)}/sessions/revoke`, {}),
+			);
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
 			return parsePeopleAnswer(

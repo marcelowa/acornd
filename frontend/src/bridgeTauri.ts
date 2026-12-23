@@ -22,6 +22,7 @@ import type {
 	LayoutMode,
 	LifecycleEvent,
 	PeopleAnswer,
+	PersonLinkAnswer,
 	RunFinishedNotice,
 	ProviderAuthPayload,
 	ProviderAuthType,
@@ -69,6 +70,7 @@ import {
 	parseAgentsData,
 	parseDefaultsState,
 	parsePeopleAnswer,
+	parsePersonLinkAnswer,
 	parseRunsAnswer,
 	parseSecretsAnswer,
 	parseUpdateStatus,
@@ -643,6 +645,9 @@ export function createTauriBridge(): AppBridge {
 		async signIn(): Promise<SessionInfo> {
 			throw new Error("this host signs in with a saved gateway token");
 		},
+		async redeemLink(token: string, password: string): Promise<SessionInfo> {
+			return parseSessionInfo(await tauriInvoke<unknown>("redeem_link", { token, password }));
+		},
 		async signOut(): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("sign_out"));
 		},
@@ -1095,8 +1100,23 @@ export function createTauriBridge(): AppBridge {
 		async listPeople(): Promise<PeopleAnswer> {
 			return parsePeopleAnswer(await tauriInvoke<unknown>("list_people"));
 		},
-		async addPerson(body: unknown): Promise<PeopleAnswer> {
-			return parsePeopleAnswer(await tauriInvoke<unknown>("add_person", { body }));
+		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(await tauriInvoke<unknown>("add_person", { body }));
+		},
+		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(
+				await tauriInvoke<unknown>("create_invite_link", { email }),
+			);
+		},
+		async createResetLink(email: string): Promise<PersonLinkAnswer> {
+			return parsePersonLinkAnswer(
+				await tauriInvoke<unknown>("create_reset_link", { email }),
+			);
+		},
+		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
+			return parsePeopleAnswer(
+				await tauriInvoke<unknown>("revoke_person_sessions", { email }),
+			);
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
 			return parsePeopleAnswer(await tauriInvoke<unknown>("revoke_person", { email }));

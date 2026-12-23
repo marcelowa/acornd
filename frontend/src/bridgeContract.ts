@@ -292,6 +292,16 @@ export interface SecretWrite {
 	allowEnv?: boolean | undefined;
 }
 
+export interface PersonLink {
+	kind: "invite" | "reset" | string;
+	expires: string;
+}
+
+export interface PersonPasskey {
+	name?: string | undefined;
+	created?: string | undefined;
+}
+
 export interface Person {
 	email: string;
 	name?: string | undefined;
@@ -301,10 +311,19 @@ export interface Person {
 	can_create?: boolean | undefined;
 	created?: string | undefined;
 	last_seen?: string | undefined;
+	has_password?: boolean | undefined;
+	passkeys?: PersonPasskey[] | undefined;
+	link?: PersonLink | undefined;
 }
 
 export interface PeopleAnswer {
 	people: Person[];
+}
+
+export interface PersonLinkAnswer extends PeopleAnswer {
+	url: string;
+	code: string;
+	expires: string;
 }
 
 export interface UpdateRunning {
@@ -565,6 +584,7 @@ export interface AppBridge {
 		password: string,
 	): Promise<GatewayInfo>;
 	signIn(secret: string): Promise<SessionInfo>;
+	redeemLink(token: string, password: string): Promise<SessionInfo>;
 	signOut(): Promise<SessionInfo>;
 	onSessionLost(handler: () => void): Promise<() => void>;
 	remoteStatus(): Promise<RemoteStatus>;
@@ -687,7 +707,10 @@ export interface AppBridge {
 	rotateSecret(workspace: string, scope: string, name: string, value: string): Promise<unknown>;
 	deleteSecret(workspace: string, scope: string, name: string): Promise<unknown>;
 	listPeople(): Promise<PeopleAnswer>;
-	addPerson(body: unknown): Promise<PeopleAnswer>;
+	addPerson(body: unknown): Promise<PersonLinkAnswer>;
+	createInviteLink(email: string): Promise<PersonLinkAnswer>;
+	createResetLink(email: string): Promise<PersonLinkAnswer>;
+	revokePersonSessions(email: string): Promise<PeopleAnswer>;
 	revokePerson(email: string): Promise<PeopleAnswer>;
 	restorePerson(email: string): Promise<PeopleAnswer>;
 	setPersonModels(email: string, models: string[]): Promise<PeopleAnswer>;
