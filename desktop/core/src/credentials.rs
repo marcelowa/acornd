@@ -1,15 +1,17 @@
-//! Where a gateway's install token lives. The shell only sees this trait, so tests use memory
-//! and the app puts the real secret in the OS keychain.
+//! Where one saved gateway's device session token lives. The shell only sees this trait, so tests
+//! use memory and the app puts the real secret in the OS keychain.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// The key prefix for gateway credentials inside a host secret store.
-pub const GATEWAY_SECRET_NAMESPACE: &str = "gateway";
+/// The fresh key prefix for desktop session tokens. Unsigned builds stored the install token under
+/// `gateway:<id>`; that item is never read or deleted, because reading it triggers a macOS
+/// keychain password prompt after code signing changed (slice 6b).
+pub const SESSION_SECRET_NAMESPACE: &str = "session";
 
-/// The store key for one saved gateway's credential.
-pub fn gateway_secret_key(gateway_id: &str) -> String {
-    format!("{GATEWAY_SECRET_NAMESPACE}:{gateway_id}")
+/// The store key for one saved gateway's desktop session token.
+pub fn session_secret_key(gateway_id: &str) -> String {
+    format!("{SESSION_SECRET_NAMESPACE}:{gateway_id}")
 }
 
 /// Host-agnostic secret storage. Each platform adapter maps one key to its native store; errors
@@ -54,8 +56,8 @@ impl SecretStore for MemorySecretStore {
     }
 }
 
-/// Store one install token per saved gateway id. Errors are sentences for the person at the
-/// console, never a silent miss.
+/// Store one device session token per saved gateway id. Errors are sentences for the person at
+/// the console, never a silent miss.
 pub trait CredentialStore: Send + Sync {
     fn get_token(&self, gateway_id: &str) -> Result<Option<String>, String>;
     fn set_token(&self, gateway_id: &str, token: &str) -> Result<(), String>;
@@ -83,15 +85,15 @@ impl<S: SecretStore> SecretCredentialStore<S> {
 
 impl<S: SecretStore> CredentialStore for SecretCredentialStore<S> {
     fn get_token(&self, gateway_id: &str) -> Result<Option<String>, String> {
-        self.secrets.get(&gateway_secret_key(gateway_id))
+        self.secrets.get(&session_secret_key(gateway_id))
     }
 
     fn set_token(&self, gateway_id: &str, token: &str) -> Result<(), String> {
-        self.secrets.set(&gateway_secret_key(gateway_id), token)
+        self.secrets.set(&session_secret_key(gateway_id), token)
     }
 
     fn delete_token(&self, gateway_id: &str) -> Result<(), String> {
-        self.secrets.delete(&gateway_secret_key(gateway_id))
+        self.secrets.delete(&session_secret_key(gateway_id))
     }
 }
 
@@ -116,10 +118,11 @@ mod tests {
     }
 
     #[test]
-    fn gateway_secret_key_uses_its_own_namespace() {
-        assert_eq!(gateway_secret_key("alpha"), "gateway:alpha");
-        assert_ne!(gateway_secret_key("alpha"), "alpha");
-        assert_ne!(gateway_secret_key("alpha"), gateway_secret_key("beta"));
+    fn session_secret_key_uses_the_fresh_namespace() {
+        assert_eq!(session_secret_key("alpha"), "session:alpha");
+        assert_ne!(session_secret_key("alpha"), "alpha");
+        assert_ne!(session_secret_key("alpha"), "gateway:alpha");
+        assert_ne!(session_secret_key("alpha"), session_secret_key("beta"));
     }
 
     #[test]
@@ -135,7 +138,7 @@ mod tests {
             Some("token-a".to_string())
         );
         assert_eq!(
-            secrets.get(&gateway_secret_key("alpha")).unwrap(),
+            secrets.get(&session_secret_key("alpha")).unwrap(),
             Some("token-a".to_string())
         );
         assert_eq!(secrets.get("other:key").unwrap(), Some("keep".to_string()));

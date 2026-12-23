@@ -1,5 +1,6 @@
-//! Shell behaviour behind the Tauri commands: saved gateways, switching, checks, tokens,
-//! workspace reads and streams.
+//! Shell behaviour behind the Tauri commands: saved gateways, switching, checks, session
+//! login, workspace reads and streams. Every stored credential is the device session cookie; the
+//! install token is exchanged at login and never stored.
 //!
 //! All I/O here goes through `GatewayService`'s config, credential and gateway clients. The
 //! active-client and runtime-state locks are only held to read or replace small in-memory maps;
@@ -205,11 +206,12 @@ impl GatewayService {
         self.runtime_lock().remove(id);
     }
 
-    /// Verify an install token with the authenticated workspace route, save or update the
-    /// gateway, keep every other saved gateway and its keychain token, and make this one active.
-    /// A rejected token or unreachable address returns the gateway's own sentence and changes
-    /// nothing. A non-empty `label` becomes the saved name; otherwise an existing label is kept
-    /// and a new gateway derives its label from the address host.
+    /// Exchange the install token at the gateway's break-glass login route, then verify the
+    /// device session it created, save it in the fresh `session:<id>` keychain slot, and make the
+    /// gateway active. The install token is never stored. A refused login or unreachable address
+    /// returns the gateway's own sentence and changes nothing. A non-empty `label` becomes the
+    /// saved name and the device label; otherwise an existing label is kept and a new gateway
+    /// derives its label from the address host.
     pub fn connect(
         &self,
         address: &str,
@@ -224,9 +226,6 @@ impl GatewayService {
         if token.is_empty() {
             return Err(gateway::NO_TOKEN.to_string());
         }
-
-        let (client, session) =
-            verify_gateway(&address, token).map_err(|error| error.to_string())?;
 
         let mut config = self.config.load()?;
         let existing_index = config
@@ -245,14 +244,19 @@ impl GatewayService {
         let id = existing_index
             .map(|index| config.gateways[index].id.clone())
             .unwrap_or_else(|| unique_id(&config, &name));
+
+        let login =
+            gateway::login_token(&address, token, &name).map_err(|error| error.to_string())?;
+        let client = Client::with_cookie(&address, &login.cookie);
+        let session = verified_session(&client).map_err(|error| error.to_string())?;
         let previous_token = self.credentials.get_token(&id)?;
 
-        self.credentials.set_token(&id, token)?;
+        self.credentials.set_token(&id, &login.cookie)?;
         let saved = SavedGateway {
             id: id.clone(),
             label: Some(name.clone()),
             address: address.clone(),
-            credential: CredentialKind::Token,
+            credential: CredentialKind::Cookie,
         };
         match existing_index {
             Some(index) => config.gateways[index] = saved,
@@ -282,6 +286,151 @@ impl GatewayService {
         }
         *self.active_lock() = Some(ActiveGateway { client });
         Ok(info_from_session(id, name, address, &session))
+    }
+
+    /// Sign the active saved gateway in with an email and password. The returned device session
+    /// cookie is verified, stored in the fresh keychain slot, and used for every later request.
+    pub fn sign_in_with_password(
+        &self,
+        email: &str,
+        password: &str,
+    ) -> Result<SessionInfo, String> {
+        let config = self.config.load()?;
+        let saved = active_saved(&config)
+            .cloned()
+            .ok_or_else(|| "gateway: no saved gateway to sign in to".to_string())?;
+        let label = display_name(&saved);
+        let login = gateway::login_password(&saved.address, email, password, &label)
+            .map_err(|error| error.to_string())?;
+        self.complete_saved_login(&saved, login)
+    }
+
+    /// Sign the active saved gateway in with the install token as break-glass admin. The token is
+    /// exchanged for a normal device session cookie and is not stored.
+    pub fn sign_in_with_token(&self, token: &str) -> Result<SessionInfo, String> {
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(gateway::NO_TOKEN.to_string());
+        }
+        let config = self.config.load()?;
+        let saved = active_saved(&config)
+            .cloned()
+            .ok_or_else(|| "gateway: no saved gateway to sign in to".to_string())?;
+        let label = display_name(&saved);
+        let login = gateway::login_token(&saved.address, token, &label)
+            .map_err(|error| error.to_string())?;
+        self.complete_saved_login(&saved, login)
+    }
+
+    /// Redeem an invite or reset link on the active saved gateway and keep its fresh session.
+    pub fn redeem_link(&self, token: &str, password: &str) -> Result<SessionInfo, String> {
+        let config = self.config.load()?;
+        let saved = active_saved(&config)
+            .cloned()
+            .ok_or_else(|| "gateway: no saved gateway to redeem a link on".to_string())?;
+        let label = display_name(&saved);
+        let login = gateway::redeem_link(&saved.address, token.trim(), password, &label)
+            .map_err(|error| error.to_string())?;
+        self.complete_saved_login(&saved, login)
+    }
+
+    fn complete_saved_login(
+        &self,
+        saved: &SavedGateway,
+        login: gateway::SessionLogin,
+    ) -> Result<SessionInfo, String> {
+        let client = Client::with_cookie(&saved.address, &login.cookie);
+        let session = verified_session(&client).map_err(|error| error.to_string())?;
+        let mut config = self.config.load()?;
+        let Some(index) = config
+            .gateways
+            .iter()
+            .position(|gateway| gateway.id == saved.id)
+        else {
+            return Err(format!("no saved gateway {}", saved.id));
+        };
+        let previous_token = self.credentials.get_token(&saved.id)?;
+        self.credentials.set_token(&saved.id, &login.cookie)?;
+        config.gateways[index].credential = CredentialKind::Cookie;
+        if let Err(error) = self.config.save(&config) {
+            match previous_token {
+                Some(old) => {
+                    let _ = self.credentials.set_token(&saved.id, &old);
+                }
+                None => {
+                    let _ = self.credentials.delete_token(&saved.id);
+                }
+            }
+            return Err(error);
+        }
+        let email = session_email(&session);
+        self.set_runtime_result(&saved.id, GatewayState::Connected, email);
+        *self.active_lock() = Some(ActiveGateway { client });
+        Ok(session)
+    }
+
+    /// Step up the active session with its password for a sensitive action.
+    pub fn verify_session(&self, password: &str) -> Result<SessionInfo, String> {
+        let client = self.active_client()?;
+        client
+            .verify_session(password)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Change the signed-in person's own password. Other saved devices stay signed in.
+    pub fn change_password(&self, password: &str) -> Result<SessionInfo, String> {
+        let client = self.active_client()?;
+        client
+            .change_password(password)
+            .map_err(|error| error.to_string())
+    }
+
+    /// List the signed-in person's device sessions.
+    pub fn session_devices(&self) -> Result<Value, String> {
+        let client = self.active_client()?;
+        client.session_devices().map_err(|error| error.to_string())
+    }
+
+    /// Revoke one of the signed-in person's device sessions. Revoking the current session clears
+    /// the local credential too, so the next request is not sent with an ended token.
+    pub fn revoke_session(&self, id: &str) -> Result<Value, String> {
+        let client = self.active_client()?;
+        let devices = client
+            .revoke_session(id)
+            .map_err(|error| error.to_string())?;
+        let current_gone = devices
+            .get("devices")
+            .and_then(Value::as_array)
+            .is_some_and(|list| {
+                !list
+                    .iter()
+                    .any(|device| device.get("current").and_then(Value::as_bool) == Some(true))
+            });
+        if current_gone {
+            self.clear_active_credential()?;
+        }
+        Ok(devices)
+    }
+
+    /// End every session for the signed-in person and clear this device's stored session token.
+    pub fn sign_out_all(&self) -> Result<SessionInfo, String> {
+        let remote = match self.active_client() {
+            Ok(client) => Some(client.sign_out_all().map_err(|error| error.to_string())),
+            Err(_) => None,
+        };
+        self.clear_active_credential()?;
+        let session = match remote {
+            Some(Ok(session)) => session,
+            Some(Err(error)) => return Err(error),
+            None => SessionInfo::default(),
+        };
+        Ok(SessionInfo {
+            setup: session.setup,
+            owner: session.owner,
+            email: String::new(),
+            signed_in: false,
+            verified: false,
+        })
     }
 
     /// Read the active saved gateway and its keychain token, verify it, and make it active. No
@@ -507,8 +656,18 @@ impl GatewayService {
         if address.is_empty() {
             return Err(NO_ADDRESS.to_string());
         }
-        let claimed = gateway::claim_gateway(&address, code, email, name, password)
-            .map_err(|error| error.to_string())?;
+        let mut config = self.config.load()?;
+        let existing_index = config
+            .gateways
+            .iter()
+            .position(|gateway| gateway.address == address);
+        let gateway_name = existing_index
+            .and_then(|index| config.gateways[index].label.clone())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| label_for_address(&address));
+        let claimed =
+            gateway::claim_gateway_labeled(&address, code, email, name, password, &gateway_name)
+                .map_err(|error| error.to_string())?;
         let client = Client::with_cookie(&address, &claimed.cookie);
         let session = verified_session(&client).map_err(|error| error.to_string())?;
         let email = session_email(&session)
@@ -519,24 +678,15 @@ impl GatewayService {
             })
             .unwrap_or_default();
 
-        let mut config = self.config.load()?;
-        let existing_index = config
-            .gateways
-            .iter()
-            .position(|gateway| gateway.address == address);
-        let name = existing_index
-            .and_then(|index| config.gateways[index].label.clone())
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| label_for_address(&address));
         let id = existing_index
             .map(|index| config.gateways[index].id.clone())
-            .unwrap_or_else(|| unique_id(&config, &name));
+            .unwrap_or_else(|| unique_id(&config, &gateway_name));
         let previous_secret = self.credentials.get_token(&id)?;
 
         self.credentials.set_token(&id, &claimed.cookie)?;
         let saved = SavedGateway {
             id: id.clone(),
-            label: Some(name.clone()),
+            label: Some(gateway_name.clone()),
             address: address.clone(),
             credential: CredentialKind::Cookie,
         };
@@ -568,7 +718,7 @@ impl GatewayService {
         *self.active_lock() = Some(ActiveGateway { client });
         Ok(GatewayInfo {
             id,
-            name,
+            name: gateway_name,
             address,
             email,
             setup: false,
@@ -592,16 +742,12 @@ impl GatewayService {
         gateway::probe_session(address).map_err(|error| error.to_string())
     }
 
-    /// Sign out the active gateway: call the gateway's sign-out route when connected, clear its
-    /// stored credential, and mark it unauthorized. The saved gateway entry stays so its token can
-    /// be replaced; every other saved gateway and credential is untouched. Clearing the credential
-    /// is local and happens even when the gateway request fails, because a network error must not
-    /// leave the secret on disk after the person asked to sign out.
-    pub fn sign_out(&self) -> Result<SessionInfo, String> {
-        let remote = match self.active_client() {
-            Ok(client) => Some(client.sign_out().map_err(|error| error.to_string())),
-            Err(_) => None,
-        };
+    /// Clear this device's stored session token and mark the active gateway unauthorized. The
+    /// saved gateway entry stays so it can sign in again; every other saved gateway and its
+    /// keychain session are untouched. Clearing the credential is local and happens even when
+    /// the gateway request fails, because a network error must not leave the secret on disk after
+    /// the person asked to sign out.
+    fn clear_active_credential(&self) -> Result<Option<String>, String> {
         let config = self.config.load()?;
         let active_id = config.active_id.clone();
         *self.active_lock() = None;
@@ -609,6 +755,17 @@ impl GatewayService {
             self.set_runtime_result(id, GatewayState::Unauthorized, None);
             self.credentials.delete_token(id)?;
         }
+        Ok(active_id)
+    }
+
+    /// Sign out the active gateway: call the gateway's sign-out route when connected, clear its
+    /// stored session token, and mark it unauthorized.
+    pub fn sign_out(&self) -> Result<SessionInfo, String> {
+        let remote = match self.active_client() {
+            Ok(client) => Some(client.sign_out().map_err(|error| error.to_string())),
+            Err(_) => None,
+        };
+        self.clear_active_credential()?;
         let session = match remote {
             Some(Ok(session)) => session,
             Some(Err(error)) => return Err(error),
@@ -623,8 +780,10 @@ impl GatewayService {
         })
     }
 
-    /// Replace one saved gateway's token after verifying it. A failed verification leaves the old
-    /// keychain token, config and runtime state untouched. A cookie gateway becomes token kind.
+    /// Exchange a new install token at one saved gateway's login route and replace its stored
+    /// session cookie. A failed verification leaves the old keychain token, config and runtime
+    /// state untouched. The saved credential is always Cookie now; a legacy Token kind is read
+    /// for compatibility only and never sent as a bearer header.
     pub fn replace_token(&self, id: &str, token: &str) -> Result<GatewayStoreView, String> {
         let mut config = self.config.load()?;
         let Some(index) = config.gateways.iter().position(|gateway| gateway.id == id) else {
@@ -635,11 +794,14 @@ impl GatewayService {
         if token.is_empty() {
             return Err(gateway::NO_TOKEN.to_string());
         }
-        let (client, session) =
-            verify_gateway(&saved.address, token).map_err(|error| error.to_string())?;
+        let label = display_name(&saved);
+        let login = gateway::login_token(&saved.address, token, &label)
+            .map_err(|error| error.to_string())?;
+        let client = Client::with_cookie(&saved.address, &login.cookie);
+        let session = verified_session(&client).map_err(|error| error.to_string())?;
         let previous_token = self.credentials.get_token(id)?;
-        self.credentials.set_token(id, token)?;
-        config.gateways[index].credential = CredentialKind::Token;
+        self.credentials.set_token(id, &login.cookie)?;
+        config.gateways[index].credential = CredentialKind::Cookie;
         if let Err(error) = self.config.save(&config) {
             match previous_token {
                 Some(old) => {
@@ -1369,6 +1531,30 @@ impl GatewayService {
             .map_err(|error| error.to_string())
     }
 
+    /// Create or replace one invited person's invite link.
+    pub fn create_invite_link(&self, email: &str) -> Result<Value, String> {
+        let client = self.active_client()?;
+        client
+            .create_invite_link(email)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Create or replace one active person's reset link.
+    pub fn create_reset_link(&self, email: &str) -> Result<Value, String> {
+        let client = self.active_client()?;
+        client
+            .create_reset_link(email)
+            .map_err(|error| error.to_string())
+    }
+
+    /// End every session belonging to one person.
+    pub fn revoke_person_sessions(&self, email: &str) -> Result<Value, String> {
+        let client = self.active_client()?;
+        client
+            .revoke_person_sessions(email)
+            .map_err(|error| error.to_string())
+    }
+
     /// Read the gateway update status document.
     pub fn update_status(&self) -> Result<Value, String> {
         let client = self.active_client()?;
@@ -1444,6 +1630,8 @@ impl GatewayService {
         &self,
         saved: &SavedGateway,
     ) -> Result<(Client, SessionInfo), VerificationFailure> {
+        // Only the fresh `session:<id>` slot is read. Legacy `gateway:<id>` items are never
+        // touched: reading them triggers the macOS keychain prompt after code signing changed.
         let secret = match self.credentials.get_token(&saved.id) {
             Ok(secret) => secret
                 .map(|secret| secret.trim().to_string())
@@ -1457,7 +1645,7 @@ impl GatewayService {
         };
         let Some(secret) = secret else {
             let message = format!(
-                "gateway: no saved token in the keychain for {}",
+                "gateway: no saved session token in the keychain for {}",
                 display_name(saved)
             );
             return Err(VerificationFailure {
@@ -1465,7 +1653,7 @@ impl GatewayService {
                 message,
             });
         };
-        let client = client_for_saved(&saved.address, saved.credential, &secret);
+        let client = Client::with_cookie(&saved.address, &secret);
         verified_session(&client)
             .map(|session| (client, session))
             .map_err(|error| VerificationFailure {
@@ -1503,26 +1691,13 @@ fn deactivate_old_active(
     }
 }
 
-/// Verify that the install token opens an authenticated route. `GET /api/session` is public and
-/// answers 200 with `signedIn: false` for a wrong token, so the workspace listing is the auth
+/// Verify that the session cookie opens an authenticated route. `GET /api/session` is public and
+/// answers 200 with `signedIn: false` for a bad cookie, so the workspace listing is the auth
 /// proof and carries the gateway's 401 sentence. Nothing is saved or activated before this passes.
 fn verified_session(client: &Client) -> Result<SessionInfo, GatewayError> {
     let session = client.session()?;
     client.workspaces()?;
     Ok(session)
-}
-
-fn verify_gateway(address: &str, token: &str) -> Result<(Client, SessionInfo), GatewayError> {
-    let client = Client::new(address, token);
-    let session = verified_session(&client)?;
-    Ok((client, session))
-}
-
-fn client_for_saved(address: &str, credential: CredentialKind, secret: &str) -> Client {
-    match credential {
-        CredentialKind::Token => Client::new(address, secret),
-        CredentialKind::Cookie => Client::with_cookie(address, secret),
-    }
 }
 
 fn failure_state(error: &str) -> GatewayState {
@@ -1693,11 +1868,13 @@ mod tests {
     fn gateway_error_state_uses_http_status_codes() {
         let forbidden = GatewayError::Status(crate::gateway::HttpError {
             status: 403,
+            code: None,
             message: "access denied".to_string(),
         });
         assert_eq!(gateway_error_state(&forbidden), GatewayState::Unauthorized);
         let server = GatewayError::Status(crate::gateway::HttpError {
             status: 500,
+            code: None,
             message: "server exploded".to_string(),
         });
         assert_eq!(gateway_error_state(&server), GatewayState::Offline);

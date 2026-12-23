@@ -38,7 +38,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(desktop)]
-use crate::credentials::{KeyringCredentialStore, KEYCHAIN_SERVICE};
+use crate::credentials::{KeyringCredentialStore, KEYCHAIN_SERVICE, SESSION_KEYCHAIN_SERVICE};
 use crate::notifier::TauriNotifier;
 
 #[derive(Serialize)]
@@ -468,6 +468,99 @@ fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<SessionInfo, S
         emit_gateways_changed(&app, &store);
     }
     result
+}
+
+/// Sign in the active saved gateway with an email and password. The returned device session
+/// cookie is stored in the fresh next-to keychain slot and sent as Cookie from now on.
+#[tauri::command(async)]
+fn sign_in_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+) -> Result<SessionInfo, String> {
+    let session = state.shell.sign_in_with_password(&email, &password)?;
+    emit_gateway_login_changed(&app, &state.shell);
+    Ok(session)
+}
+
+/// Exchange the install token for a normal desktop device session (break-glass admin login).
+/// The install token itself is never stored.
+#[tauri::command(async)]
+fn sign_in_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    secret: String,
+) -> Result<SessionInfo, String> {
+    let session = state.shell.sign_in_with_token(&secret)?;
+    emit_gateway_login_changed(&app, &state.shell);
+    Ok(session)
+}
+
+/// Redeem an invite or reset link on the active saved gateway and store its fresh session.
+#[tauri::command(async)]
+fn redeem_link(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    token: String,
+    password: String,
+) -> Result<SessionInfo, String> {
+    let session = state.shell.redeem_link(&token, &password)?;
+    emit_gateway_login_changed(&app, &state.shell);
+    Ok(session)
+}
+
+/// Step up the active session with its password for a sensitive action.
+#[tauri::command(async)]
+fn verify_session(state: State<'_, AppState>, password: String) -> Result<SessionInfo, String> {
+    state.shell.verify_session(&password)
+}
+
+/// Change the signed-in person's own password. Other device sessions stay signed in.
+#[tauri::command(async)]
+fn change_password(state: State<'_, AppState>, password: String) -> Result<SessionInfo, String> {
+    state.shell.change_password(&password)
+}
+
+/// List the signed-in person's device sessions with no token hashes.
+#[tauri::command(async)]
+fn session_devices(state: State<'_, AppState>) -> Result<Value, String> {
+    state.shell.session_devices()
+}
+
+/// Revoke one of the signed-in person's device sessions. Revoking the current session also
+/// clears this device's stored session token.
+#[tauri::command(async)]
+fn revoke_session(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<Value, String> {
+    let devices = state.shell.revoke_session(&id)?;
+    emit_gateway_login_changed(&app, &state.shell);
+    Ok(devices)
+}
+
+/// End every session for the signed-in person and clear this device's stored session token.
+#[tauri::command(async)]
+fn sign_out_all(app: AppHandle, state: State<'_, AppState>) -> Result<SessionInfo, String> {
+    let session = state.shell.sign_out_all()?;
+    emit_gateway_login_changed(&app, &state.shell);
+    Ok(session)
+}
+
+/// Create or replace one invited person's invite link.
+#[tauri::command(async)]
+fn create_invite_link(state: State<'_, AppState>, email: String) -> Result<Value, String> {
+    state.shell.create_invite_link(&email)
+}
+
+/// Create or replace one active person's reset link.
+#[tauri::command(async)]
+fn create_reset_link(state: State<'_, AppState>, email: String) -> Result<Value, String> {
+    state.shell.create_reset_link(&email)
+}
+
+/// End every session belonging to one person.
+#[tauri::command(async)]
+fn revoke_person_sessions(state: State<'_, AppState>, email: String) -> Result<Value, String> {
+    state.shell.revoke_person_sessions(&email)
 }
 
 /// Read the install's remote-access state from the active gateway.
@@ -1516,6 +1609,25 @@ fn emit_gateway_changed(app: &AppHandle, info: Option<GatewayInfo>) {
     let _ = app.emit("gateway-changed", info);
 }
 
+/// Broadcast both gateway views after a login, sign-out or device revoke changes the active row.
+fn emit_gateway_login_changed(app: &AppHandle, shell: &GatewayService) {
+    if let Ok(store) = shell.gateways_state() {
+        emit_gateways_changed(app, &store);
+        let info = store
+            .active_id
+            .as_deref()
+            .and_then(|id| store.gateways.iter().find(|gateway| gateway.id == id))
+            .map(|gateway| GatewayInfo {
+                id: gateway.id.clone(),
+                name: gateway.name.clone(),
+                address: gateway.address.clone(),
+                email: gateway.email.clone().unwrap_or_default(),
+                setup: false,
+            });
+        emit_gateway_changed(app, info);
+    }
+}
+
 /// Tell every window onboarding is finished so the onboarding window can close and the main
 /// view can move to the console.
 #[tauri::command]
@@ -1594,7 +1706,7 @@ pub fn run() {
             #[cfg(desktop)]
             let shell = GatewayService::new(
                 FileConfigStore::new(config_dir.join(CONFIG_FILE_NAME)),
-                KeyringCredentialStore::new(KEYCHAIN_SERVICE),
+                KeyringCredentialStore::new(SESSION_KEYCHAIN_SERVICE),
             );
             #[cfg(mobile)]
             let mobile_store =
@@ -1639,6 +1751,17 @@ pub fn run() {
             replace_token,
             forget_gateway,
             sign_out,
+            sign_in_password,
+            sign_in_token,
+            redeem_link,
+            verify_session,
+            change_password,
+            session_devices,
+            revoke_session,
+            sign_out_all,
+            create_invite_link,
+            create_reset_link,
+            revoke_person_sessions,
             remote_status,
             remote_preview,
             remote_apply,
