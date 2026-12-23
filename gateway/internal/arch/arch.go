@@ -137,7 +137,9 @@ var AllowedInTests = map[string][]string{
 	"internal/control": {"internal/sandbox/bwrap", "internal/sandbox/microsandbox"},
 	// The feature suite drives a real gateway binary; it reaches the engine only to install one, and the
 	// door's credential file to sign its clients in — a console with no proof answers nobody (ADR 0036 §3).
-	"internal/e2e": {"internal/identity", "internal/sandbox", "internal/sandbox/microsandbox", "internal/sandbox/youki"},
+	// Its foundation check also pins the install-folder contract across layout, people, identity and
+	// sessions before the HTTP routes exist for it, which keeps the foundation reachable from the test root.
+	"internal/e2e": {"internal/identity", "internal/layout", "internal/people", "internal/sandbox", "internal/sandbox/microsandbox", "internal/sandbox/youki", "internal/sessions"},
 	// The sandbox package's tests use the helpers in sandboxtest.
 	"internal/sandbox": {"internal/sandbox/sandboxtest"},
 	// The engines' tests reach netns for the test binary's netns helper, which runs the same
