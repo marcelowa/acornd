@@ -4978,73 +4978,8 @@ button.chip:hover {
 	inset: 0;
 	z-index: 40;
 }
-.compact .pdlg {
-	position: fixed;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	top: auto;
-	transform: none;
-	width: auto;
-	max-height: 86dvh;
-	z-index: 41;
-	border-radius: 22px 22px 0 0;
-	background: var(--panel);
-	border: 1px solid var(--line);
-	border-bottom: 0;
-	box-shadow: 0 -20px 60px color-mix(in srgb, var(--bg) 55%, transparent);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-}
-.compact .pdlg::before {
-	content: "";
-	width: 36px;
-	height: 4px;
-	border-radius: 2px;
-	background: var(--fg-faint);
-	opacity: 0.5;
-	margin: 8px auto 0;
-	flex: none;
-}
-.compact .pdlg-head {
-	min-height: 48px;
-	padding: 4px 14px 6px;
-	font-size: 15px;
-	font-weight: 600;
-}
-.compact .pdlg-body {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-	padding: 6px 16px 10px;
-}
-.compact .pdlg-foot {
-	border-top: 1px solid var(--line-soft);
-	padding: 10px 16px;
-	display: flex;
-	gap: 8px;
-	justify-content: flex-end;
-}
-.compact .pdlg-foot .btn {
-	min-height: 42px;
-}
-.compact .pdlg-option {
-	min-height: 44px;
-	font-size: 14px;
-}
-.compact .pdlg-notice {
-	font-size: 13px;
-	line-height: 1.5;
-}
-.compact .pdlg-code {
-	font-size: 20px;
-	letter-spacing: 0.12em;
-}
-.compact .pdlg-notice .btn,
-.compact .pdlg-prompt .btn {
-	min-height: 40px;
-}
+/* The root step-up dialog lives outside the compact shell, so it shares the same sheet rules. */
+.compact .pdlg,
 .pdlg.pdlg-sheet {
 	position: fixed;
 	left: 0;
@@ -5064,6 +4999,7 @@ button.chip:hover {
 	flex-direction: column;
 	overflow: hidden;
 }
+.compact .pdlg::before,
 .pdlg.pdlg-sheet::before {
 	content: "";
 	width: 36px;
@@ -5074,18 +5010,21 @@ button.chip:hover {
 	margin: 8px auto 0;
 	flex: none;
 }
+.compact .pdlg-head,
 .pdlg.pdlg-sheet .pdlg-head {
 	min-height: 48px;
 	padding: 4px 14px 6px;
 	font-size: 15px;
 	font-weight: 600;
 }
+.compact .pdlg-body,
 .pdlg.pdlg-sheet .pdlg-body {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	padding: 6px 16px 10px;
 }
+.compact .pdlg-foot,
 .pdlg.pdlg-sheet .pdlg-foot {
 	border-top: 1px solid var(--line-soft);
 	padding: 10px 16px;
@@ -5093,8 +5032,25 @@ button.chip:hover {
 	gap: 8px;
 	justify-content: flex-end;
 }
+.compact .pdlg-foot .btn,
 .pdlg.pdlg-sheet .pdlg-foot .btn {
 	min-height: 42px;
+}
+.compact .pdlg-option {
+	min-height: 44px;
+	font-size: 14px;
+}
+.compact .pdlg-notice {
+	font-size: 13px;
+	line-height: 1.5;
+}
+.compact .pdlg-code {
+	font-size: 20px;
+	letter-spacing: 0.12em;
+}
+.compact .pdlg-notice .btn,
+.compact .pdlg-prompt .btn {
+	min-height: 40px;
 }
 .pdlg.pdlg-sheet > form {
 	display: flex;
