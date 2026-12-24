@@ -108,26 +108,6 @@ impl MobileGatewayStore {
     }
 }
 
-/// True when a URL is one of the app's bundled asset documents rather than a gateway origin.
-/// Mobile cold start loads the bundle first, so only that document may be redirected to the
-/// saved gateway once its load has finished; a later Back from the gateway must stay there.
-pub fn is_bundled_asset_url(input: &str) -> bool {
-    let Ok(url) = Url::parse(input) else {
-        return false;
-    };
-    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
-}
-
-/// The URL a finished asset page should open on cold start when a gateway origin is saved.
-/// Returns None on first run, for a corrupt saved origin, or for any page already off the bundle.
-pub fn cold_start_navigation(current_url: &str, saved_origin: Option<&str>) -> Option<String> {
-    if !is_bundled_asset_url(current_url) {
-        return None;
-    }
-    let origin = normalize_gateway_origin(saved_origin?).ok()?;
-    Some(format!("{origin}/"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,93 +236,18 @@ mod tests {
     }
 
     #[test]
-    fn cold_start_navigates_only_the_bundled_asset_to_a_saved_origin() {
-        let cases = [
-            (
-                "tauri://localhost/index.html",
-                Some("https://home.example.ts.net"),
-                Some("https://home.example.ts.net/"),
-            ),
-            (
-                "http://tauri.localhost/index.html",
-                Some("https://home.example.ts.net/"),
-                Some("https://home.example.ts.net/"),
-            ),
-            (
-                "https://home.example.ts.net/",
-                Some("https://home.example.ts.net"),
-                None,
-            ),
-            ("tauri://localhost/index.html", None, None),
-            (
-                "tauri://localhost/index.html",
-                Some("http://home.example.ts.net"),
-                None,
-            ),
-            (
-                "https://home.example.ts.net/",
-                Some("https://other.example.ts.net"),
-                None,
-            ),
-        ];
-        for (current, saved, expected) in cases {
-            assert_eq!(
-                cold_start_navigation(current, saved),
-                expected.map(str::to_string),
-                "current={current}, saved={saved:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn bundled_asset_detection_does_not_treat_gateway_origins_as_the_bundle() {
-        let cases = [
-            ("tauri://localhost/index.html", true),
-            ("http://tauri.localhost/index.html", true),
-            ("https://tauri.localhost/index.html", true),
-            ("https://home.example.ts.net/", false),
-            ("http://127.0.0.1:7777/", false),
-            ("not a url", false),
-        ];
-        for (input, expected) in cases {
-            assert_eq!(is_bundled_asset_url(input), expected, "{input}");
-        }
-    }
-
-    #[test]
-    fn saved_origin_survives_session_loss_and_clears_only_explicitly() {
+    fn saved_origin_stays_across_session_loss_and_clears_only_explicitly() {
         let dir = TempDir::new();
         let store = MobileGatewayStore::new(dir.0.join(MOBILE_GATEWAY_FILE));
         let origin = store.save("https://home.example.ts.net").unwrap();
 
-        // Sign-out and 401 responses clear the browser session cookie; the saved origin stays
-        // readable, so each cold start still replaces the bundled page with the same gateway.
-        assert_eq!(store.load().unwrap(), Some(origin.clone()));
-        assert_eq!(
-            cold_start_navigation(
-                "http://tauri.localhost/index.html",
-                store.load().unwrap().as_deref()
-            ),
-            Some("https://home.example.ts.net/".to_string())
-        );
-        assert_eq!(
-            cold_start_navigation(
-                "https://home.example.ts.net/",
-                store.load().unwrap().as_deref()
-            ),
-            None
-        );
+        // Sign-out and 401 responses clear only the browser session cookie; the saved origin
+        // stays readable so the next cold start still opens the same gateway.
+        assert_eq!(store.load().unwrap(), Some(origin));
 
-        // Explicit forget is the only operation that removes the saved address.
+        // Explicit forget (or Change gateway after an unreachable start) is the only clear.
         store.clear().unwrap();
         assert_eq!(store.load().unwrap(), None);
-        assert_eq!(
-            cold_start_navigation(
-                "http://tauri.localhost/index.html",
-                store.load().unwrap().as_deref()
-            ),
-            None
-        );
         store.clear().unwrap();
     }
 }

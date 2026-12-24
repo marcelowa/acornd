@@ -1,11 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { normalizeGatewayOrigin } from "../mobileGateway";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	gatewayStartUrl,
+	normalizeGatewayOrigin,
+	probeMobileGateway,
+	readSavedMobileGateway,
+} from "../mobileGateway";
 import {
 	isTauriAssetLocation,
 	selectBridgeKind,
 	shouldShowMobileSetup,
 	shouldUseMobileGatewayBridge,
 } from "../tauriHost";
+
+const tauriMocks = vi.hoisted(() => ({
+	invoke: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauriMocks.invoke }));
+
+beforeEach(() => {
+	tauriMocks.invoke.mockReset();
+});
 
 describe("mobile gateway origin validation", () => {
 	it("keeps only a plain https origin", () => {
@@ -89,5 +104,96 @@ describe("Tauri mobile boot selection", () => {
 		expect(selectBridgeKind({ tauri: false, mobile: false, asset: false, preview: true })).toBe(
 			"preview",
 		);
+	});
+});
+
+describe("mobile gateway reachability probe", () => {
+	it("opens the gateway root with a no-cors request", async () => {
+		const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			await expect(probeMobileGateway("https://home.example.ts.net", 1000)).resolves.toBe(
+				true,
+			);
+			expect(gatewayStartUrl("https://home.example.ts.net")).toBe(
+				"https://home.example.ts.net/",
+			);
+			expect(fetchMock).toHaveBeenCalledTimes(1);
+			const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+			expect(url).toBe("https://home.example.ts.net/");
+			expect(init.mode).toBe("no-cors");
+			expect(init.cache).toBe("no-store");
+			expect(init.signal).toBeInstanceOf(AbortSignal);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("reports an unreachable gateway instead of throwing", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				throw new TypeError("Failed to fetch");
+			}),
+		);
+		try {
+			await expect(probeMobileGateway("https://home.example.ts.net", 1000)).resolves.toBe(
+				false,
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("times out a hanging gateway and rejects when the caller aborts", async () => {
+		vi.useFakeTimers();
+		const hanging = vi.fn(
+			(_input: RequestInfo | URL, init?: RequestInit) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () => {
+						reject(new DOMException("Aborted", "AbortError"));
+					});
+				}),
+		);
+		vi.stubGlobal("fetch", hanging);
+		try {
+			const timed = probeMobileGateway("https://home.example.ts.net", 50);
+			await vi.advanceTimersByTimeAsync(50);
+			await expect(timed).resolves.toBe(false);
+
+			const controller = new AbortController();
+			const aborted = probeMobileGateway(
+				"https://home.example.ts.net",
+				5000,
+				controller.signal,
+			);
+			controller.abort();
+			await expect(aborted).resolves.toBe(false);
+		} finally {
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("saved mobile gateway read", () => {
+	it("returns null on first run and the normalized origin when saved", async () => {
+		tauriMocks.invoke.mockResolvedValueOnce(null);
+		await expect(readSavedMobileGateway()).resolves.toBeNull();
+		tauriMocks.invoke.mockResolvedValueOnce("https://home.example.ts.net/");
+		await expect(readSavedMobileGateway()).resolves.toBe("https://home.example.ts.net");
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_get", undefined);
+	});
+
+	it("propagates a saved-file read error instead of treating it as first run", async () => {
+		tauriMocks.invoke.mockRejectedValue("cannot read mobile-gateway.json: permission denied");
+		await expect(readSavedMobileGateway()).rejects.toBe(
+			"cannot read mobile-gateway.json: permission denied",
+		);
+	});
+
+	it("rejects a malformed saved origin instead of returning null", async () => {
+		tauriMocks.invoke.mockResolvedValue("http://home.example.ts.net");
+		await expect(readSavedMobileGateway()).rejects.toThrow("https://");
 	});
 });

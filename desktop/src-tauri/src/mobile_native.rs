@@ -4,12 +4,9 @@
 
 use std::sync::Arc;
 
-use acornd_core::mobile::{cold_start_navigation, MobileGatewayStore, MOBILE_GATEWAY_FILE};
-
 #[cfg(target_os = "android")]
 use serde::Serialize;
 use tauri::plugin::{Builder, TauriPlugin};
-use tauri::Manager;
 
 use crate::mobile_lifecycle::MobileLifecycle;
 
@@ -104,38 +101,11 @@ pub fn plugin(lifecycle: Arc<MobileLifecycle>) -> TauriPlugin<tauri::Wry> {
     let lifecycle_for_setup = lifecycle.clone();
     let lifecycle_for_webview = lifecycle;
 
+    // Cold-start navigation lives in the bundled page through the async mobile_gateway_get
+    // command: a Tauri path lookup from on_page_load runs on Android's main thread, where its
+    // synchronous mobile-plugin call deadlocked that thread and froze the app.
     Builder::new("acornd-mobile-native")
         .js_init_script(LIFECYCLE_BRIDGE_SCRIPT)
-        .on_page_load(move |webview, payload| {
-            if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                return;
-            }
-            // Cold start loads the bundled asset page first. Navigating from the setup hook races
-            // with that initial load on Android and the bundle overwrites it, so wait until the
-            // asset document has finished. Replace the history entry so Back from the gateway
-            // exits instead of returning to the bundle and being redirected again.
-            let Ok(config_dir) = webview.app_handle().path().app_config_dir() else {
-                return;
-            };
-            let saved = match MobileGatewayStore::new(config_dir.join(MOBILE_GATEWAY_FILE)).load() {
-                Ok(origin) => origin,
-                Err(error) => {
-                    eprintln!("acornd: {error}");
-                    None
-                }
-            };
-            let Some(target) = cold_start_navigation(payload.url().as_str(), saved.as_deref())
-            else {
-                return;
-            };
-            let Ok(quoted) = serde_json::to_string(&target) else {
-                return;
-            };
-            let script = format!("window.location.replace({quoted})");
-            if let Err(error) = webview.eval(&script) {
-                eprintln!("acornd: gateway address: {error}");
-            }
-        })
         .setup(move |app, api| {
             #[cfg(target_os = "android")]
             android::start(app, api, lifecycle_for_setup)?;
