@@ -15,7 +15,9 @@ import {
 	providerStatusText,
 } from "../providerData";
 import { useProviderSettings, type ProviderSettings } from "../useProviderSettings";
+import { RealAccountPane } from "../settings/RealAccountPane";
 import { RealAgentsPane } from "../settings/RealAgentsPane";
+import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
 import { RealRemotePane } from "../settings/RealRemotePane";
 import { RealSecretsPane } from "../settings/RealSecretsPane";
@@ -155,6 +157,7 @@ export function Settings({
 	onOpenUpdate,
 	onOpenGateways,
 	onClose,
+	touchTargets = false,
 }: {
 	initialPane?: string | undefined;
 	initialWorkspace?: string | undefined;
@@ -163,6 +166,7 @@ export function Settings({
 	onOpenUpdate?: ((tag?: string) => void) | undefined;
 	onOpenGateways?: (() => void) | undefined;
 	onClose?: (() => void) | undefined;
+	touchTargets?: boolean | undefined;
 } = {}) {
 	const initial: Pane = (() => {
 		const known: readonly string[] = [
@@ -171,6 +175,8 @@ export function Settings({
 			"agents",
 			"secrets",
 			"people",
+			"account",
+			"devices",
 			"remote",
 			"updates",
 		];
@@ -316,7 +322,10 @@ export function Settings({
 	return (
 		<WindowFrame title="Settings" onClose={onClose}>
 			<>
-				<div className="settings" data-testid="settings">
+				<div
+					className={`settings${touchTargets ? " touch-targets" : ""}`}
+					data-testid="settings"
+				>
 					{progressVisible ? (
 						<div
 							className="settings-progress"
@@ -358,6 +367,17 @@ export function Settings({
 								onClick={() => selectPane("people")}
 							/>
 						) : null}
+						<div className="sgroup">Account</div>
+						<SideItem
+							label="Account"
+							active={pane === "account"}
+							onClick={() => selectPane("account")}
+						/>
+						<SideItem
+							label="Devices"
+							active={pane === "devices"}
+							onClick={() => selectPane("devices")}
+						/>
 						<div className="sgroup">Install</div>
 						<SideItem
 							label="Remote access"
@@ -449,6 +469,10 @@ export function Settings({
 								workspace={workspace}
 								onCount={countPeople}
 							/>
+						) : null}
+						{visiblePane === "account" ? <RealAccountPane /> : null}
+						{visiblePane === "devices" ? (
+							<RealDevicesPane gatewayId={gatewayId} />
 						) : null}
 						{visiblePane === "remote" ? (
 							realMode ? (

@@ -20,7 +20,7 @@ import {
 } from "./routes";
 import { readStoredRoute, rememberRoute } from "./navigationState";
 import { closeTopCloser, setBackGuardEnabled } from "./backStack";
-import { shortcutsEnabled } from "./commands";
+import { shortcutsEnabled, touchTargetsFor } from "./commands";
 import { ShortcutsSheet } from "./components/ShortcutsSheet";
 import { Runs } from "./views/Runs";
 import { Settings } from "./views/Settings";
@@ -722,6 +722,7 @@ function AppBody() {
 					}
 					onOpenGateways={() => void navigation.open({ kind: "gateways" })}
 					onClose={closeWideSettings}
+					touchTargets={touchTargetsFor(input)}
 				/>
 				{shortcutSheet}
 			</>

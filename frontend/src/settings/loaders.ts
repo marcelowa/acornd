@@ -6,6 +6,7 @@ import type {
 	ProviderInfo,
 	RemoteStatus,
 	SecretsAnswer,
+	SessionDevicesAnswer,
 	UpdateStatus,
 } from "../bridge";
 import { parseRemoteStatus } from "../onboardingData";
@@ -31,6 +32,8 @@ export type SettingsPaneId =
 	| "agents"
 	| "secrets"
 	| "people"
+	| "account"
+	| "devices"
 	| "remote"
 	| "updates";
 
@@ -57,6 +60,8 @@ export interface SettingsCounts {
 	agents?: string | undefined;
 	secrets?: string | undefined;
 	people?: string | undefined;
+	account?: string | undefined;
+	devices?: string | undefined;
 	remote?: string | undefined;
 	updates?: string | undefined;
 }
@@ -75,6 +80,8 @@ export const settingsKeys = {
 		`secrets\u0000${gatewayId ?? ""}\u0000${workspace}`,
 	people: (gatewayId: string | undefined, workspace: string): string =>
 		`people\u0000${gatewayId ?? ""}\u0000${workspace}`,
+	account: (gatewayId: string | undefined): string => `account\u0000${gatewayId ?? ""}`,
+	devices: (gatewayId: string | undefined): string => `devices\u0000${gatewayId ?? ""}`,
 	remote: (gatewayId: string | undefined): string => `remote\u0000${gatewayId ?? ""}`,
 	updates: (gatewayId: string | undefined): string => `updates\u0000${gatewayId ?? ""}`,
 	counts: (gatewayId: string | undefined, workspace: string): string =>
@@ -121,6 +128,10 @@ export async function loadPeople(workspace: string): Promise<PeopleBook> {
 		desktopBridge().providerCatalog(workspace),
 	]);
 	return { people, catalog: parseProviderCatalog(catalogRaw) };
+}
+
+export function loadDevices(): Promise<SessionDevicesAnswer> {
+	return desktopBridge().listSessions();
 }
 
 export function loadRemote(): Promise<RemoteStatus> {
@@ -220,6 +231,10 @@ export function paneKey(pane: SettingsPaneId, context: PaneContext): string {
 			return settingsKeys.secrets(context.gatewayId, context.workspace);
 		case "people":
 			return settingsKeys.people(context.gatewayId, context.workspace);
+		case "account":
+			return settingsKeys.account(context.gatewayId);
+		case "devices":
+			return settingsKeys.devices(context.gatewayId);
 		case "remote":
 			return settingsKeys.remote(context.gatewayId);
 		case "updates":
@@ -247,6 +262,10 @@ export function preloadPane(
 			return store.ensure(key, () => loadSecrets(context.workspace));
 		case "people":
 			return store.ensure(key, () => loadPeople(context.workspace));
+		case "account":
+			return Promise.resolve();
+		case "devices":
+			return store.ensure(key, () => loadDevices());
 		case "remote":
 			return store.ensure(key, () => loadRemote());
 		case "updates":
@@ -263,6 +282,7 @@ export function paneSnapshot(
 	pane: SettingsPaneId,
 	context: PaneContext,
 ): { ready: boolean; loading: boolean } {
+	if (pane === "account") return { ready: true, loading: false };
 	const snapshot = store.snapshot<unknown>(paneKey(pane, context));
 	const ready = snapshot.hasData || snapshot.error !== null;
 	return { ready, loading: snapshot.loading || (!ready && snapshot.error === null) };

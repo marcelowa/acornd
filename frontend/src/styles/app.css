@@ -6176,6 +6176,14 @@ html.preview-fixture .think-copy {
 .settings {
 	position: relative;
 }
+.settings.touch-targets .btn,
+.settings.touch-targets .btn-sm {
+	min-height: 40px;
+	height: auto;
+}
+.settings.touch-targets .gw-input {
+	min-height: 40px;
+}
 .people-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -6192,6 +6200,30 @@ html.preview-fixture .think-copy {
 	justify-content: flex-start;
 }
 .person-credential {
+	margin-top: var(--space-1);
+}
+.account-actions {
+	margin-top: var(--space-3);
+}
+.account-feedback {
+	margin-top: var(--space-3);
+}
+.devices-intro {
+	font-size: var(--text-meta);
+	margin-bottom: var(--space-3);
+}
+.devices-toolbar {
+	margin-bottom: var(--space-3);
+}
+.device-name {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	color: var(--fg);
+}
+.device-client {
+	font-size: var(--text-micro);
 	margin-top: var(--space-1);
 }
 .settings-progress {
