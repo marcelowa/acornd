@@ -7,29 +7,52 @@ import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : TauriActivity() {
+  private var cookieManager: CookieManager? = null
+  // One daemon worker serializes disk flushes off the UI thread; lifecycle calls only enqueue.
+  private val cookieFlushes: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "acornd-cookie-flush").apply { isDaemon = true }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // Gateway sessions live in the WebView cookie store. Accept cookies
     // and flush pending writes on every pause/stop/destroy so a close keeps the browser signed in.
-    CookieManager.getInstance().setAcceptCookie(true)
+    val cookies = CookieManager.getInstance()
+    cookieManager = cookies
+    cookies.setAcceptCookie(true)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
   }
 
+  private fun flushCookies() {
+    val cookies = cookieManager ?: return
+    try {
+      // CookieManager.flush writes the cookie database to disk; keep it off the UI thread.
+      cookieFlushes.execute { cookies.flush() }
+    } catch (_: RejectedExecutionException) {
+      // The activity is already destroyed; no later lifecycle event remains to persist cookies.
+    }
+  }
+
   override fun onPause() {
     super.onPause()
-    CookieManager.getInstance().flush()
+    flushCookies()
   }
 
   override fun onStop() {
     super.onStop()
-    CookieManager.getInstance().flush()
+    flushCookies()
   }
 
   override fun onDestroy() {
     super.onDestroy()
-    CookieManager.getInstance().flush()
+    flushCookies()
+    // Let already queued flushes finish; no new lifecycle event needs the worker afterwards.
+    cookieFlushes.shutdown()
   }
 
   override fun onWebViewCreate(webView: WebView) {
