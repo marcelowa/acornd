@@ -28,7 +28,7 @@ type EntryMode = "claim" | "sign-in";
 
 async function enterCompact(page: Page, base: string, code: string): Promise<EntryMode> {
 	await page.setViewportSize(compact);
-	await page.goto(`${base}/?code=${code}`);
+	await page.goto(`${base}/setup#${code}`);
 	await ready(page);
 	await expect(page.getByTestId("web-session-gate")).toBeVisible({ timeout: 10_000 });
 	await expect(page.getByLabel(/address/i)).toHaveCount(0);
@@ -40,6 +40,9 @@ async function enterCompact(page: Page, base: string, code: string): Promise<Ent
 		await page.getByTestId("web-claim-name").fill(journeyName);
 		await page.getByTestId("web-claim-password").fill("journey password");
 		await page.getByTestId("web-claim-submit").click();
+		await expect(page.getByTestId("web-session-gate")).toHaveCount(0, { timeout: 20_000 });
+		await page.goto(`${base}/`);
+		await ready(page);
 	} else {
 		await page.getByTestId("web-sign-in-email").fill(journeyEmail);
 		await page.getByTestId("web-sign-in-password").fill("journey password");

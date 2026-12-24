@@ -44,7 +44,7 @@ test.describe("web host against a real gateway", () => {
 		expect(allow.ok).toBe(true);
 
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`${base}/?code=${code}`);
+		await page.goto(`${base}/setup#${code}`);
 		await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 		await expect(page.getByTestId("web-claim-code")).toHaveValue(code);
 		await expect(page.getByLabel(/address/i)).toHaveCount(0);
@@ -52,6 +52,11 @@ test.describe("web host against a real gateway", () => {
 		await page.getByTestId("web-claim-name").fill("Web Journey");
 		await page.getByTestId("web-claim-password").fill("web journey password");
 		await page.getByTestId("web-claim-submit").click();
+		await expect(page.getByRole("heading", { name: "Remote access" })).toBeVisible({
+			timeout: 20_000,
+		});
+		await page.goto(`${base}/`);
+		await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 		await expect(page.getByTestId("composer-input")).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByTestId("gateway-switcher")).toBeDisabled();
 
