@@ -22,6 +22,10 @@ func Secrets(install string) string { return filepath.Join(install, "secrets.jso
 // sandbox mount, which is what makes it a list an agent cannot read.
 func People(install string) string { return filepath.Join(install, "people.json") }
 
+// Sessions is the device sessions for every user. It lives in the install folder with the book so a
+// sandbox cannot read its token hashes (ADR 0014, plan D5).
+func Sessions(install string) string { return filepath.Join(install, "sessions.json") }
+
 // Remote is the install's remote access: what the admin asked for, and the tunnel's token (ADR 0033 §4). It is
 // in the install folder for the same reason the book is: no sandbox mounts it.
 func Remote(install string) string { return filepath.Join(install, "remote.json") }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 )
 
 func peopleCommand(argv []string) {
@@ -143,6 +144,16 @@ func peopleRevoke(argv []string) {
 	if err := request.book.Revoke(request.address); err != nil {
 		logFatal(err)
 	}
+	// Revocation ends every device session too, so a later restore starts from no live cookie.
+	if address, err := people.Address(request.address); err == nil {
+		store, err := sessions.Open(layout.Sessions(request.dir))
+		if err != nil {
+			logFatal(err)
+		}
+		if err := store.RevokeAll(address); err != nil {
+			logFatal(err)
+		}
+	}
 	fmt.Printf("%s may not sign in any more; their record and workspace are untouched\n", request.address)
 }
 
@@ -151,6 +162,7 @@ func peopleRevoke(argv []string) {
 // exactly one, because naming nobody is a usage error rather than a claim about everybody.
 type request struct {
 	book    *people.Book
+	dir     string
 	address string
 	name    string
 }
@@ -171,11 +183,15 @@ func parse(verb string, argv []string, withAddress, withName bool) request {
 		fmt.Fprintf(os.Stderr, "acornd: %s needs exactly one email address\n", verb)
 		os.Exit(2)
 	}
-	book, err := openBook(*dataDir)
+	dir, err := resolveDataDir(*dataDir)
 	if err != nil {
 		logFatal(err)
 	}
-	parsed := request{book: book, name: name}
+	book, err := people.Open(layout.People(dir))
+	if err != nil {
+		logFatal(err)
+	}
+	parsed := request{book: book, dir: dir, name: name}
 	if withAddress {
 		parsed.address = flags.Arg(0)
 	}

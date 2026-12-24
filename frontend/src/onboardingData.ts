@@ -1,12 +1,33 @@
 import type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
 	DoorReport,
 	RemoteEnableResult,
 	RemotePreview,
 	RemoteStatus,
 	RemoteStep,
 	RemoteZone,
+	SessionDevice,
+	SessionDevicesAnswer,
 	SessionInfo,
 } from "./bridge";
+
+/** The token a gate page reads from its fragment, falling back to the old ?code= query. */
+export function linkTokenFromLocation(search: string, hash: string): string {
+	const rawHash = hash.replace(/^#/, "");
+	let token = "";
+	if (rawHash.trim() !== "") {
+		try {
+			token = decodeURIComponent(rawHash);
+		} catch {
+			token = rawHash;
+		}
+	}
+	if (token.trim() === "") {
+		token = new URLSearchParams(search).get("code") ?? "";
+	}
+	return token.trim();
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
@@ -28,10 +49,64 @@ export function parseSessionInfo(raw: unknown): SessionInfo {
 	const record = isRecord(raw) ? raw : {};
 	return {
 		setup: booleanOf(record.setup) ?? false,
-		owner: textOf(record.owner) ?? "",
 		email: textOf(record.email) ?? "",
 		signedIn: booleanOf(record.signedIn) ?? false,
+		verified: booleanOf(record.verified) ?? false,
 	};
+}
+
+function parseSessionDevice(raw: unknown): SessionDevice | undefined {
+	if (!isRecord(raw)) return undefined;
+	const id = textOf(raw.id)?.trim();
+	if (id === undefined || id === "") return undefined;
+	return {
+		id,
+		client: textOf(raw.client) ?? "",
+		label: textOf(raw.label) ?? "",
+		created: textOf(raw.created) ?? "",
+		last_seen: textOf(raw.last_seen) ?? "",
+		expires_at: textOf(raw.expires_at) ?? "",
+		current: booleanOf(raw.current) ?? false,
+	};
+}
+
+/** The canonical {"devices":[...]} answer; old duplicate keys are never read. */
+export function parseSessionDevicesAnswer(raw: unknown): SessionDevicesAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const devices: SessionDevice[] = [];
+	if (Array.isArray(record.devices)) {
+		for (const item of record.devices) {
+			const parsed = parseSessionDevice(item);
+			if (parsed !== undefined) devices.push(parsed);
+		}
+	}
+	return { devices };
+}
+
+function parseAccountPasskey(raw: unknown): AccountPasskey | undefined {
+	if (!isRecord(raw)) return undefined;
+	const id = textOf(raw.id)?.trim();
+	if (id === undefined || id === "") return undefined;
+	const name = textOf(raw.name)?.trim();
+	return {
+		id,
+		...(name === undefined || name === "" ? {} : { name }),
+		created: textOf(raw.created) ?? "",
+		rp_id: textOf(raw.rp_id) ?? "",
+	};
+}
+
+/** The canonical {"passkeys":[...]} answer; key material is never read. */
+export function parseAccountPasskeysAnswer(raw: unknown): AccountPasskeysAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const passkeys: AccountPasskey[] = [];
+	if (Array.isArray(record.passkeys)) {
+		for (const item of record.passkeys) {
+			const parsed = parseAccountPasskey(item);
+			if (parsed !== undefined) passkeys.push(parsed);
+		}
+	}
+	return { passkeys };
 }
 
 function parseRemoteStep(raw: unknown): RemoteStep | undefined {
@@ -55,12 +130,9 @@ export function parseRemoteStatus(raw: unknown): RemoteStatus {
 		: undefined;
 	return {
 		configured: booleanOf(record.configured) ?? false,
-		tokenStored: booleanOf(record.tokenStored),
 		hostname: textOf(record.hostname),
 		zoneId: textOf(record.zoneId),
 		accountId: textOf(record.accountId),
-		teamDomain: textOf(record.teamDomain),
-		audience: textOf(record.audience),
 		updated: textOf(record.updated),
 		tunnelId: textOf(record.tunnelId),
 		tunnel: textOf(record.tunnel),
@@ -82,7 +154,7 @@ export function parseRemotePreview(raw: unknown): RemotePreview {
 			zones.push({ name, id, accountId: textOf(item.accountId) ?? "" });
 		}
 	}
-	return { zones, teamDomain: textOf(record.teamDomain) };
+	return { zones };
 }
 
 export function parseRemoteEnable(raw: unknown): RemoteEnableResult {
@@ -93,10 +165,8 @@ export function parseRemoteEnable(raw: unknown): RemoteEnableResult {
 export function parseDoorReport(raw: unknown): DoorReport {
 	const record = isRecord(raw) ? raw : {};
 	return {
-		guarded: booleanOf(record.guarded) ?? false,
+		ok: booleanOf(record.ok) ?? false,
 		status: numberOf(record.status) ?? 0,
-		login: textOf(record.login),
-		keys: booleanOf(record.keys) ?? false,
 		detail: textOf(record.detail) ?? "",
 	};
 }
@@ -146,15 +216,6 @@ export function nextStep(step: OnboardingStep): OnboardingStep {
 		case "models":
 			return "models";
 	}
-}
-
-export function doorReportState(report: DoorReport): string {
-	const guarded = report.guarded ? "guarded" : "not guarded";
-	return `${guarded} · ${report.status}`;
-}
-
-export function doorReportKeys(report: DoorReport): string {
-	return report.keys ? "keys reachable" : "keys unreachable";
 }
 
 export interface AllowedModelChoice {
@@ -215,14 +276,6 @@ export function allowlistUpdates(
 		updates.push({ provider: provider.id, models: after });
 	}
 	return updates;
-}
-
-export function doorPublished(login: string | undefined, audience: string | undefined): boolean {
-	if (login === undefined || audience === undefined || audience === "") return false;
-	const query = login.indexOf("?");
-	if (query < 0) return false;
-	const kid = new URLSearchParams(login.slice(query + 1)).get("kid");
-	return kid === audience;
 }
 
 export function tunnelLine(tunnel: string | undefined, detail: string | undefined): string {

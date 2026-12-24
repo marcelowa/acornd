@@ -2,6 +2,7 @@ import type {
 	DefaultsScope,
 	DefaultsState,
 	Person,
+	PersonLink,
 	SecretMeta,
 	SecretsAnswer,
 	UpdateStatus,
@@ -142,6 +143,24 @@ export function personSummaryLine(person: Person): string {
 		parts.push(`created ${person.created}`);
 	}
 	return parts.filter((part) => part !== "").join(" · ");
+}
+
+export function personHasCredential(person: Pick<Person, "has_password" | "passkeys">): boolean {
+	return person.has_password === true || (person.passkeys ?? []).length > 0;
+}
+
+/** An active or invited person with no password and no passkey needs a link to get in. */
+export function personNeedsLink(person: Person): boolean {
+	return person.state !== "revoked" && !personHasCredential(person);
+}
+
+export function personCredentialLine(person: Person): string {
+	return personNeedsLink(person) ? "No credential — create a link" : "";
+}
+
+export function personLinkLine(link: PersonLink): string {
+	const kind = link.kind === "reset" ? "Reset" : "Invite";
+	return `${kind} link open · expires ${link.expires}`;
 }
 
 export function validSecretName(name: string): boolean {

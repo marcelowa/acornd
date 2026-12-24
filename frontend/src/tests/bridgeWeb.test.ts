@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GatewayEvent, LifecycleEvent } from "../bridge";
+import {
+	errorCode,
+	errorSentence,
+	errorStatus,
+	type GatewayEvent,
+	type LifecycleEvent,
+} from "../bridge";
 import { createWebBridge, SseParser, WEB_WIDE_MIN_WIDTH } from "../bridgeWeb";
 import { defaultHostCapabilities } from "../capabilities";
 
@@ -78,6 +84,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	window.history.replaceState({}, "", "/");
 	Reflect.deleteProperty(window, "matchMedia");
+	Reflect.deleteProperty(window, "isSecureContext");
+	Reflect.deleteProperty(navigator, "credentials");
 	Object.defineProperty(document, "hidden", { configurable: true, value: false });
 	Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
 });
@@ -194,19 +202,26 @@ describe("session, claim and cookies", () => {
 		const { calls } = installFetch((url, init) => {
 			const method = init?.method ?? "GET";
 			if (url === "/api/session" && method === "GET") {
-				return jsonResponse({ setup: true, owner: "", email: "", signedIn: false });
+				return jsonResponse({
+					setup: true,
+					owner: "",
+					email: "",
+					signedIn: false,
+					verified: false,
+				});
 			}
 			if (url === "/api/setup/claim" && method === "POST") {
 				return jsonResponse({ email: "ada@example.com", name: "Ada" }, 200, {
 					"set-cookie": "acornd_session=secret; Path=/; HttpOnly",
 				});
 			}
-			if (url === "/api/session" && method === "POST") {
+			if (url === "/api/session/token" && method === "POST") {
 				return jsonResponse({
 					setup: false,
 					owner: "ada@example.com",
 					email: "ada@example.com",
 					signedIn: true,
+					verified: true,
 				});
 			}
 			if (url === "/api/session" && method === "DELETE") {
@@ -215,6 +230,7 @@ describe("session, claim and cookies", () => {
 					owner: "ada@example.com",
 					email: "",
 					signedIn: false,
+					verified: false,
 				});
 			}
 			return textResponse("unexpected", 404);
@@ -222,12 +238,18 @@ describe("session, claim and cookies", () => {
 		const bridge = createWebBridge();
 		await expect(bridge.probeGateway("https://elsewhere.example")).resolves.toEqual({
 			setup: true,
-			owner: "",
 			email: "",
 			signedIn: false,
+			verified: false,
 		});
 		await expect(
-			bridge.claimGateway("https://elsewhere.example", "K7QM", "ada@example.com", "Ada"),
+			bridge.claimGateway(
+				"https://elsewhere.example",
+				"K7QM",
+				"ada@example.com",
+				"Ada",
+				"a long password",
+			),
 		).resolves.toMatchObject({
 			address: window.location.origin,
 			email: "ada@example.com",
@@ -239,7 +261,7 @@ describe("session, claim and cookies", () => {
 		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
 			"GET /api/session",
 			"POST /api/setup/claim",
-			"POST /api/session",
+			"POST /api/session/token",
 			"DELETE /api/session",
 		]);
 		for (const call of calls) {
@@ -253,14 +275,16 @@ describe("session, claim and cookies", () => {
 			code: "K7QM",
 			email: "ada@example.com",
 			name: "Ada",
+			password: "a long password",
+			client: "web",
 		});
-		expect(bodyOf(calls[2])).toEqual({ secret: "install-token" });
+		expect(bodyOf(calls[2])).toEqual({ secret: "install-token", client: "web" });
 		expect(window.localStorage.length).toBe(0);
 	});
 
 	it("reports session-lost on protected 401s but keeps 403 and sign-in refusals as sentences", async () => {
 		const handler = (url: string, init: RequestInit | undefined): Response => {
-			if (url === "/api/session") return textResponse("wrong secret", 401);
+			if (url === "/api/session/token") return textResponse("wrong secret", 401);
 			if (url === "/api/setup/claim") return textResponse("wrong setup code", 401);
 			if (url === "/api/workspaces") {
 				return init?.method === "POST"
@@ -274,9 +298,9 @@ describe("session, claim and cookies", () => {
 		const lost = vi.fn();
 		const off = await bridge.onSessionLost(lost);
 		await expect(bridge.signIn("wrong")).rejects.toThrow("wrong secret");
-		await expect(bridge.claimGateway("", "bad", "ada@example.com", "Ada")).rejects.toThrow(
-			"wrong setup code",
-		);
+		await expect(
+			bridge.claimGateway("", "bad", "ada@example.com", "Ada", "a long password"),
+		).rejects.toThrow("wrong setup code");
 		await expect(bridge.listWorkspaces()).rejects.toThrow("this is the install's own business");
 		expect(lost).not.toHaveBeenCalled();
 		await expect(bridge.createWorkspace({ name: "room" })).rejects.toThrow("no cookie");
@@ -471,7 +495,7 @@ describe("HTTP bridge routes and bodies", () => {
 				return jsonResponse({ current: "v1", latest: "v2", available: true });
 			}
 			if (url === "/api/remote") {
-				return jsonResponse({ configured: false, tokenStored: false });
+				return jsonResponse({ configured: false });
 			}
 			if (url === "/api/remote/preview") {
 				return jsonResponse({ zones: [{ name: "a.app", id: "z1", accountId: "a1" }] });
@@ -481,10 +505,11 @@ describe("HTTP bridge routes and bodies", () => {
 			}
 			if (url === "/api/remote/enable") return jsonResponse({ restarting: true });
 			if (url === "/api/remote/check") {
-				return jsonResponse({ guarded: true, status: 302, keys: true, detail: "ok" });
-			}
-			if (url === "/api/remote/forget-token") {
-				return jsonResponse({ configured: true, tokenStored: false });
+				return jsonResponse({
+					ok: true,
+					status: 200,
+					detail: "the hostname answers as this acornd",
+				});
 			}
 			if (url === "/api/defaults/model" || url.includes("/default-")) {
 				return jsonResponse({
@@ -563,8 +588,11 @@ describe("HTTP bridge routes and bodies", () => {
 			bridge.remoteApply("console.example.com", "example.com", "cf-token"),
 		).resolves.toMatchObject({ configured: true, restartRequired: true });
 		await expect(bridge.remoteEnable()).resolves.toEqual({ restarting: true });
-		await expect(bridge.remoteCheck()).resolves.toMatchObject({ guarded: true });
-		await expect(bridge.remoteForgetToken()).resolves.toMatchObject({ tokenStored: false });
+		await expect(bridge.remoteCheck()).resolves.toEqual({
+			ok: true,
+			status: 200,
+			detail: "the hostname answers as this acornd",
+		});
 
 		const lines = calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`);
 		expect(lines).toContain("PUT /api/providers/allowlist");
@@ -574,7 +602,7 @@ describe("HTTP bridge routes and bodies", () => {
 		expect(lines).toContain("DELETE /api/secrets/GLOBAL");
 		expect(lines).toContain("POST /api/people/ada%40example.com/can_create");
 		expect(lines).toContain("POST /api/update/settings");
-		expect(lines).toContain("POST /api/remote/forget-token");
+		expect(lines).not.toContain("POST /api/remote/forget-token");
 		const updateApply = calls.filter(
 			(call) => call.url === "/api/update/apply" && call.init?.method === "POST",
 		);
@@ -588,6 +616,200 @@ describe("HTTP bridge routes and bodies", () => {
 		).toEqual({
 			models: ["openai/gpt"],
 		});
+	});
+});
+
+describe("link redemption and People link routes", () => {
+	it("redeems a link and calls the owner People link actions", async () => {
+		const link = {
+			people: [
+				{
+					email: "ana@example.com",
+					role: "member",
+					state: "invited",
+					has_password: false,
+					link: { kind: "invite", expires: "2026-12-24T12:00:00Z" },
+				},
+			],
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
+		};
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/links/redeem" && method === "POST") {
+				return jsonResponse({
+					setup: false,
+					email: "ana@example.com",
+					signedIn: true,
+					verified: true,
+				});
+			}
+			if (url === "/api/people" && method === "POST") return jsonResponse(link);
+			if (url.endsWith("/invite") && method === "POST") return jsonResponse(link);
+			if (url.endsWith("/reset") && method === "POST") {
+				return jsonResponse({
+					...link,
+					url: "/reset#JKMNPRSTUVWXYZ23",
+					code: "JKMN-PRST-UVWX-YZ23",
+				});
+			}
+			if (url.endsWith("/sessions/revoke") && method === "POST") {
+				return jsonResponse({ people: link.people });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.redeemLink("ABCDEFGH23456789", "a long password")).resolves.toEqual({
+			setup: false,
+			email: "ana@example.com",
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.addPerson({ email: "ana@example.com" })).resolves.toMatchObject({
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
+		});
+		await expect(bridge.createInviteLink("ana@example.com")).resolves.toMatchObject({
+			url: "/invite#ABCDEFGH23456789",
+		});
+		await expect(bridge.createResetLink("ana@example.com")).resolves.toMatchObject({
+			url: "/reset#JKMNPRSTUVWXYZ23",
+		});
+		await expect(bridge.revokePersonSessions("ana@example.com")).resolves.toMatchObject({
+			people: [{ email: "ana@example.com" }],
+		});
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/links/redeem",
+			"POST /api/people",
+			"POST /api/people/ana%40example.com/invite",
+			"POST /api/people/ana%40example.com/reset",
+			"POST /api/people/ana%40example.com/sessions/revoke",
+		]);
+		expect(bodyOf(calls[0])).toEqual({
+			token: "ABCDEFGH23456789",
+			password: "a long password",
+			client: "web",
+		});
+	});
+});
+
+describe("session, account and device bridge methods", () => {
+	const session = {
+		setup: false,
+		email: "ada@example.com",
+		signedIn: true,
+		verified: true,
+	};
+	const devices = {
+		devices: [
+			{
+				id: "dev 1",
+				client: "desktop",
+				label: "Studio",
+				created: "2026-12-01T10:00:00Z",
+				last_seen: "2026-12-23T12:00:00Z",
+				expires_at: "2027-06-21T12:00:00Z",
+				current: true,
+			},
+		],
+		sessions: [{ id: "legacy-duplicate" }],
+	};
+
+	it("signs in by password and token, verifies, lists devices, revokes, signs out all and changes password", async () => {
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/session" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/token" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/verify" && method === "POST") return jsonResponse(session);
+			if (url === "/api/session/devices" && method === "GET") return jsonResponse(devices);
+			if (url === "/api/session/devices/dev%202" && method === "DELETE") {
+				return jsonResponse({ devices: devices.devices });
+			}
+			if (url === "/api/session/sign-out-all" && method === "POST") {
+				return jsonResponse({ ...session, signedIn: false, email: "" });
+			}
+			if (url === "/api/account/password" && method === "POST") return jsonResponse(session);
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.signInPassword("ada@example.com", "a long password")).resolves.toEqual(
+			session,
+		);
+		await expect(bridge.signInToken("install-token")).resolves.toEqual(session);
+		await expect(bridge.verifySession("a long password")).resolves.toEqual(session);
+		await expect(bridge.listSessions()).resolves.toEqual({ devices: devices.devices });
+		await expect(bridge.revokeSession("dev 2")).resolves.toEqual({ devices: devices.devices });
+		await expect(bridge.signOutAll()).resolves.toMatchObject({ signedIn: false });
+		await expect(bridge.changePassword("a new long password")).resolves.toEqual(session);
+
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/session",
+			"POST /api/session/token",
+			"POST /api/session/verify",
+			"GET /api/session/devices",
+			"DELETE /api/session/devices/dev%202",
+			"POST /api/session/sign-out-all",
+			"POST /api/account/password",
+		]);
+		expect(bodyOf(calls[0])).toEqual({
+			email: "ada@example.com",
+			password: "a long password",
+			client: "web",
+		});
+		expect(bodyOf(calls[1])).toEqual({ secret: "install-token", client: "web" });
+		expect(bodyOf(calls[2])).toEqual({ password: "a long password" });
+		expect(bodyOf(calls[5])).toEqual({});
+		expect(bodyOf(calls[6])).toEqual({ password: "a new long password" });
+		for (const call of calls) expect(call.init?.credentials).toBe("include");
+	});
+
+	it("exposes step_up_required with status 403 and keeps the server message", async () => {
+		installFetch(() => {
+			return new Response(
+				JSON.stringify({
+					error: "step_up_required",
+					message:
+						"confirm your password to continue: this action needs a recent sign-in",
+				}),
+				{ status: 403, headers: { "content-type": "application/json" } },
+			);
+		});
+		const bridge = createWebBridge();
+		let caught: unknown;
+		try {
+			await bridge.changePassword("a new long password");
+		} catch (error) {
+			caught = error;
+		}
+		expect(errorCode(caught)).toBe("step_up_required");
+		expect(errorStatus(caught)).toBe(403);
+		expect(errorSentence(caught)).toBe(
+			"confirm your password to continue: this action needs a recent sign-in",
+		);
+	});
+
+	it("keeps verify password failures from marking the session lost and reports a revoked current device", async () => {
+		const currentLost = vi.fn();
+		let mode: "verify" | "revoke" = "verify";
+		installFetch((url) => {
+			if (mode === "verify") return textResponse("that password was not right", 401);
+			if (url === "/api/session/devices/dev-1") {
+				return jsonResponse({ devices: [] });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		const off = await bridge.onSessionLost(currentLost);
+		await expect(bridge.verifySession("wrong password")).rejects.toThrow(
+			"that password was not right",
+		);
+		expect(currentLost).not.toHaveBeenCalled();
+		mode = "revoke";
+		await expect(bridge.revokeSession("dev-1")).resolves.toEqual({ devices: [] });
+		expect(currentLost).toHaveBeenCalledTimes(1);
+		off();
 	});
 });
 
@@ -920,5 +1142,290 @@ describe("update release routes", () => {
 			"/api/update/releases/v1.0.0",
 			"/api/update/notes?tags=v1.0.0%2Cv1.0.1",
 		]);
+	});
+});
+
+function bytesBuffer(...values: number[]): ArrayBuffer {
+	return new Uint8Array(values).buffer;
+}
+
+function installPasskeyBrowser(): {
+	create: ReturnType<typeof vi.fn>;
+	get: ReturnType<typeof vi.fn>;
+} {
+	Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+	vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+	const create = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytesBuffer(1, 2, 3),
+		type: "public-key",
+		response: {
+			clientDataJSON: bytesBuffer(4, 5, 6),
+			attestationObject: bytesBuffer(7, 8, 9),
+		},
+		getClientExtensionResults: () => ({}),
+	}));
+	const get = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytesBuffer(1, 2, 3),
+		type: "public-key",
+		response: {
+			clientDataJSON: bytesBuffer(4, 5, 6),
+			authenticatorData: bytesBuffer(10),
+			signature: bytesBuffer(11),
+			userHandle: bytesBuffer(12),
+		},
+		getClientExtensionResults: () => ({}),
+	}));
+	Object.defineProperty(navigator, "credentials", {
+		configurable: true,
+		value: { create, get },
+	});
+	return { create, get };
+}
+
+const creationOptions = {
+	rp: { name: "acornd", id: "console.example.com" },
+	user: { id: "AQID", name: "ada@example.com", displayName: "Ada" },
+	challenge: "AQID",
+	pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+	excludeCredentials: [{ type: "public-key", id: "AQID" }],
+};
+const assertionOptions = {
+	challenge: "AQID",
+	rpId: "console.example.com",
+	allowCredentials: [{ type: "public-key", id: "AQID" }],
+	userVerification: "required",
+};
+const passkeyCreationCredential = {
+	id: "AQID",
+	rawId: "AQID",
+	type: "public-key",
+	response: { clientDataJSON: "BAUG", attestationObject: "BwgJ" },
+	clientExtensionResults: {},
+};
+const passkeyAssertionCredential = {
+	id: "AQID",
+	rawId: "AQID",
+	type: "public-key",
+	response: {
+		clientDataJSON: "BAUG",
+		authenticatorData: "Cg",
+		signature: "Cw",
+		userHandle: "DA",
+	},
+	clientExtensionResults: {},
+};
+
+describe("passkey ceremony routes", () => {
+	it("runs login, verify, claim, link and account ceremonies with the right bodies", async () => {
+		const { create, get } = installPasskeyBrowser();
+		const session = {
+			setup: false,
+			email: "ada@example.com",
+			signedIn: true,
+			verified: true,
+		};
+		let passkeys = [
+			{
+				id: "pk-1",
+				name: "Laptop",
+				created: "2026-12-01T10:00:00Z",
+				rp_id: "console.example.com",
+			},
+		];
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/session/passkey/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "login-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/session/verify/passkey/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "verify-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/verify/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/setup/claim/passkey/begin" && method === "POST") {
+				return jsonResponse({ publicKey: creationOptions });
+			}
+			if (url === "/api/setup/claim/passkey/finish" && method === "POST") {
+				return jsonResponse({ email: "ada@example.com", name: "Ada" });
+			}
+			if (url === "/api/links/redeem/passkey/begin" && method === "POST") {
+				return jsonResponse({ publicKey: creationOptions });
+			}
+			if (url === "/api/links/redeem/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/account/passkeys" && method === "GET") {
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "account-ceremony", publicKey: creationOptions });
+			}
+			if (url === "/api/account/passkeys/finish" && method === "POST") {
+				passkeys = [
+					...passkeys,
+					{
+						id: "pk-2",
+						name: "Work key",
+						created: "2026-12-23T10:00:00Z",
+						rp_id: "console.example.com",
+					},
+				];
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/pk-1/rename" && method === "POST") {
+				passkeys = passkeys.map((passkey) =>
+					passkey.id === "pk-1" ? { ...passkey, name: "Renamed" } : passkey,
+				);
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/pk-1" && method === "DELETE") {
+				passkeys = passkeys.filter((passkey) => passkey.id !== "pk-1");
+				return jsonResponse({ passkeys });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(true);
+		await expect(bridge.signInPasskey()).resolves.toEqual(session);
+		await expect(bridge.verifySessionPasskey()).resolves.toEqual(session);
+		await expect(
+			bridge.claimGatewayPasskey(
+				"https://console.example.com",
+				"K7QM-2XPD",
+				"ada@example.com",
+				"Ada",
+				{ passkeyName: "Laptop" },
+			),
+		).resolves.toMatchObject({
+			email: "ada@example.com",
+			name: "Ada",
+			address: window.location.origin,
+			setup: false,
+		});
+		await expect(
+			bridge.redeemLinkPasskey("ABCDEFGH23456789", { passkeyName: "Phone" }),
+		).resolves.toEqual(session);
+		await expect(bridge.listPasskeys()).resolves.toEqual({
+			passkeys: [
+				{
+					id: "pk-1",
+					name: "Laptop",
+					created: "2026-12-01T10:00:00Z",
+					rp_id: "console.example.com",
+				},
+			],
+		});
+		await expect(bridge.addPasskey("Work key")).resolves.toMatchObject({
+			passkeys: [
+				expect.objectContaining({ id: "pk-1" }),
+				expect.objectContaining({ id: "pk-2", name: "Work key" }),
+			],
+		});
+		await expect(bridge.renamePasskey("pk-1", "Renamed")).resolves.toMatchObject({
+			passkeys: expect.arrayContaining([
+				expect.objectContaining({ id: "pk-1", name: "Renamed" }),
+			]),
+		});
+		await expect(bridge.removePasskey("pk-1")).resolves.toMatchObject({
+			passkeys: [expect.objectContaining({ id: "pk-2" })],
+		});
+
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/session/passkey/begin",
+			"POST /api/session/passkey/finish",
+			"POST /api/session/verify/passkey/begin",
+			"POST /api/session/verify/passkey/finish",
+			"POST /api/setup/claim/passkey/begin",
+			"POST /api/setup/claim/passkey/finish",
+			"POST /api/links/redeem/passkey/begin",
+			"POST /api/links/redeem/passkey/finish",
+			"GET /api/account/passkeys",
+			"POST /api/account/passkeys/begin",
+			"POST /api/account/passkeys/finish",
+			"POST /api/account/passkeys/pk-1/rename",
+			"DELETE /api/account/passkeys/pk-1",
+		]);
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(create).toHaveBeenCalledTimes(3);
+		expect(bodyOf(calls[0])).toEqual({});
+		expect(bodyOf(calls[1])).toEqual({
+			ceremony: "login-ceremony",
+			credential: passkeyAssertionCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[2])).toEqual({});
+		expect(bodyOf(calls[3])).toEqual({
+			ceremony: "verify-ceremony",
+			credential: passkeyAssertionCredential,
+		});
+		expect(bodyOf(calls[4])).toEqual({
+			code: "K7QM-2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+		});
+		expect(bodyOf(calls[5])).toEqual({
+			code: "K7QM-2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+			passkey_name: "Laptop",
+			credential: passkeyCreationCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[6])).toEqual({ token: "ABCDEFGH23456789" });
+		expect(bodyOf(calls[7])).toEqual({
+			token: "ABCDEFGH23456789",
+			passkey_name: "Phone",
+			credential: passkeyCreationCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[9])).toEqual({});
+		expect(bodyOf(calls[10])).toEqual({
+			ceremony: "account-ceremony",
+			passkey_name: "Work key",
+			credential: passkeyCreationCredential,
+		});
+		expect(bodyOf(calls[11])).toEqual({ name: "Renamed" });
+		for (const call of calls) expect(call.init?.credentials).toBe("include");
+	});
+
+	it("keeps passkey finish refusals from marking the session lost", async () => {
+		installPasskeyBrowser();
+		const lost = vi.fn();
+		installFetch((url) => {
+			if (url === "/api/session/passkey/begin") {
+				return jsonResponse({ ceremony: "login-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/passkey/finish") {
+				return textResponse("that passkey could not sign in", 401);
+			}
+			if (url === "/api/session/verify/passkey/begin") {
+				return jsonResponse({ ceremony: "verify-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/verify/passkey/finish") {
+				return textResponse("that passkey was not right", 401);
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		const off = await bridge.onSessionLost(lost);
+		await expect(bridge.signInPasskey()).rejects.toThrow("that passkey could not sign in");
+		await expect(bridge.verifySessionPasskey()).rejects.toThrow("that passkey was not right");
+		expect(lost).not.toHaveBeenCalled();
+		off();
+	});
+
+	it("rejects a begin answer without the required ceremony id and stays unavailable off HTTPS", async () => {
+		installPasskeyBrowser();
+		installFetch(() => jsonResponse({ publicKey: assertionOptions }));
+		const bridge = createWebBridge();
+		await expect(bridge.signInPasskey()).rejects.toThrow("gateway: invalid passkey response");
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
 	});
 });

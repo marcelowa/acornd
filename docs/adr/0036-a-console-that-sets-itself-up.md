@@ -1,6 +1,6 @@
 # ADR 0036 — The console sets itself up, and the run manages itself
 
-Status: accepted (2026-11-01)
+Status: accepted (2026-11-01); the Access door, identity overrides and people reconcile are superseded (amended 2026-12-23); the setup code shape, signed owner cookie and Access session are superseded by [ADR 0044](0044-own-login-and-sessions.md) (amended 2026-12-24)
 Date: 2026-11-01
 
 ## Context
@@ -173,3 +173,41 @@ could fail quietly.
   documented path is now the file, and the demo stops using it.
 - **A month of session, not a year.** The alternative is our own login and our own mail, which is a
   different product decision; this ADR does not take it.
+
+## Amendment (2026-12-23): the door is acornd's, and remote is one tunnel
+
+Sections 4–7 are superseded where they name a Cloudflare Access assertion, `ACORND_IDENTITY*`
+overrides, a five-scope token, Access applications/policies/groups/providers, or a people-to-group
+reconcile. Under the own-login plan (D1, and the ADR 0033 amendment above):
+
+- The door proves the install token or an acornd device session cookie, and nothing else. Old
+  `ACORND_IDENTITY*` variables are ignored; the assertion verifier and its setup-blocked branch are
+  deleted.
+- `remote.json` carries the tunnel setup and tunnel token only; the Cloudflare API token is used for
+  one apply and dropped, with no stored-token or forget-token control.
+- The Remote screen asks for two scopes (`Account · Cloudflare Tunnel · Edit`, `Zone · DNS · Edit`),
+  applies the tunnel, ingress and DNS record, and restarts once so the tunnel starts and the listener
+  follows remote.json. `remote check` expects the public hostname to answer as this acornd, not a
+  Cloudflare Access redirect. Claiming the install, the setup code, the loopback default with remote
+  access configured and the self-restart for the tunnel remain.
+
+## Amendment (2026-12-24): own login replaces the owner cookie and Access session
+
+[ADR 0044](0044-own-login-and-sessions.md) supersedes these parts of this ADR:
+
+- **Setup code shape and link.** The code is a 16-character Crockford base32 token shown in four
+  groups of four, with a `/setup#<token>` fragment link and a POST-only redemption. The old
+  eight-character code file and old `/setup?code=` links still work. Claiming now asks for a
+  name, email and password (optionally a passkey), not only a name and email.
+- **Owner cookie.** The signed 30-day cookie is gone. Login creates an opaque device session in
+  `sessions.json` (only its SHA-256 hash is stored); the host-only `acornd_session` cookie is
+  `HttpOnly`, `SameSite=Lax`, `Secure` only over TLS, and lasts 180 days of inactivity, sliding
+  with renewal below 90 days. Old signed cookies are refused once.
+- **Access door and monthly session.** `remote.json` holds only the tunnel setup and tunnel token;
+  `ACORND_IDENTITY*` is ignored; the Cloudflare Access assertion, group, reconciler and monthly
+  Access session are gone. The only proofs are the acornd device cookie and the install token.
+
+What stands: `start`, `stop`, `restart` and `status` as a run rather than a service; the setup code
+file and `setup-code` command as the way to claim a fresh install; the printed URL and code; the
+loopback listener with remote access configured; self-starting the tunnel from the Remote screen;
+and no boot supervisor or crash restart.

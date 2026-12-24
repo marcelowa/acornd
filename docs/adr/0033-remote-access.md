@@ -1,8 +1,10 @@
 # ADR 0033 — A browser reaches the machine through a tunnel we configure
 
-Status: accepted (2026-10-30), built; the API token is stored (amended 2026-10-31); the door comes from
+Status: accepted (2026-10-30), built; the API token was stored (amended 2026-10-31); the door comes from
 `remote.json` and the environment is its override (amended by
-[ADR 0036](0036-a-console-that-sets-itself-up.md) §5)
+[ADR 0036](0036-a-console-that-sets-itself-up.md) §5); exposure-only, no Cloudflare Access and no
+stored API token or reconciler (amended 2026-12-23; recorded in
+[ADR 0044](0044-own-login-and-sessions.md) 2026-12-24)
 Date: 2026-10-30
 
 ## Context
@@ -255,3 +257,37 @@ a name and a service, and both are compared before the step is allowed to be a n
 with; an apply that records a different tunnel sets `restartRequired`, so the screen asks for the restart
 instead of saying the door is ready. The catch-all remains the honest answer for a name this install does
 not serve — but it is no longer the answer for the name it was just asked to serve.
+
+## Amendment (2026-12-23): Cloudflare carries traffic, acornd is the only login
+
+Sections 2–4 and 6–8 are superseded for identity by the own-login plan's D1. Cloudflare Access is no
+longer part of this install: no application, policy, group, identity provider, assertion verifier,
+`ACORND_IDENTITY*` override, or stored API token.
+
+- **Apply is tunnel-only.** It creates or updates the tunnel, writes the ingress to
+  `http://127.0.0.1:7777`, and creates or points the proxied `CNAME` for the chosen zone, and nothing
+  else. The token needs only `Account · Cloudflare Tunnel · Edit` and `Zone · DNS · Edit`; it is used
+  for the apply and dropped, never written to `remote.json`.
+- **`remote.json` holds only the tunnel setup** (`desired`, `state` ids, and the tunnel's own token).
+  An old file with Access ids, audience, team domain or `api_token` loads without error; the next apply
+  deletes the recorded Access application, policy and group when the token allows it, otherwise prints
+  one sentence naming the Cloudflare dashboard path, and writes the file without those fields. There is
+  no boot reconciler and no people-write reconciler.
+- **`remote check` flipped.** It expects the public URL to answer as this acornd (200 or its own 401),
+  and a redirect to a Cloudflare Access login domain is a failure. There are no issuer or key checks.
+- **The tunnel still keeps the gateway on loopback.** Without a tunnel the console follows its old
+  default and the same acornd login protects it; an address is never proof.
+
+The paragraph in §1 that says an install with people refuses a non-loopback `--host` still holds for a
+configured tunnel: cloudflared forwards to loopback, and an explicit non-loopback bind is refused.
+
+## Amendment (2026-12-24): recorded in ADR 0044
+
+[ADR 0044](0044-own-login-and-sessions.md) records the built decision behind the 2026-12-23 note.
+The Access application, policy, group and identity provider (§2), the stored Cloudflare API token
+and people-to-group reconciler (§3–§4), and the Access assertion and guarded-door check (§6–§8)
+are gone. What stands: the tunnel is the only listener and forwards to loopback; `remote apply`
+creates only the tunnel, ingress and proxied DNS record with the two scopes; the token is used for
+the apply and dropped; an old `remote.json` loads and the next apply cleans recorded Access
+resources or prints one manual dashboard step; and `remote check` expects this acornd's `200` or
+`401`, not an Access `302`.

@@ -4,7 +4,9 @@ import type { ProviderInfo } from "../bridge";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
 import type { ThemeChoice } from "../preferences";
 import type { SetupPane } from "../settings/setupData";
+import { RealAccountPane } from "../settings/RealAccountPane";
 import { RealAgentsPane } from "../settings/RealAgentsPane";
+import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
 import { RealRemotePane } from "../settings/RealRemotePane";
 import { RealSecretsPane } from "../settings/RealSecretsPane";
@@ -31,6 +33,8 @@ export const COMPACT_PANE_TITLES: Record<CompactSettingsPane, string> = {
 	agents: "Agents",
 	secrets: "Secrets",
 	people: "People",
+	account: "Account",
+	devices: "Devices",
 	remote: "Remote access",
 	updates: "Updates",
 };
@@ -91,6 +95,11 @@ export function CompactSettingsList({
 			<div className="mcard" style={{ marginTop: 0 }}>
 				{link("secrets", "Secrets", counts.secrets)}
 				{admin ? link("people", "People", counts.people) : null}
+			</div>
+			<div className="msec-h">Account</div>
+			<div className="mcard" style={{ marginTop: 0 }}>
+				{link("account", "Account")}
+				{link("devices", "Devices")}
 			</div>
 			<div className="msec-h">Install</div>
 			<div className="mcard" style={{ marginTop: 0 }}>
@@ -214,6 +223,8 @@ export function CompactSettingsPane({
 				{visiblePane === "people" && admin ? (
 					<RealPeoplePane gatewayId={gatewayId} workspace={workspace} onCount={report} />
 				) : null}
+				{visiblePane === "account" ? <RealAccountPane /> : null}
+				{visiblePane === "devices" ? <RealDevicesPane gatewayId={gatewayId} /> : null}
 				{visiblePane === "remote" ? <RealRemotePane gatewayId={gatewayId} /> : null}
 				{visiblePane === "updates" ? (
 					<RealUpdatesPane

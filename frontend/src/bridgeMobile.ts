@@ -34,7 +34,7 @@ function errorText(error: unknown): string {
  * commands. Desktop gateway commands are never called on this bridge.
  */
 export function createMobileBridge(): AppBridge {
-	const web = createWebBridge();
+	const web = createWebBridge("mobile");
 	const layoutHandlers = new Set<(mode: LayoutMode) => void>();
 	const input: InputCapabilities = defaultInputCapabilities("mobile");
 

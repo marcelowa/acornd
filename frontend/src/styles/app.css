@@ -2375,6 +2375,19 @@ button.chip:hover {
 	flex-direction: column;
 	gap: var(--space-2);
 }
+.ob-check {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-size: var(--text-ui);
+	color: var(--fg);
+	cursor: pointer;
+}
+.ob-check input[type="checkbox"] {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--accent);
+}
 .ob-field label,
 .ob-models-field label {
 	font-size: var(--text-meta);
@@ -2430,6 +2443,53 @@ button.chip:hover {
 .ob-btn {
 	width: 100%;
 	height: 34px;
+}
+.ob-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+.ob-alt {
+	display: flex;
+	justify-content: center;
+}
+.ob-toggle {
+	background: transparent;
+	border: 0;
+	padding: var(--space-1) var(--space-2);
+	border-radius: var(--radius-sm);
+	color: var(--fg-dim);
+	font-family: var(--font-ui);
+	font-size: var(--text-meta);
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.ob-toggle:hover {
+	color: var(--fg);
+}
+.ob-token {
+	border-top: var(--hairline) solid var(--line-soft);
+	padding-top: var(--space-4);
+}
+.ob-page.touch-targets .ob-input,
+.ob-page.touch-targets .ob-select {
+	min-height: 44px;
+	height: auto;
+}
+.ob-page.touch-targets .ob-btn {
+	min-height: 44px;
+	height: auto;
+}
+.ob-page.touch-targets .ob-toggle {
+	min-height: 44px;
+}
+.ob-page.touch-targets .ob-check {
+	min-height: 44px;
+}
+.ob-page.touch-targets .ob-check input[type="checkbox"] {
+	width: 20px;
+	height: 20px;
 }
 .ob-stack {
 	display: flex;
@@ -4890,6 +4950,12 @@ button.chip:hover {
 	gap: 6px;
 	margin-bottom: 4px;
 }
+.compact .compact-onboarding .ob-form {
+	gap: 14px;
+}
+.compact .compact-onboarding .ob-alt {
+	margin-top: -4px;
+}
 .compact .compact-onboarding .ob-foot {
 	margin-top: 4px;
 	gap: 8px;
@@ -4932,7 +4998,9 @@ button.chip:hover {
 	inset: 0;
 	z-index: 40;
 }
-.compact .pdlg {
+/* The root step-up dialog lives outside the compact shell, so it shares the same sheet rules. */
+.compact .pdlg,
+.pdlg.pdlg-sheet {
 	position: fixed;
 	left: 0;
 	right: 0;
@@ -4940,6 +5008,7 @@ button.chip:hover {
 	top: auto;
 	transform: none;
 	width: auto;
+	max-width: none;
 	max-height: 86dvh;
 	z-index: 41;
 	border-radius: 22px 22px 0 0;
@@ -4951,7 +5020,8 @@ button.chip:hover {
 	flex-direction: column;
 	overflow: hidden;
 }
-.compact .pdlg::before {
+.compact .pdlg::before,
+.pdlg.pdlg-sheet::before {
 	content: "";
 	width: 36px;
 	height: 4px;
@@ -4961,26 +5031,30 @@ button.chip:hover {
 	margin: 8px auto 0;
 	flex: none;
 }
-.compact .pdlg-head {
+.compact .pdlg-head,
+.pdlg.pdlg-sheet .pdlg-head {
 	min-height: 48px;
 	padding: 4px 14px 6px;
 	font-size: 15px;
 	font-weight: 600;
 }
-.compact .pdlg-body {
+.compact .pdlg-body,
+.pdlg.pdlg-sheet .pdlg-body {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	padding: 6px 16px 10px;
 }
-.compact .pdlg-foot {
+.compact .pdlg-foot,
+.pdlg.pdlg-sheet .pdlg-foot {
 	border-top: 1px solid var(--line-soft);
 	padding: 10px 16px;
 	display: flex;
 	gap: 8px;
 	justify-content: flex-end;
 }
-.compact .pdlg-foot .btn {
+.compact .pdlg-foot .btn,
+.pdlg.pdlg-sheet .pdlg-foot .btn {
 	min-height: 42px;
 }
 .compact .pdlg-option {
@@ -4998,6 +5072,31 @@ button.chip:hover {
 .compact .pdlg-notice .btn,
 .compact .pdlg-prompt .btn {
 	min-height: 40px;
+}
+.pdlg.pdlg-sheet > form {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1;
+}
+.stepup-dlg form {
+	margin: 0;
+}
+.stepup-dlg .gw-input {
+	width: 100%;
+	min-height: 40px;
+	height: auto;
+}
+.stepup-dlg .stepup-passkey {
+	width: 100%;
+	min-height: 36px;
+	height: auto;
+}
+.stepup-dlg.stepup-touch .gw-input,
+.stepup-dlg.stepup-touch .stepup-passkey,
+.stepup-dlg.stepup-touch .pdlg-foot .btn {
+	min-height: 44px;
+	height: auto;
 }
 
 /* ---------- markdown pipeline, fences, charts, sparks and diagrams ---------- */
@@ -6059,6 +6158,75 @@ html.preview-fixture .think-copy {
 /* ---------- settings shell progress, skeleton, scroll and compact secrets ---------- */
 .settings {
 	position: relative;
+}
+.settings.touch-targets .btn,
+.settings.touch-targets .btn-sm {
+	min-height: 40px;
+	height: auto;
+}
+.settings.touch-targets .gw-input {
+	min-height: 40px;
+}
+.people-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	justify-content: flex-end;
+}
+.people-actions .btn {
+	height: auto;
+	min-height: 26px;
+	padding: 3px 10px;
+	white-space: normal;
+}
+.compact .compact-pane .people-actions {
+	justify-content: flex-start;
+}
+.person-credential {
+	margin-top: var(--space-1);
+}
+.account-actions {
+	margin-top: var(--space-3);
+}
+.passkey-actions {
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.account-passkey-add {
+	margin-top: var(--space-3);
+	gap: var(--space-2);
+	flex-wrap: wrap;
+}
+.account-passkey-add .gw-input {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+.account-passkey-table .gw-input {
+	width: 100%;
+}
+.compact .compact-pane .passkey-actions {
+	justify-content: flex-start;
+}
+.account-feedback {
+	margin-top: var(--space-3);
+}
+.devices-intro {
+	font-size: var(--text-meta);
+	margin-bottom: var(--space-3);
+}
+.devices-toolbar {
+	margin-bottom: var(--space-3);
+}
+.device-name {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	color: var(--fg);
+}
+.device-client {
+	font-size: var(--text-micro);
+	margin-top: var(--space-1);
 }
 .settings-progress {
 	position: absolute;

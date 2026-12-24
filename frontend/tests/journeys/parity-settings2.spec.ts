@@ -441,7 +441,7 @@ test("general settings hide the checklist once every step is answered", async ({
 				{ email: "b@example.com", role: "member", state: "active" },
 			],
 		},
-		remote: { status: { configured: true, tokenStored: true, restartRequired: false } },
+		remote: { status: { configured: true, restartRequired: false } },
 	});
 	await expect(page.getByTestId("settings-setup")).toHaveCount(0);
 });

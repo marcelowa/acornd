@@ -20,7 +20,10 @@ describe("desktopBridge host selection", () => {
 		window.__ACORND_TEST_BRIDGE__ = injected;
 		window.history.replaceState({}, "", "/?preview=1");
 		const module = await import("../bridge");
-		expect(module.desktopBridge()).toBe(injected);
+		const bridge = module.desktopBridge();
+		expect(bridge.kind).toBe(injected.kind);
+		expect(bridge.layoutMode()).toBe(injected.layoutMode());
+		expect(bridge.gateways).toBe(injected.gateways);
 	});
 
 	it("uses the Tauri bridge when the Tauri runtime is present", async () => {

@@ -1,10 +1,12 @@
 // The remote-access screen's calls: what this install recorded, what a pasted token can see, the apply that makes
-// Cloudflare match it, and the one press that turns the door on.
+// Cloudflare carry traffic to this console, and the one press that restarts it so the tunnel starts and the
+// listener follows remote.json.
 //
-// They exist so the first contact with the door does not need a terminal: the admin pastes the API token, chooses a
-// zone the token can see, types a hostname, and the console does what `acornd remote apply` does. The token is used
-// for the call and dropped — it is the most powerful credential in the install and ADR 0033 §4 says the running
-// process does not keep it. The apply stores it and nothing else here does.
+// They exist so the first contact with remote access does not need a terminal: the admin pastes the API token,
+// chooses a zone the token can see, types a hostname, and the console does what `acornd remote apply` does.
+// The token is used for the call and dropped — it is the most powerful credential in the install and
+// ADR 0033 §4 says it is never stored. Cloudflare Access is not part of the install: this applies only the
+// tunnel, its ingress and the DNS record.
 package httpapi
 
 import (
@@ -15,7 +17,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,8 +26,8 @@ import (
 // remoteAPI is how the handler reaches Cloudflare. A variable so a test can answer without an account.
 var remoteAPI = func(token string) remote.API { return &remote.Client{Token: token} }
 
-// doorCheck asks the public hostname whether the door is up. A variable so a test can read the issuer it was given
-// without opening a socket, the same way remoteAPI lets one answer an apply.
+// doorCheck asks the public hostname whether it answers as this acornd. A variable so a test can answer without
+// opening a socket, the same way remoteAPI lets one answer an apply.
 var doorCheck = remote.CheckDoor
 
 // remoteApplyBudget is how long one press waits on Cloudflare. Longer than a boot's patience, shorter than the
@@ -42,10 +43,6 @@ const remotePreviewBudget = 30 * time.Second
 // never arrives (ADR 0036 §6).
 const remoteRestartGrace = 500 * time.Millisecond
 
-// peopleReconcileBudget is how long the door may take to follow a change in the book. It runs beside the write,
-// so a slow Cloudflare delays nothing the person is looking at.
-const peopleReconcileBudget = 30 * time.Second
-
 type remoteStep struct {
 	Name    string `json:"name"`
 	Created bool   `json:"created"`
@@ -54,27 +51,18 @@ type remoteStep struct {
 }
 
 type remoteState struct {
-	Configured bool `json:"configured"`
-	// TokenStored says the API token is on this machine, so the door follows the book without anybody running a
-	// command. The token itself never crosses this boundary.
-	TokenStored bool   `json:"tokenStored"`
-	Hostname    string `json:"hostname,omitempty"`
-	ZoneID      string `json:"zoneId,omitempty"`
-	AccountID   string `json:"accountId,omitempty"`
-	// TeamDomain is the account's login domain, which the door's issuer and keys URL are derived from. The
-	// screen shows it beside the audience for the same reason: the two values are what a browser is checked
-	// against (ADR 0036 §5).
-	TeamDomain string `json:"teamDomain,omitempty"`
-	Audience   string `json:"audience,omitempty"`
+	Configured bool   `json:"configured"`
+	Hostname   string `json:"hostname,omitempty"`
+	ZoneID     string `json:"zoneId,omitempty"`
+	AccountID  string `json:"accountId,omitempty"`
 	Updated    string `json:"updated,omitempty"`
 	TunnelID   string `json:"tunnelId,omitempty"`
-	// RestartRequired says the door is recorded and this process has none of it: remote.json was written after the
-	// boot that is serving, so the tunnel and the assertion door start at the next restart and not before
-	// (ADR 0036 §6). A boot that did build the door says false, because a restart would change nothing.
+	// RestartRequired says remote.json records a tunnel this process did not start: the file was written or
+	// changed after boot, so a restart is what starts the connector and (on a fresh install) binds loopback.
 	RestartRequired bool `json:"restartRequired"`
 	// Tunnel is the connector's own state (starting, connecting, connected, restarting, stopped), and
-	// TunnelDetail the reason when it is not running. The public hostname cannot say this: Access answers
-	// before the tunnel does, so a dead connector still looks like a door (ADR 0033 §5).
+	// TunnelDetail the reason when it is not running. The public hostname cannot say this: it answers from
+	// acornd only when the connector is dialling, so a dead connector looks like an ordinary outage.
 	Tunnel       string       `json:"tunnel,omitempty"`
 	TunnelDetail string       `json:"tunnelDetail,omitempty"`
 	Steps        []remoteStep `json:"steps,omitempty"`
@@ -94,8 +82,7 @@ func (s *Server) withTunnel(state remoteState) remoteState {
 	return state
 }
 
-// remoteStatus answers what is recorded. Nothing secret: the tunnel's token and the API token never leave the
-// install folder and the environment.
+// remoteStatus answers what is recorded. Nothing secret: the tunnel's token never leaves the install folder.
 func (s *Server) remoteStatus(w http.ResponseWriter, r *http.Request) {
 	setup, err := remote.Load(s.gate.Dir)
 	if err != nil {
@@ -105,26 +92,30 @@ func (s *Server) remoteStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.withTunnel(s.remoteStateFor(setup)))
 }
 
-// remoteStateFor is what the screen reads: ids and a yes/no about the token, never the token.
+// remoteStateFor is what the screen reads: ids and whether this boot is already serving the recorded tunnel.
 func (s *Server) remoteStateFor(setup remote.Setup) remoteState {
 	return remoteState{
 		Configured:      setup.Configured(),
-		TokenStored:     setup.APIToken != "",
 		Hostname:        setup.Desired.Hostname,
 		ZoneID:          setup.Desired.ZoneID,
 		AccountID:       setup.Desired.AccountID,
-		TeamDomain:      setup.State.TeamDomain,
-		Audience:        setup.State.Audience,
 		Updated:         setup.Updated,
 		TunnelID:        setup.State.TunnelID,
 		RestartRequired: s.restartRequired(setup),
 	}
 }
 
-// restartRequired is the fact the screen turns into the Turn on button: the file records a door with an audience,
-// and this boot built no verifier to check assertions against it, so only an exec can finish the job (ADR 0036 §6).
+// restartRequired is the fact the screen turns into the Turn on button: this boot did not start the connector
+// and loopback listener remote.json names, or the file now records a different tunnel than the one this boot
+// started. A restart with no such change would only drop the console for a moment.
 func (s *Server) restartRequired(setup remote.Setup) bool {
-	return setup.Configured() && setup.State.Audience != "" && !s.gate.Publisher
+	if !setup.Configured() {
+		return false
+	}
+	if !s.gate.RemoteActive {
+		return true
+	}
+	return s.gate.RemoteTunnelID != "" && setup.State.TunnelID != "" && setup.State.TunnelID != s.gate.RemoteTunnelID
 }
 
 // remoteApply makes Cloudflare match what the admin asks for, and answers the steps it took — the same list the
@@ -143,27 +134,21 @@ func (s *Server) remoteApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	desire := remote.Desired{Hostname: request.hostname, ZoneID: zone.ID, AccountID: zone.Account}
-	state, steps, applyErr := (&remote.Provisioner{API: api}).Apply(ctx, desire, request.setup.State, request.admitted)
-	// The token is stored only when the apply worked: a token that could not make the door is not a token the
-	// boot should keep trying. A failed apply keeps whatever was stored before, so a working door is not
-	// overwritten by a typo.
-	stored := request.setup.APIToken
-	if applyErr == nil {
-		stored = request.token
-	}
+	state, steps, applyErr := (&remote.Provisioner{API: api}).Apply(ctx, desire, request.setup.State, request.setup.Legacy)
 	// Written whatever happened: what an apply made before it failed is what a resume reads instead of starting
-	// over, and losing it is how a second tunnel appears.
-	if saveErr := remote.Save(s.gate.Dir, remote.Setup{Desired: desire, State: state, APIToken: stored}, time.Now()); saveErr != nil {
+	// over, and losing it is how a second tunnel appears. The API token is used for this call and never written;
+	// old Access ids are dropped once this apply has tried to remove them.
+	if saveErr := remote.Save(s.gate.Dir, remote.Setup{Desired: desire, State: state}, time.Now()); saveErr != nil {
 		http.Error(w, "the apply ran but its ids could not be written: "+saveErr.Error(), http.StatusInternalServerError)
 		return
 	}
 	answer := s.answerFor(desire, state, steps)
 	// A new tunnel is a new connector: the running one holds the token of the tunnel it was started with, so the
-	// screen has to ask for the restart that picks this one up rather than say the door is ready.
-	if request.setup.State.TunnelID != "" && state.TunnelID != request.setup.State.TunnelID {
+	// screen has to ask for the restart that picks this one up rather than say the tunnel is ready.
+	if request.setup.State.TunnelID != "" &&
+		(state.TunnelID != request.setup.State.TunnelID || state.TunnelToken != request.setup.State.TunnelToken) {
 		answer.RestartRequired = true
 	}
-	answer.TokenStored = stored != ""
 	if applyErr != nil {
 		// 502: Cloudflare, or the way to it, is what failed; the steps so far travel with the refusal so the
 		// screen can show what did get made.
@@ -180,7 +165,6 @@ type applyRequest struct {
 	zone     string
 	token    string
 	setup    remote.Setup
-	admitted []string
 }
 
 // remoteRequest reads the body and the install, and writes the refusal itself when either cannot be used.
@@ -210,52 +194,23 @@ func (s *Server) remoteRequest(w http.ResponseWriter, r *http.Request) (applyReq
 		return applyRequest{}, false
 	}
 	request.hostname = hostname
-	// The stored token is the fallback behind the body and the environment: the admin pasted it once, the door
-	// follows the book from then on (ADR 0033 §3, §4 as amended).
 	setup, err := remote.Load(s.gate.Dir)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return applyRequest{}, false
 	}
 	request.setup = setup
-	request.token = cloudflareToken(request.token, setup)
+	request.token = cloudflareToken(request.token)
 	if request.token == "" {
 		http.Error(w, remote.ErrNoToken.Error(), http.StatusBadRequest)
 		return applyRequest{}, false
 	}
-	if s.gate.People == nil {
-		http.Error(w, "this install has no book of people yet", http.StatusConflict)
-		return applyRequest{}, false
-	}
-	admitted, err := s.gate.People.Admitted()
-	if err != nil {
-		http.Error(w, "the book of people could not be read: "+err.Error(), http.StatusInternalServerError)
-		return applyRequest{}, false
-	}
-	request.admitted = admitted
 	return request, true
 }
 
-// remoteForgetToken removes the stored token. What is at Cloudflare stays; what stops is the door following the
-// book until somebody pastes a token again.
-func (s *Server) remoteForgetToken(w http.ResponseWriter, r *http.Request) {
-	setup, err := remote.Load(s.gate.Dir)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	setup.APIToken = ""
-	if err := remote.Save(s.gate.Dir, setup, time.Now()); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.withTunnel(s.remoteStateFor(setup)))
-}
-
 // remotePreview answers the screen's first question before anything is stored: what can this token see? The zones
-// are the choice the form offers, and the account's team domain is the value the door's issuer and keys URL are
-// derived from (ADR 0036 §6). The token is used for the call and written nowhere: storing it is the apply's job,
-// because a token that could not make a door is not one the boot should keep trying (ADR 0033 §4).
+// are the choice the form offers. The token is used for the call and written nowhere: storing it is not this
+// route's job, and no route stores it now — an apply uses the token and drops it.
 func (s *Server) remotePreview(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token string `json:"token"`
@@ -263,12 +218,7 @@ func (s *Server) remotePreview(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	setup, err := remote.Load(s.gate.Dir)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	token := cloudflareToken(body.Token, setup)
+	token := cloudflareToken(body.Token)
 	if token == "" {
 		http.Error(w, remote.ErrNoToken.Error(), http.StatusBadRequest)
 		return
@@ -285,9 +235,9 @@ func (s *Server) remotePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, answer)
 }
 
-// remoteEnable is the button an apply ends with: the file now records a door, and this process has to become one
-// that builds it. The answer leaves before the exec, so the screen can say "restarting" instead of losing the
-// connection mid-sentence (ADR 0036 §6).
+// remoteEnable is the button an apply ends with: the file now records a tunnel this process did not start, and a
+// restart is what starts the connector and keeps the listener on loopback. The answer leaves before the exec, so
+// the screen can say "restarting" instead of losing the connection mid-sentence (ADR 0036 §6).
 func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	setup, err := remote.Load(s.gate.Dir)
 	if err != nil {
@@ -298,14 +248,15 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, missing, http.StatusConflict)
 		return
 	}
-	if s.gate.Publisher {
-		// Nothing to do, and saying so is the answer: this boot already checks assertions against the file.
+	if !s.restartRequired(setup) {
+		// Nothing to do, and saying so is the answer: this boot already started the recorded tunnel.
 		writeJSON(w, http.StatusOK, map[string]any{"restarting": false})
 		return
 	}
 	if host := strings.TrimSpace(s.gate.RunHost); host != "" && !loopbackHost(host) {
 		// An exec keeps the argv the process already has, so a run started on every interface cannot become a
-		// door install by restarting: the door would be one address and a hole on the others (ADR 0032 §8).
+		// loopback tunnel install by restarting: the tunnel forwards to loopback, and the other interfaces would
+		// still answer.
 		http.Error(w, fmt.Sprintf("this console was started with --host %s, and a restart keeps the arguments it already has: stop it and start it again without --host, so it binds loopback and the tunnel carries the browser", host), http.StatusConflict)
 		return
 	}
@@ -317,71 +268,9 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		time.Sleep(remoteRestartGrace)
 		if err := s.restart(); err != nil {
-			log.Printf("remote: restarting to open the door failed: %v", err)
+			log.Printf("remote: restarting for the tunnel failed: %v", err)
 		}
 	}()
-}
-
-// reconcileAfterPeople makes Cloudflare's group match the book after a person is added, revoked or restored.
-// It is the same apply the boot runs, at the moment the change happened; it runs beside the write, so a slow
-// Cloudflare delays nothing the person is looking at, and it needs a stored token — without one there is nobody
-// to ask (ADR 0033 §3).
-func (s *Server) reconcileAfterPeople() {
-	if s.gate.People == nil {
-		return
-	}
-	// An install with no door has nothing to reconcile, and asking the book first would touch the folder of
-	// every install that has no remote access — a write nobody asked for, and one a test's cleanup can race.
-	setup, err := remote.Load(s.gate.Dir)
-	if err != nil || !setup.Configured() || setup.APIToken == "" {
-		return
-	}
-	// One at a time, and again if the book moved while the last apply was in the air. Two changes a second apart
-	// each start a reconcile, and the slower one finishing last would put the older list in the group — a revoked
-	// address back in, until the next boot (ADR 0033 §3).
-	s.peopleReconcile.Lock()
-	defer s.peopleReconcile.Unlock()
-	for range 3 {
-		admitted, err := s.gate.People.Admitted()
-		if err != nil {
-			log.Printf("tunnel: the door did not follow the book: %v", err)
-			return
-		}
-		if err := s.reconcileAdmitted(admitted); err != nil {
-			log.Printf("tunnel: the door did not follow the book: %v", err)
-			return
-		}
-		after, err := s.gate.People.Admitted()
-		if err != nil {
-			log.Printf("tunnel: the door did not follow the book: %v", err)
-			return
-		}
-		if slices.Equal(admitted, after) {
-			return
-		}
-	}
-	log.Printf("tunnel: the book kept changing while the door was following it; the next change or start will settle it")
-}
-
-// reconcileAdmitted is one apply of one list: the group the door admits, as the book holds it now.
-func (s *Server) reconcileAdmitted(admitted []string) error {
-	setup, err := remote.Load(s.gate.Dir)
-	if err != nil {
-		return err
-	}
-	if !setup.Configured() || setup.APIToken == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), peopleReconcileBudget)
-	defer cancel()
-	state, _, err := (&remote.Provisioner{API: remoteAPI(setup.APIToken)}).Apply(ctx, setup.Desired, setup.State, admitted)
-	if err != nil {
-		return err
-	}
-	if err := remote.Save(s.gate.Dir, remote.Setup{Desired: setup.Desired, State: state, APIToken: setup.APIToken}, time.Now()); err != nil {
-		return fmt.Errorf("the door followed the book but its ids could not be written: %w", err)
-	}
-	return nil
 }
 
 // answerFor is what the screen renders: the state it will show next time, and what this press changed.
@@ -395,9 +284,8 @@ func (s *Server) answerFor(desire remote.Desired, state remote.State, steps []re
 	return answer
 }
 
-// remoteCheck answers whether the door is up, from outside: the same request an unauthenticated browser makes, and
-// the keys an assertion is verified against (ADR 0033 §8). It talks to the public hostname and the issuer, never to
-// the Cloudflare API, so it needs no token — an install whose API token was deleted can still answer this.
+// remoteCheck answers whether the public hostname reaches this acornd from outside: the same request an
+// unauthenticated browser makes. It talks to the hostname, never to the Cloudflare API, so it needs no token.
 func (s *Server) remoteCheck(w http.ResponseWriter, r *http.Request) {
 	setup, err := remote.Load(s.gate.Dir)
 	if err != nil {
@@ -405,20 +293,12 @@ func (s *Server) remoteCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !setup.Configured() {
-		http.Error(w, "there is no door to check yet: make it first", http.StatusConflict)
+		http.Error(w, "there is no tunnel to check yet: make it first", http.StatusConflict)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	// The issuer is the environment's when it set one — that is the override a test or a machine behind somebody
-	// else's proxy uses — and otherwise the one the team domain in remote.json derives. A file-only install sets
-	// no variable, and reading only the environment left the check able to judge the redirect and nothing else
-	// (ADR 0036 §5, ADR 0033 §8).
-	issuer := strings.TrimSpace(os.Getenv("ACORND_IDENTITY_ISSUER"))
-	if issuer == "" {
-		issuer = setup.Env()["ACORND_IDENTITY_ISSUER"]
-	}
-	writeJSON(w, http.StatusOK, doorCheck(ctx, nil, setup.Desired.Hostname, issuer))
+	writeJSON(w, http.StatusOK, doorCheck(ctx, nil, setup.Desired.Hostname))
 }
 
 // remoteStatusFor maps a Cloudflare refusal onto an HTTP one: a token that cannot do this is the person's to fix
@@ -430,10 +310,10 @@ func remoteStatusFor(err error) int {
 	return http.StatusBadGateway
 }
 
-// cloudflareToken is the token a remote route uses: what the body carried, then the environment's, then the one
-// the console stored. The body wins because a person who just pasted a token means that one (ADR 0033 §4).
-func cloudflareToken(fromBody string, setup remote.Setup) string {
-	for _, token := range []string{fromBody, os.Getenv("ACORND_CLOUDFLARE_TOKEN"), setup.APIToken} {
+// cloudflareToken is the token a remote route uses: what the body carried, then the environment's. The body wins
+// because a person who just pasted a token means that one; nothing is stored between calls.
+func cloudflareToken(fromBody string) string {
+	for _, token := range []string{fromBody, os.Getenv("ACORND_CLOUDFLARE_TOKEN")} {
 		if trimmed := strings.TrimSpace(token); trimmed != "" {
 			return trimmed
 		}
@@ -449,16 +329,12 @@ type remoteZone struct {
 	AccountID string `json:"accountId"`
 }
 
-// previewAnswer is what a token can see, in the shape the screen draws: the zones it may write a record in, and the
-// login domain the door's issuer comes from. The team domain is a plain string rather than an optional one, so a
-// screen reads "none recorded" from it instead of from a missing field.
+// previewAnswer is what a token can see, in the shape the screen draws: the zones it may write a record in.
 type previewAnswer struct {
-	Zones      []remoteZone `json:"zones"`
-	TeamDomain string       `json:"teamDomain"`
+	Zones []remoteZone `json:"zones"`
 }
 
-// preview is the answer itself: every zone the token can see, and the team domain of the account the first one
-// belongs to (ADR 0036 §6).
+// preview is the answer itself: every zone the token can see (ADR 0036 §6).
 func preview(ctx context.Context, api remote.API) (previewAnswer, error) {
 	zones, err := api.Zones(ctx)
 	if err != nil {
@@ -468,41 +344,22 @@ func preview(ctx context.Context, api remote.API) (previewAnswer, error) {
 	for _, zone := range zones {
 		answer.Zones = append(answer.Zones, remoteZone{Name: zone.Name, ID: zone.ID, AccountID: zone.Account})
 	}
-	answer.TeamDomain = teamDomainOf(ctx, api, answer.Zones)
 	return answer, nil
 }
 
-// teamDomainOf reads the login domain of the account the first zone is in. It is a display value: a token that may
-// see zones but not organizations still shows the zones, and an account whose Access has never been used answers
-// with none rather than with a failure, because neither is a reason to refuse the token (ADR 0036 §6).
-func teamDomainOf(ctx context.Context, api remote.API, zones []remoteZone) string {
-	if len(zones) == 0 || zones[0].AccountID == "" {
-		return ""
-	}
-	domain, err := api.AccessOrganization(ctx, zones[0].AccountID)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(domain)
-}
-
-// nothingToTurnOn is what an enable is still waiting for, or "" when the file records a door to open. It reads the
-// same values the boot reads, so the sentence names the one an apply would write next (ADR 0036 §5–§6).
+// nothingToTurnOn is what an enable is still waiting for, or "" when the file records a tunnel to start.
 func nothingToTurnOn(setup remote.Setup) string {
 	switch {
 	case !setup.Configured():
-		return "there is nothing to turn on yet: apply a hostname and a zone first, so the install has a door"
-	case setup.State.Audience == "":
-		return "this install's door is half-finished (no audience): run the apply again, then turn it on"
-	case strings.TrimSpace(setup.State.TeamDomain) == "":
-		return "this install's door is half-finished (no team domain): run the apply again, then turn it on"
+		return "there is nothing to turn on yet: apply a hostname and a zone first, so the install has a tunnel"
+	case setup.State.TunnelID == "" || strings.TrimSpace(setup.State.TunnelToken) == "":
+		return "this install's tunnel is half-finished (no tunnel token): run the apply again, then turn it on"
 	}
 	return ""
 }
 
 // loopbackHost is whether a listen address is this machine only, in the same terms the run uses: the name, or an
-// address the IP parser knows to be loopback. Anything else is somewhere on the network, and a door on one address
-// with a hole on the others is not a door (ADR 0032 §8).
+// address the IP parser knows to be loopback. Anything else is somewhere on the network.
 func loopbackHost(host string) bool {
 	trimmed := strings.TrimSpace(host)
 	if strings.EqualFold(trimmed, "localhost") {

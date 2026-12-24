@@ -22,6 +22,16 @@ fn connect_service(gateway: &FakeGateway) -> GatewayService {
 
 fn handshake(request: &support::Request) -> Option<Reply> {
     match (request.method(), request.target()) {
+        ("POST", "/api/session/token") => Some(
+            Reply::json(
+                "200 OK",
+                r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,
+            )
+            .with_header(
+                "Set-Cookie",
+                "acornd_session=secret-token; Path=/; HttpOnly",
+            ),
+        ),
         ("GET", "/api/session") => Some(Reply::json(
             "200 OK",
             r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,
@@ -125,11 +135,11 @@ fn slice8_workspace_and_runs_commands_wrap_the_active_client() {
     );
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 10);
-    for request in &requests {
+    assert_eq!(requests.len(), 11);
+    for request in &requests[1..] {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
     let cases: Vec<(&str, &str, Option<serde_json::Value>)> = vec![
@@ -154,7 +164,7 @@ fn slice8_workspace_and_runs_commands_wrap_the_active_client() {
         ("GET", "/api/workspaces/site/support/bundle", None),
         ("GET", "/api/runs", None),
     ];
-    for (request, (method, target, body)) in requests[2..].iter().zip(cases) {
+    for (request, (method, target, body)) in requests[3..].iter().zip(cases) {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         match body {
@@ -327,11 +337,11 @@ fn slice8_settings_agents_secrets_people_and_update_commands_wrap_the_active_cli
     );
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 28);
-    for request in &requests {
+    assert_eq!(requests.len(), 29);
+    for request in &requests[1..] {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
     let cases: Vec<(&str, &str, Option<serde_json::Value>)> = vec![
@@ -418,8 +428,8 @@ fn slice8_settings_agents_secrets_people_and_update_commands_wrap_the_active_cli
             Some(json!({"channel": "releases", "autoCheck": false})),
         ),
     ];
-    assert_eq!(requests[2..].len(), cases.len());
-    for (request, (method, target, body)) in requests[2..].iter().zip(cases) {
+    assert_eq!(requests[3..].len(), cases.len());
+    for (request, (method, target, body)) in requests[3..].iter().zip(cases) {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         match body {
@@ -486,11 +496,11 @@ fn slice8_command_and_secret_request_commands_wrap_the_active_client() {
     );
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 5);
-    for request in &requests {
+    assert_eq!(requests.len(), 6);
+    for request in &requests[1..] {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
     let cases: Vec<(&str, &str, Option<serde_json::Value>)> = vec![
@@ -506,7 +516,7 @@ fn slice8_command_and_secret_request_commands_wrap_the_active_client() {
             Some(json!({"cancelled": true})),
         ),
     ];
-    for (request, (method, target, body)) in requests[2..].iter().zip(cases) {
+    for (request, (method, target, body)) in requests[3..].iter().zip(cases) {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         match body {
@@ -608,7 +618,7 @@ fn slice8_secret_commands_reject_invalid_scope_before_a_request() {
     for result in results {
         assert_eq!(result, Err("scope must be global or workspace".to_string()));
     }
-    assert_eq!(gateway.requests().len(), 2);
+    assert_eq!(gateway.requests().len(), 3);
 }
 
 #[test]
@@ -775,11 +785,11 @@ fn slice8_commands_preserve_the_gateway_sentence() {
     }
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 34);
-    for request in &requests[2..] {
+    assert_eq!(requests.len(), 35);
+    for request in &requests[3..] {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
 }
@@ -831,13 +841,13 @@ fn update_release_commands_wrap_active_client_and_preserve_json() {
         ("GET", "/api/update/releases/v1.2.3"),
         ("GET", "/api/update/notes?tags=v1.2.3%2Cv1.2.4"),
     ];
-    assert_eq!(requests.len(), 2 + cases.len());
-    for (request, (method, target)) in requests[2..].iter().zip(cases) {
+    assert_eq!(requests.len(), 3 + cases.len());
+    for (request, (method, target)) in requests[3..].iter().zip(cases) {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
 }
@@ -845,6 +855,11 @@ fn update_release_commands_wrap_active_client_and_preserve_json() {
 #[test]
 fn sign_out_clears_active_credential_and_keeps_other_gateways() {
     let gateway_a = FakeGateway::start(|request| match (request.method(), request.target()) {
+        ("POST", "/api/session/token") => Reply::json(
+            "200 OK",
+            r#"{"setup":false,"owner":"a@example.com","email":"","signedIn":true}"#,
+        )
+        .with_header("Set-Cookie", "acornd_session=token-a; Path=/; HttpOnly"),
         ("GET", "/api/session") => Reply::json(
             "200 OK",
             r#"{"setup":false,"owner":"a@example.com","email":"","signedIn":true}"#,
@@ -860,6 +875,11 @@ fn sign_out_clears_active_credential_and_keeps_other_gateways() {
         _ => Reply::text("404 Not Found", "no route"),
     });
     let gateway_b = FakeGateway::start(|request| match (request.method(), request.target()) {
+        ("POST", "/api/session/token") => Reply::json(
+            "200 OK",
+            r#"{"setup":false,"owner":"b@example.com","email":"","signedIn":true}"#,
+        )
+        .with_header("Set-Cookie", "acornd_session=token-b; Path=/; HttpOnly"),
         ("GET", "/api/session") => Reply::json(
             "200 OK",
             r#"{"setup":false,"owner":"b@example.com","email":"","signedIn":true}"#,
@@ -892,6 +912,7 @@ fn sign_out_clears_active_credential_and_keeps_other_gateways() {
             owner: "b@example.com".to_string(),
             email: String::new(),
             signed_in: false,
+            verified: false,
         }
     );
     assert_eq!(
@@ -941,16 +962,24 @@ fn sign_out_clears_active_credential_and_keeps_other_gateways() {
     assert_eq!(delete.method(), "DELETE");
     assert_eq!(delete.target(), "/api/session");
     assert_eq!(
-        delete.header("authorization").as_deref(),
-        Some("Bearer token-b")
+        delete.header("cookie").as_deref(),
+        Some("acornd_session=token-b")
     );
-    assert_eq!(gateway_a.requests().len(), 2);
+    assert_eq!(gateway_a.requests().len(), 3);
 }
 
 #[test]
 fn sign_out_clears_credential_even_when_gateway_refuses() {
     let sentence = "gateway request failed: offline";
     let gateway = FakeGateway::start(move |request| match (request.method(), request.target()) {
+        ("POST", "/api/session/token") => Reply::json(
+            "200 OK",
+            r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,
+        )
+        .with_header(
+            "Set-Cookie",
+            "acornd_session=secret-token; Path=/; HttpOnly",
+        ),
         ("GET", "/api/session") => Reply::json(
             "200 OK",
             r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,

@@ -7,8 +7,6 @@ import { Button } from "../components/primitives";
 function whoLine(session: SessionInfo): string {
 	if (!session.signedIn) return "This browser is not signed in.";
 	if (session.email !== "") return `Signed in as ${session.email}.`;
-	if (session.owner !== "")
-		return `Signed in with the install token. This install belongs to ${session.owner}.`;
 	return "Signed in with the install token.";
 }
 

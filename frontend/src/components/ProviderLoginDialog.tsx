@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { errorSentence } from "../bridge";
 import type { ProviderAuthType, ProviderInfo } from "../bridge";
 import { methodLabel, type AuthFlow, type AuthNotice } from "../providerData";
-import { copyText } from "../lib/clipboard";
+import { CopyButton } from "./CopyButton";
 import { Button } from "./primitives";
 
 export interface ProviderLoginController {
@@ -21,25 +21,6 @@ interface Props {
 	onRetry?: (() => void) | undefined;
 }
 
-function CopyControl({ value, label, testId }: { value: string; label: string; testId: string }) {
-	const [copied, setCopied] = useState(false);
-	return (
-		<Button
-			className="btn-sm"
-			onClick={() => {
-				void copyText(value).then((ok) => {
-					if (!ok) return;
-					setCopied(true);
-					window.setTimeout(() => setCopied(false), 1200);
-				});
-			}}
-			data-testid={testId}
-		>
-			{copied ? "Copied" : label}
-		</Button>
-	);
-}
-
 function NoticeView({
 	notice,
 	onOpenUrl,
@@ -54,7 +35,7 @@ function NoticeView({
 				{(notice.links ?? []).map((link) => (
 					<div className="row" key={link.url}>
 						<span className="pdlg-url">{link.url}</span>
-						<CopyControl
+						<CopyButton
 							value={link.url}
 							label="Copy address"
 							testId="provider-copy-url"
@@ -79,7 +60,7 @@ function NoticeView({
 				) : null}
 				<span className="pdlg-url">{notice.url}</span>
 				<div className="row">
-					<CopyControl
+					<CopyButton
 						value={notice.url}
 						label="Copy address"
 						testId="provider-copy-url"
@@ -102,15 +83,11 @@ function NoticeView({
 				<span className="pdlg-code" data-testid="provider-auth-user-code">
 					{notice.userCode}
 				</span>
-				<CopyControl
-					value={notice.userCode}
-					label="Copy code"
-					testId="provider-copy-code"
-				/>
+				<CopyButton value={notice.userCode} label="Copy code" testId="provider-copy-code" />
 			</div>
 			<span className="pdlg-url">{notice.verificationUri}</span>
 			<div className="row">
-				<CopyControl
+				<CopyButton
 					value={notice.verificationUri}
 					label="Copy address"
 					testId="provider-copy-url"

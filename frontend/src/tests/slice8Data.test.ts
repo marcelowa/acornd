@@ -10,6 +10,7 @@ import {
 	parseAgentsData,
 	parseDefaultsState,
 	parsePeopleAnswer,
+	parsePersonLinkAnswer,
 	parseRunsAnswer,
 	parseSecretsAnswer,
 	parseUpdateStatus,
@@ -391,6 +392,9 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 					state: "active",
 					models: [],
 					can_create: true,
+					has_password: true,
+					passkeys: [{ name: "Laptop", created: "2026-12-23T12:00:00Z" }, 7],
+					link: { kind: "reset", expires: "2026-12-24T12:00:00Z", hash: "secret" },
 				},
 				{ email: "sofia@example.com", models: ["anthropic/sonnet-4.5", 7] },
 				{ name: "missing email" },
@@ -403,6 +407,9 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 			role: "admin",
 			state: "active",
 			can_create: true,
+			has_password: true,
+			passkeys: [{ name: "Laptop", created: "2026-12-23T12:00:00Z" }],
+			link: { kind: "reset", expires: "2026-12-24T12:00:00Z" },
 		});
 		expect(people.people[1]).toMatchObject({
 			email: "sofia@example.com",
@@ -410,6 +417,20 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 			state: "invited",
 			models: ["anthropic/sonnet-4.5"],
 			can_create: false,
+			has_password: false,
+		});
+		expect(people.people[1]?.link).toBeUndefined();
+		const linkAnswer = parsePersonLinkAnswer({
+			people: [],
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
+		});
+		expect(linkAnswer).toEqual({
+			people: [],
+			url: "/invite#ABCDEFGH23456789",
+			code: "ABCD-EFGH-2345-6789",
+			expires: "2026-12-24T12:00:00Z",
 		});
 	});
 
@@ -602,7 +623,7 @@ describe("preview slice 8 bridge", () => {
 			(await bridge.restorePerson("ana@example.com")).people.find(
 				(person) => person.email === "ana@example.com",
 			)?.state,
-		).toBe("active");
+		).toBe("invited");
 		expect(
 			(await bridge.setPersonModels("ana@example.com", ["anthropic/sonnet-4.5"])).people.find(
 				(person) => person.email === "ana@example.com",

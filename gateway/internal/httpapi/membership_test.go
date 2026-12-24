@@ -33,6 +33,7 @@ func newMemberFixture(t *testing.T) memberFixture {
 		if _, err := book.Add(person.email, person.name); err != nil {
 			t.Fatalf("add %s: %v", person.email, err)
 		}
+		activateForDoor(t, book, person.email)
 	}
 	workspaces := control.NewWorkspaces(control.WorkspacesOptions{DataDir: t.TempDir(), AdminEmail: "me@example.com"})
 	for _, room := range []control.Workspace{

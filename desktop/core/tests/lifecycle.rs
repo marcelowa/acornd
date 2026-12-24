@@ -208,7 +208,7 @@ fn lifecycle_runtime_reports_first_foreground_background_and_resume() {
 #[test]
 fn stream_restarts_on_foreground_and_resume_events() {
     let gateway = HoldingGateway::start();
-    let client = Client::new(&gateway.address, "secret-token");
+    let client = Client::with_cookie(&gateway.address, "secret-token");
     let lifecycle = Arc::new(MemoryLifecycle::new());
     let stream = LifecycleStream::new(&client, lifecycle.clone());
 
@@ -238,7 +238,7 @@ fn stream_restarts_on_foreground_and_resume_events() {
 #[test]
 fn stream_stops_on_background_and_reconnects_on_resume() {
     let gateway = HoldingGateway::start();
-    let client = Client::new(&gateway.address, "secret-token");
+    let client = Client::with_cookie(&gateway.address, "secret-token");
     let lifecycle = Arc::new(LifecycleRuntime::new());
     let stream = LifecycleStream::new(&client, lifecycle.clone());
 
@@ -272,7 +272,7 @@ fn stream_stops_on_background_and_reconnects_on_resume() {
 #[test]
 fn background_leaves_no_stream_or_polling_after_lifecycle_events() {
     let gateway = HoldingGateway::start();
-    let client = Client::new(&gateway.address, "secret-token");
+    let client = Client::with_cookie(&gateway.address, "secret-token");
     let lifecycle = Arc::new(LifecycleRuntime::new());
     let stream = LifecycleStream::new(&client, lifecycle.clone());
 
@@ -307,7 +307,7 @@ fn background_leaves_no_stream_or_polling_after_lifecycle_events() {
 #[test]
 fn network_loss_stops_stream_and_online_reconnects() {
     let gateway = HoldingGateway::start();
-    let client = Client::new(&gateway.address, "secret-token");
+    let client = Client::with_cookie(&gateway.address, "secret-token");
     let lifecycle = Arc::new(LifecycleRuntime::new());
     let stream = LifecycleStream::new(&client, lifecycle.clone());
 

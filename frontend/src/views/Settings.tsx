@@ -15,7 +15,9 @@ import {
 	providerStatusText,
 } from "../providerData";
 import { useProviderSettings, type ProviderSettings } from "../useProviderSettings";
+import { RealAccountPane } from "../settings/RealAccountPane";
 import { RealAgentsPane } from "../settings/RealAgentsPane";
+import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
 import { RealRemotePane } from "../settings/RealRemotePane";
 import { RealSecretsPane } from "../settings/RealSecretsPane";
@@ -145,33 +147,6 @@ const initialSecrets: SecretRow[] = [
 	{ name: "OPENAI_API_KEY", scope: "install", delivery: "env", hosts: "api.openai.com" },
 ];
 
-const peopleSeed = [
-	{
-		email: "marcelo@example.com",
-		name: "Marcelo",
-		role: "admin",
-		state: "active",
-		models: "all models",
-		canCreate: true,
-	},
-	{
-		email: "sofia@example.com",
-		name: "Sofia",
-		role: "member",
-		state: "active",
-		models: "4 models",
-		canCreate: true,
-	},
-	{
-		email: "guest@example.com",
-		name: "Guest",
-		role: "member",
-		state: "invited",
-		models: "none",
-		canCreate: false,
-	},
-];
-
 type RealCountKey = "agents" | "secrets" | "people" | "updates";
 
 export function Settings({
@@ -182,6 +157,7 @@ export function Settings({
 	onOpenUpdate,
 	onOpenGateways,
 	onClose,
+	touchTargets = false,
 }: {
 	initialPane?: string | undefined;
 	initialWorkspace?: string | undefined;
@@ -190,6 +166,7 @@ export function Settings({
 	onOpenUpdate?: ((tag?: string) => void) | undefined;
 	onOpenGateways?: (() => void) | undefined;
 	onClose?: (() => void) | undefined;
+	touchTargets?: boolean | undefined;
 } = {}) {
 	const initial: Pane = (() => {
 		const known: readonly string[] = [
@@ -198,6 +175,8 @@ export function Settings({
 			"agents",
 			"secrets",
 			"people",
+			"account",
+			"devices",
 			"remote",
 			"updates",
 		];
@@ -343,7 +322,10 @@ export function Settings({
 	return (
 		<WindowFrame title="Settings" onClose={onClose}>
 			<>
-				<div className="settings" data-testid="settings">
+				<div
+					className={`settings${touchTargets ? " touch-targets" : ""}`}
+					data-testid="settings"
+				>
 					{progressVisible ? (
 						<div
 							className="settings-progress"
@@ -385,6 +367,17 @@ export function Settings({
 								onClick={() => selectPane("people")}
 							/>
 						) : null}
+						<div className="sgroup">Account</div>
+						<SideItem
+							label="Account"
+							active={pane === "account"}
+							onClick={() => selectPane("account")}
+						/>
+						<SideItem
+							label="Devices"
+							active={pane === "devices"}
+							onClick={() => selectPane("devices")}
+						/>
 						<div className="sgroup">Install</div>
 						<SideItem
 							label="Remote access"
@@ -471,15 +464,15 @@ export function Settings({
 							)
 						) : null}
 						{visiblePane === "people" && admin ? (
-							realMode ? (
-								<RealPeoplePane
-									gatewayId={gatewayId}
-									workspace={workspace}
-									onCount={countPeople}
-								/>
-							) : (
-								<PeoplePane />
-							)
+							<RealPeoplePane
+								gatewayId={gatewayId}
+								workspace={workspace}
+								onCount={countPeople}
+							/>
+						) : null}
+						{visiblePane === "account" ? <RealAccountPane /> : null}
+						{visiblePane === "devices" ? (
+							<RealDevicesPane gatewayId={gatewayId} />
 						) : null}
 						{visiblePane === "remote" ? (
 							realMode ? (
@@ -1976,84 +1969,6 @@ function SecretsPane() {
 	);
 }
 
-function PeoplePane() {
-	const [people, setPeople] = useState(peopleSeed);
-	return (
-		<>
-			<PaneHead title="People">
-				<Button variant="primary" className="btn-sm">
-					Add person
-				</Button>
-			</PaneHead>
-			<div className="pane-b">
-				<div className="card table-card" style={{ padding: 0 }}>
-					<table className="mtbl">
-						<thead>
-							<tr>
-								<th>Email</th>
-								<th>Role</th>
-								<th>State</th>
-								<th>Models</th>
-								<th style={{ width: 100 }} />
-							</tr>
-						</thead>
-						<tbody>
-							{people.map((person) => (
-								<tr key={person.email}>
-									<td>
-										<div style={{ color: "var(--fg)" }}>{person.name}</div>
-										<div className="mono dim" style={{ fontSize: 11 }}>
-											{person.email}
-										</div>
-									</td>
-									<td>
-										<Tag tone={person.role === "admin" ? "ok" : "mute"}>
-											{person.role}
-										</Tag>
-									</td>
-									<td>
-										<Tag tone={person.state === "active" ? "ok" : "warn"}>
-											{person.state}
-										</Tag>
-									</td>
-									<td className="mono">{person.models}</td>
-									<td>
-										<div
-											className="row"
-											style={{ gap: 5, justifyContent: "flex-end" }}
-										>
-											<Button
-												className="btn-sm"
-												onClick={() =>
-													setPeople((list) =>
-														list.map((row) =>
-															row.email === person.email
-																? {
-																		...row,
-																		state:
-																			row.state === "revoked"
-																				? "active"
-																				: "revoked",
-																	}
-																: row,
-														),
-													)
-												}
-											>
-												{person.state === "revoked" ? "Restore" : "Revoke"}
-											</Button>
-										</div>
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			</div>
-		</>
-	);
-}
-
 function RemotePane() {
 	return (
 		<>
@@ -2065,7 +1980,7 @@ function RemotePane() {
 						<Tag tone="warn">not running</Tag>
 					</div>
 					<div className="frow">
-						<span className="field-label">Door</span>
+						<span className="field-label">Tunnel</span>
 						<span className="mono dim" style={{ fontSize: 12 }}>
 							127.0.0.1:7777 ← cloudflared
 						</span>
@@ -2078,13 +1993,9 @@ function RemotePane() {
 					</div>
 					<div className="frow">
 						<span className="field-label">API token</span>
-						<div className="row">
-							<Tag tone="ok">on file</Tag>
-							<span className="mono dim" style={{ fontSize: 11.5 }}>
-								saved 2 days ago
-							</span>
-							<Button className="btn-sm">Forget</Button>
-						</div>
+						<span className="mono dim" style={{ fontSize: 11.5 }}>
+							Used for the apply and never stored
+						</span>
 					</div>
 					<div className="row" style={{ marginTop: 12 }}>
 						<Button className="btn-sm">Preview changes</Button>

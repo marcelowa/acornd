@@ -73,6 +73,54 @@ func personIn(t *testing.T, payload []byte, email string) people.Person {
 	return people.Person{}
 }
 
+// The admin's book answer never carries a password hash, a link hash or a token: the screen only
+// needs to know whether a credential or a link exists (plan D3/D5).
+func TestTheBookAnswerHidesCredentialSecrets(t *testing.T) {
+	opened := book(t)
+	if _, err := opened.Claim("me@example.com", "Me"); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	invite, err := identity.NewLinkToken()
+	if err != nil {
+		t.Fatalf("invite token: %v", err)
+	}
+	if _, err := opened.AddInvited("ana@example.com", "Ana", identity.DisplayLinkToken(invite)); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	hash, err := identity.HashPassword("a long enough password")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	passkey := people.Passkey{CredentialID: []byte("cred-secret"), PublicKey: []byte("pub-secret"), SignCount: 1, Name: "Laptop", RPID: "example.com"}
+	if _, err := opened.RedeemInvite("ana@example.com", invite, people.Credential{PasswordHash: hash, Passkeys: []people.Passkey{passkey}}); err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	reset, err := identity.NewLinkToken()
+	if err != nil {
+		t.Fatalf("reset token: %v", err)
+	}
+	if _, err := opened.ReplaceLink("ana@example.com", people.LinkReset, reset); err != nil {
+		t.Fatalf("reset link: %v", err)
+	}
+	handler := admitted(t, Gate{Door: stubDoor{caller: identity.Caller{Admin: true}}, People: opened})
+	recorded := do(t, handler, http.MethodGet, "/api/people", "")
+	if recorded.Code != http.StatusOK {
+		t.Fatalf("book = %d %s", recorded.Code, recorded.Body.String())
+	}
+	body := recorded.Body.String()
+	for _, secret := range []string{
+		hash, identity.HashLinkToken(reset), identity.HashLinkToken(invite), reset, invite,
+		"password_hash", `"hash"`, `"credential_id"`, `"public_key"`, "cred-secret", "pub-secret",
+	} {
+		if strings.Contains(body, secret) {
+			t.Errorf("the book answer carries %q: %s", secret, body)
+		}
+	}
+	if !strings.Contains(body, `"has_password":true`) || !strings.Contains(body, `"kind":"reset"`) {
+		t.Errorf("the book answer lost its credential metadata: %s", body)
+	}
+}
+
 // A person asking for the book is refused: the install's list is the admin's (ADR 0032 §5).
 func TestAPersonCannotReadTheBook(t *testing.T) {
 	opened := book(t)

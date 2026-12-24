@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { DoorReport, RemotePreview, RemoteStatus, RemoteStep } from "../bridge";
 import { Button, Tag } from "../components/primitives";
-import { completeHostname, doorPublished, tunnelLine } from "../onboardingData";
+import { completeHostname, tunnelLine } from "../onboardingData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
 import { loadRemote, settingsKeys } from "./loaders";
 import { usePaneResource } from "./usePaneResource";
 
 function stepLine(step: RemoteStep): string {
+	if (step.name === "manual step") return step.detail ?? "";
+	if (step.name === "access cleanup") return "removed old Cloudflare Access resources";
 	const verb = step.created ? "created" : step.moved ? "pointed" : "kept";
 	return step.detail === undefined || step.detail === ""
 		? `${verb} ${step.name}`
@@ -28,14 +30,11 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 	const [checkReport, setCheckReport] = useState<DoorReport | undefined>(undefined);
 	const [restarting, setRestarting] = useState(false);
 	const [restarted, setRestarted] = useState(false);
-	const [polls, setPolls] = useState(0);
-	const [opening, setOpening] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [previewBusy, setPreviewBusy] = useState(false);
 	const [checking, setChecking] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const status = resource.data ?? undefined;
-	const checkingRef = useRef(false);
 
 	useEffect(() => {
 		if (status === undefined) return;
@@ -52,13 +51,10 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 	}, [preview]);
 
 	const zones = preview?.zones ?? [];
-	const teamDomain = preview?.teamDomain ?? status?.teamDomain ?? "";
 	const target = completeHostname(hostname, zone);
-	const tokenReady = token.trim() !== "" || status?.tokenStored === true;
-	const ready = target !== "" && zone !== "" && tokenReady;
+	const ready = target !== "" && zone !== "" && token.trim() !== "";
 	const configured = status?.configured === true;
 	const needsOpening = configured && status?.restartRequired === true && !restarted;
-	const published = doorPublished(checkReport?.login, status?.audience);
 	const tunnel = tunnelLine(status?.tunnel, status?.tunnelDetail);
 
 	const act = useCallback(
@@ -107,117 +103,59 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 			setCheckReport(undefined);
 			setRestarted(false);
 			setRestarting(false);
-			setPolls(0);
 		});
 	};
 
-	const enableRemote = useCallback(
-		async (automatic = false): Promise<void> => {
-			if (opening && automatic) return;
-			if (!automatic && busy !== null) return;
-			if (automatic) setOpening(true);
-			else setBusy("enable");
-			setActionError(null);
-			try {
-				const answer = await desktopBridge().remoteEnable();
-				setRestarted(true);
-				if (answer.restarting) setRestarting(true);
-				else {
-					setRestarting(false);
-					const next = await desktopBridge().remoteStatus();
-					resource.setData(next);
-				}
-			} catch (caught) {
-				setActionError(errorSentence(caught));
-			} finally {
-				setOpening(false);
-				if (!automatic) setBusy(null);
+	const enableRemote = useCallback(async (): Promise<void> => {
+		if (busy !== null) return;
+		setBusy("enable");
+		setActionError(null);
+		try {
+			const answer = await desktopBridge().remoteEnable();
+			setRestarted(true);
+			if (answer.restarting) {
+				setRestarting(true);
+			} else {
+				setRestarting(false);
+				const next = await desktopBridge().remoteStatus();
+				resource.setData(next);
 			}
-		},
-		[busy, opening, resource],
-	);
+		} catch (caught) {
+			setActionError(errorSentence(caught));
+		} finally {
+			setBusy(null);
+		}
+	}, [busy, resource]);
 
-	const checkNow = useCallback(async (silent = false): Promise<void> => {
-		if (checkingRef.current) return;
-		checkingRef.current = true;
-		if (!silent) setChecking(true);
+	const checkNow = useCallback(async (): Promise<void> => {
+		if (checking) return;
+		setChecking(true);
 		try {
 			const report = await desktopBridge().remoteCheck();
 			setCheckReport(report);
 		} catch (caught) {
 			setCheckReport({
-				guarded: false,
+				ok: false,
 				status: 0,
-				keys: false,
 				detail: errorSentence(caught),
 			});
 		} finally {
-			checkingRef.current = false;
-			if (!silent) setChecking(false);
+			setChecking(false);
 		}
-	}, []);
-
-	const checkRemote = (): Promise<void> => checkNow(false);
-
-	const forgetToken = (): Promise<void> =>
-		act("forget", async (generation) => {
-			const answer = await desktopBridge().remoteForgetToken();
-			if (!resource.isCurrent(generation)) return;
-			resource.setData(answer);
-		});
-
-	const setStatusData = resource.setData;
-	useEffect(() => {
-		if (!needsOpening) {
-			setPolls(0);
-			return;
-		}
-		let cancelled = false;
-		const probe = (): void => {
-			if (cancelled) return;
-			void desktopBridge()
-				.remoteStatus()
-				.then((next) => {
-					if (!cancelled) setStatusData(next);
-				})
-				.catch(() => undefined);
-			void checkNow(true);
-		};
-		probe();
-		const timer = window.setInterval(() => {
-			probe();
-			setPolls((count) => count + 1);
-		}, 3000);
-		return () => {
-			cancelled = true;
-			window.clearInterval(timer);
-		};
-	}, [needsOpening, checkNow, setStatusData]);
-
-	const openedRef = useRef(false);
-	useEffect(() => {
-		if (!needsOpening) {
-			openedRef.current = false;
-			setOpening(false);
-			return;
-		}
-		if (openedRef.current || !published) return;
-		openedRef.current = true;
-		void enableRemote(true);
-	}, [needsOpening, published, enableRemote]);
+	}, [checking]);
 
 	const done = {
 		connect: preview !== undefined,
 		address: zone !== "" && target !== "",
-		door: configured,
-		open: configured && !needsOpening && status?.restartRequired !== true,
+		tunnel: configured,
+		open: configured && status?.restartRequired !== true,
 	};
 	const currentStep = !done.connect
 		? "connect"
 		: !done.address
 			? "address"
-			: !done.door
-				? "door"
+			: !done.tunnel
+				? "tunnel"
 				: !done.open
 					? "open"
 					: "";
@@ -252,8 +190,8 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 					<>
 						<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
 							{configured
-								? `A browser reaches this install at ${status.hostname ?? ""}. Everybody the book admits gets in by email; nothing else does.`
-								: "Nobody can reach this install from outside yet. A Cloudflare account, a domain, and one API token are what it takes."}
+								? `A browser reaches this install at ${status.hostname ?? ""} through Cloudflare Tunnel. Everybody signs in with acornd itself.`
+								: "Nobody can reach this install from outside yet. A Cloudflare account, a domain, and a token for the tunnel and DNS are what it takes."}
 						</div>
 						<div className="card" data-testid="remote-status">
 							<div className="row" style={{ marginBottom: 12 }}>
@@ -261,11 +199,6 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 								<Tag tone={status.configured ? "ok" : "mute"}>
 									<span data-testid="remote-configured">
 										{status.configured ? "configured" : "not configured"}
-									</span>
-								</Tag>
-								<Tag tone={status.tokenStored === true ? "ok" : "mute"}>
-									<span data-testid="remote-token-stored">
-										{status.tokenStored === true ? "on file" : "not stored"}
 									</span>
 								</Tag>
 								{restarting ? (
@@ -299,22 +232,6 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 								</span>
 							</div>
 							<div className="kv">
-								<span className="k">team domain</span>
-								<span className="v mono" data-testid="remote-status-team-domain">
-									{status.teamDomain !== undefined && status.teamDomain !== ""
-										? status.teamDomain
-										: "—"}
-								</span>
-							</div>
-							<div className="kv">
-								<span className="k">audience</span>
-								<span className="v mono" data-testid="remote-status-audience">
-									{status.audience !== undefined && status.audience !== ""
-										? status.audience
-										: "—"}
-								</span>
-							</div>
-							<div className="kv">
 								<span className="k">updated</span>
 								<span className="v mono" data-testid="remote-status-updated">
 									{status.updated !== undefined && status.updated !== ""
@@ -337,20 +254,12 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 								</div>
 							) : null}
 							<div className="kv">
-								<span className="k">API token</span>
-								<span className="v">
-									{status.tokenStored === true
-										? "stored on this machine, 0600 — the door follows People"
-										: "not stored — adding somebody will not reach the door"}
-								</span>
-							</div>
-							<div className="kv">
 								<span className="k">restart</span>
 								<span className="v" data-testid="remote-restart">
 									{status.restartRequired === true ? (
 										<>
 											<Tag tone="warn">restart required</Tag>{" "}
-											<span>Restart to apply remote access.</span>
+											<span>Restart to start the tunnel.</span>
 										</>
 									) : (
 										<Tag tone="mute">no restart needed</Tag>
@@ -388,16 +297,17 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 										<span>{mark(done.connect, currentStep === "connect")}</span>
 										<span>1. Connect your Cloudflare account</span>
 									</div>
+									<div className="dim" style={{ fontSize: 12 }}>
+										The token needs Account · Cloudflare Tunnel · Edit and Zone
+										· DNS · Edit for the zone you pick. It is used for the apply
+										and never stored.
+									</div>
 									<input
 										id="remote-token-input"
 										className="gw-input mono ob-input"
 										type="password"
 										dir="ltr"
-										placeholder={
-											status.tokenStored === true
-												? "Paste a new one to replace the stored token"
-												: "Paste the API token"
-										}
+										placeholder="Paste the API token"
 										aria-label="API token"
 										value={token}
 										onChange={(event) => setToken(event.target.value)}
@@ -409,16 +319,11 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 										<Button
 											className="btn-sm"
 											onClick={() => void previewRemote()}
-											disabled={previewBusy || !tokenReady}
+											disabled={previewBusy || token.trim() === ""}
 											data-testid="remote-preview"
 										>
 											{previewBusy ? "Checking…" : "Check the token"}
 										</Button>
-										{teamDomain !== "" ? (
-											<span className="dim" style={{ fontSize: 12 }}>
-												Team domain {teamDomain}
-											</span>
-										) : null}
 									</div>
 									{preview !== undefined ? (
 										<div
@@ -426,18 +331,6 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 											style={{ background: "var(--rail)" }}
 											data-testid="remote-preview-result"
 										>
-											<div className="kv">
-												<span className="k">team domain</span>
-												<span
-													className="v mono"
-													data-testid="remote-team-domain"
-												>
-													{preview.teamDomain !== undefined &&
-													preview.teamDomain !== ""
-														? preview.teamDomain
-														: "—"}
-												</span>
-											</div>
 											<div className="kv">
 												<span className="k">zones</span>
 												<span className="v mono" data-testid="remote-zones">
@@ -512,8 +405,8 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 
 								<li className="ob-step">
 									<div className="ob-step-h">
-										<span>{mark(done.door, currentStep === "door")}</span>
-										<span>3. Make the door</span>
+										<span>{mark(done.tunnel, currentStep === "tunnel")}</span>
+										<span>3. Make the tunnel</span>
 									</div>
 									<div className="row">
 										<Button
@@ -527,47 +420,31 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 												? "Making it…"
 												: configured
 													? "Apply again"
-													: "Make the door"}
+													: "Make the tunnel"}
 										</Button>
-										{status.tokenStored === true ? (
-											<Button
-												className="btn-sm"
-												onClick={() => void forgetToken()}
-												disabled={busyNow}
-												data-testid="remote-forget"
-											>
-												{busy === "forget" ? "Forgetting…" : "Forget token"}
-											</Button>
-										) : null}
 									</div>
 								</li>
 
 								<li className="ob-step">
 									<div className="ob-step-h">
 										<span>{mark(done.open, currentStep === "open")}</span>
-										<span>4. Open it</span>
+										<span>4. Turn it on</span>
 									</div>
 									{!configured ? (
 										<>
 											<Button className="btn-sm" disabled>
-												Waiting for the door to be made
+												Waiting for the tunnel to be made
 											</Button>
 											<div className="dim" style={{ fontSize: 12 }}>
-												The console restarts itself once Cloudflare has the
-												door.
+												The console restarts itself once the tunnel is
+												recorded.
 											</div>
 										</>
 									) : needsOpening ? (
 										<>
 											<div style={{ fontSize: 12 }}>
-												{published
-													? "Cloudflare has published the application. Opening the door…"
-													: "Cloudflare is publishing the application. This usually takes a few seconds after the first apply."}
-											</div>
-											<div className="dim" style={{ fontSize: 12 }}>
-												This address stops answering when the console
-												restarts; it comes back at https://
-												{status.hostname ?? ""}.
+												The console restarts once to start the tunnel and
+												listen on loopback only.
 											</div>
 											{restarting ? (
 												<div className="dim" style={{ fontSize: 12 }}>
@@ -578,39 +455,18 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 												<Button
 													variant="primary"
 													className="btn-sm"
-													disabled={
-														opening ||
-														restarting ||
-														restarted ||
-														(!published && polls < 10)
-													}
+													disabled={busyNow || restarting || restarted}
 													onClick={() => void enableRemote()}
 													data-testid="remote-enable"
 												>
-													{opening || restarting
-														? "Opening…"
-														: published
-															? "Open the door"
-															: polls < 10
-																? "Waiting for Cloudflare…"
-																: "Open it anyway"}
+													{restarting ? "Restarting…" : "Turn it on"}
 												</Button>
-												{polls >= 10 && !published ? (
-													<Button
-														className="btn-sm"
-														disabled={checking}
-														onClick={() => void checkRemote()}
-														data-testid="remote-check-again"
-													>
-														{checking ? "Checking…" : "Check again"}
-													</Button>
-												) : null}
 											</div>
 										</>
 									) : (
 										<>
 											<div style={{ fontSize: 12 }}>
-												The console serves the door
+												The console serves the tunnel
 												{tunnel === "" ? "." : `, and ${tunnel}.`}
 											</div>
 											{status.hostname !== undefined &&
@@ -636,50 +492,38 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 
 								<li className="ob-step">
 									<div className="ob-step-h">
-										<span>{mark(checkReport?.guarded === true, false)}</span>
+										<span>{mark(checkReport?.ok === true, false)}</span>
 										<span>5. Check it from outside</span>
 									</div>
 									<div>
 										<Button
 											className="btn-sm"
 											disabled={!configured || checking}
-											onClick={() => void checkRemote()}
+											onClick={() => void checkNow()}
 											data-testid="remote-check"
 										>
-											{checking ? "Checking…" : "Check the door"}
+											{checking ? "Checking…" : "Check the tunnel"}
 										</Button>
 									</div>
 									{checkReport === undefined ? (
 										<div className="dim" style={{ fontSize: 12 }}>
-											Fetches the hostname the way a browser with nobody
-											signed in would, and looks for the login page and the
-											keys behind it.
+											Fetches the public hostname the way a browser with
+											nobody signed in would, and expects this acornd's own
+											sign-in page (200 or 401), not a Cloudflare Access
+											redirect.
 										</div>
 									) : (
 										<div data-testid="remote-check-result">
 											<div style={{ fontSize: 12 }}>
-												{checkReport.guarded ? "✅ " : "❌ "}
+												{checkReport.ok ? "✅ " : "❌ "}
 												{checkReport.detail}
 											</div>
 											<div className="mono dim" style={{ fontSize: 11 }}>
-												{checkReport.guarded ? "guarded" : "not guarded"} ·{" "}
-												{checkReport.status} ·{" "}
-												{checkReport.keys
-													? "keys reachable"
-													: "keys unreachable"}
+												status {checkReport.status} ·{" "}
+												{checkReport.ok
+													? "answers as acornd"
+													: "not acornd"}
 											</div>
-											{checkReport.login !== undefined &&
-											checkReport.login !== "" ? (
-												<div
-													className="dim mono"
-													style={{
-														fontSize: 11,
-														overflowWrap: "anywhere",
-													}}
-												>
-													login: {checkReport.login}
-												</div>
-											) : null}
 										</div>
 									)}
 								</li>

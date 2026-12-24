@@ -1,5 +1,9 @@
 # rethink-desktop
 
+> Historical design mocks (2026-12). Own login and device sessions (ADR 0044, 2026-12-24)
+> replaced the Cloudflare Access login, eight-character setup code and install-token keychain slot
+> shown in some mocks. Current behavior is in the root `README.md` and `ARCHITECTURE.md`.
+
 Acornd UI mocks: current wide and compact design surfaces, a side-by-side pairing view, and the
 round archive. Nothing here is wired to a gateway and nothing here follows `ui/`: the old rules are
 not the baseline for this pass.

@@ -2,7 +2,10 @@
 
 > Historical handover (2026-12-18). P8 has since switched the gateway to serve `frontend/` at
 > `/` and retired old `ui/`; see the [Handover 2026-12-19](#handover-2026-12-19) at the end of
-> this file, `docs/multi-platform-plan.md` and `ARCHITECTURE.md` for current state.
+> this file, `docs/multi-platform-plan.md` and `ARCHITECTURE.md` for current state. Own login
+> and device sessions landed 2026-12-24 (ADR 0044): where this history says Cloudflare Access
+> login, read acornd's own password/passkey login served by the gateway; Cloudflare Tunnel is
+> exposure only.
 
 You are taking over as orchestrator for acornd in `/home/marcelo/workspace/acornd` on the
 `coding` headless Debian server. Next work is multi-platform, not more desktop-only slices.
@@ -198,11 +201,11 @@ Done and green on this server (2026-12-19):
   journeys pass when enabled, each against its own fresh gateway install. Web `/setup`
   onboarding and compact bundle receipt wording were fixed.
 - **P5 mobile foundation:** ADR 0043 (mobile webview loads gateway-served frontend and uses
-  the web bridge; Cloudflare Access login in the webview; no Rust reqwest client on mobile).
+  the web bridge; acornd login in the webview per ADR 0044, no Cloudflare Access; no Rust reqwest client on mobile).
   Mobile runtime bootstrap implemented: first run shows a local `MobileGatewaySetup` page that
   validates an https gateway address and saves it via `mobile_gateway_set`, then navigates the
   main webview to `<origin>/` so the web bridge (same-origin fetch/cookies/SSE) takes over and
-  Cloudflare Access login happens in the webview; later runs load the saved gateway origin
+  acornd login happens in the webview; later runs load the saved gateway origin
   directly. Mobile remote uses a mobile bridge composed of the web bridge plus native capability
   commands (`platform_capabilities`, lifecycle, notifications, share sheet/bundle,
   `secret_store_*`, `open_url`, back events); no Rust gateway client is called on mobile.
@@ -259,8 +262,8 @@ Done and green on this server (2026-12-19):
   `aws-lc-sys`/`objc2` need the Apple SDK (a temporary harness typechecked the iOS Rust code
   only).
 - **Android device/emulator smoke:** install and launch the debug APK (it has not been
-  installed or launched here). Check HTTPS (Tailscale serve or Cloudflare Access) login in the
-  webview, cookie/session, SSE streaming, compact shell, background stops streams and resume
+  installed or launched here). Check HTTPS (Tailscale serve or a Cloudflare Tunnel with acornd
+  login) login in the webview, cookie/session, SSE streaming, compact shell, background stops streams and resume
   reconnects, network loss/return, native back (sheet-first then compact stack), deep links
   warm/cold, notification permission/channel and real notification fields, Android Keystore
   secret storage, share sheet/FileProvider bundle receipt, file upload multipart, sign-out.

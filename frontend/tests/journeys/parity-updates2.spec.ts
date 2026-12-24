@@ -354,7 +354,7 @@ test("remote settings gate steps in order and show check failure as a door findi
 	page,
 }) => {
 	await openRemoteSettings(page, {
-		remote: { status: { configured: false, tokenStored: false } },
+		remote: { status: { configured: false } },
 	});
 	await expect(page.getByTestId("remote-zone")).toBeDisabled();
 	await expect(page.getByTestId("remote-hostname")).toBeDisabled();
@@ -388,9 +388,7 @@ test("remote settings gate steps in order and show check failure as a door findi
 		remote: {
 			status: {
 				configured: true,
-				tokenStored: true,
 				hostname: "console.acornd.app",
-				audience: "audience-acornd",
 				tunnel: "connected",
 				restartRequired: false,
 			},
@@ -401,7 +399,7 @@ test("remote settings gate steps in order and show check failure as a door findi
 	await page.getByRole("button", { name: /Remote access/ }).click();
 	await expect(page.getByTestId("remote-tunnel")).toHaveText("the tunnel is connected");
 	await expect(
-		page.getByText("The console serves the door, and the tunnel is connected."),
+		page.getByText("The console serves the tunnel, and the tunnel is connected."),
 	).toBeVisible();
 	await expect(page.getByTestId("remote-open-hostname")).toHaveText("Open console.acornd.app");
 	await page.getByTestId("remote-open-hostname").click();
@@ -412,13 +410,11 @@ test("remote settings gate steps in order and show check failure as a door findi
 	await expect(page.getByTestId("remote-check-result")).toContainText(
 		"gateway: door check timed out",
 	);
-	await expect(page.getByTestId("remote-check-result")).toContainText("not guarded");
+	await expect(page.getByTestId("remote-check-result")).toContainText("not acornd");
 	await expect(page.getByTestId("remote-action-error")).toHaveCount(0);
 });
 
-test("remote settings wait for Cloudflare and then open the door anyway after ten polls", async ({
-	page,
-}) => {
+test("remote settings turn on restarts once without polling Cloudflare", async ({ page }) => {
 	await installFakeGateway(page, {
 		kind: "tauri",
 		savedGateway,
@@ -438,33 +434,20 @@ test("remote settings wait for Cloudflare and then open the door anyway after te
 		remote: {
 			status: {
 				configured: true,
-				tokenStored: true,
 				hostname: "acornd.waisman.dev",
-				audience: "audience-acornd",
 				restartRequired: true,
-			},
-			check: {
-				guarded: false,
-				status: 0,
-				login: "https://acornd.cloudflareaccess.com/cdn-cgi/access/login?kid=someone-else",
-				keys: false,
-				detail: "not published",
 			},
 		},
 	});
-	await page.clock.install();
 	await openApp(page, "/?view=settings");
 	await page.getByRole("button", { name: /Remote access/ }).click();
 	const enable = page.getByTestId("remote-enable");
-	await expect(enable).toBeDisabled();
-	await expect(enable).toContainText("Waiting for Cloudflare…");
-	await page.clock.runFor(31_000);
-	await expect(enable).toContainText("Open it anyway");
 	await expect(enable).toBeEnabled();
-	const checks = (await callsWith(page, "remote_check")).length;
-	expect(checks).toBeGreaterThanOrEqual(2);
+	await expect(enable).toContainText("Turn it on");
+	expect((await callsWith(page, "remote_check")).length).toBe(0);
 	await enable.click();
 	await expect.poll(async () => (await callsWith(page, "remote_enable")).length).toBe(1);
+	await expect(page.getByTestId("remote-restarting")).toHaveText("Restarting…");
 });
 
 test("session rail marks unread and stale runs, groups dates, offers Secrets and hides New session for guests", async ({

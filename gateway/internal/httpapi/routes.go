@@ -10,6 +10,7 @@ import (
 )
 
 func (s *Server) Handler() http.Handler {
+	s.initRuntime()
 	mux := http.NewServeMux()
 	// A conversation is addressed under the workspace it belongs to, because ids are only
 	// unique inside a workspace's storage. The earlier paths without a workspace mean the
@@ -27,6 +28,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", s.health)
 	s.sessionRoutes(mux)
+	s.accountRoutes(mux)
+	s.linkRoutes(mux)
 	s.updateRoutes(mux)
 	s.secretRoutes(mux)
 	s.workspaceRoutes(mux)
@@ -42,9 +45,9 @@ func (s *Server) Handler() http.Handler {
 	// routes that have to answer without a proof are named in one place, and admit decides per request
 	// which ones they are (ADR 0036 §3).
 	if s.gate.mode() != modeOpen {
-		return s.admit(mux)
+		return securityHeaders(s.admit(mux))
 	}
-	return mux
+	return securityHeaders(mux)
 }
 
 // conversationRoutes is everything scoped to one conversation, under a base path. Two bases are
@@ -90,14 +93,14 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 	// down for everybody, which is not a workspace-sized decision.
 	mux.HandleFunc("GET /api/update/status", s.admin(s.updateStatus))
 	// The remote-access screen: what the install recorded, what a pasted token can see, the apply that makes
-	// Cloudflare match it, and the press that restarts the console so the door starts with it. All of them are the
-	// install's own business, and the token they take is used and dropped (ADR 0033 §4, ADR 0036 §6).
+	// Cloudflare carry traffic to this console, and the press that restarts the console so the tunnel starts.
+	// All of them are the install's own business, and the token they take is used and dropped (ADR 0033 §4,
+	// ADR 0036 §6).
 	mux.HandleFunc("GET /api/remote", s.admin(s.remoteStatus))
 	mux.HandleFunc("POST /api/remote/preview", s.admin(s.remotePreview))
-	mux.HandleFunc("POST /api/remote/apply", s.admin(s.remoteApply))
-	mux.HandleFunc("POST /api/remote/enable", s.admin(s.remoteEnable))
+	mux.HandleFunc("POST /api/remote/apply", s.admin(s.sensitive(s.remoteApply)))
+	mux.HandleFunc("POST /api/remote/enable", s.admin(s.sensitive(s.remoteEnable)))
 	mux.HandleFunc("POST /api/remote/check", s.admin(s.remoteCheck))
-	mux.HandleFunc("POST /api/remote/forget-token", s.admin(s.remoteForgetToken))
 	// What a provider's key may be spent on, and the catalog it is chosen from: the install's own business.
 	mux.HandleFunc("GET /api/providers/allowlist", s.admin(s.providerAllowlist))
 	mux.HandleFunc("PUT /api/providers/allowlist", s.admin(s.setProviderAllowlist))
@@ -106,9 +109,9 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update/releases/{tag}", s.admin(s.updateRelease))
 	mux.HandleFunc("GET /api/update/notes", s.admin(s.updateNotes))
 	mux.HandleFunc("POST /api/update/check", s.admin(s.updateCheck))
-	mux.HandleFunc("POST /api/update/apply", s.admin(s.updateApply))
-	mux.HandleFunc("POST /api/update/restart", s.admin(s.updateRestart))
-	mux.HandleFunc("POST /api/update/rollback", s.admin(s.updateRollback))
+	mux.HandleFunc("POST /api/update/apply", s.admin(s.sensitive(s.updateApply)))
+	mux.HandleFunc("POST /api/update/restart", s.admin(s.sensitive(s.updateRestart)))
+	mux.HandleFunc("POST /api/update/rollback", s.admin(s.sensitive(s.updateRollback)))
 	mux.HandleFunc("POST /api/update/settings", s.admin(s.updateSettings))
 }
 
@@ -136,9 +139,9 @@ func (s *Server) workspaceRoutes(mux *http.ServeMux) {
 	// Making and re-making a workspace is the install's own business: creation becomes a member's when
 	// `can_create` is wired, and not before. Forgetting one is the room's owner's, not the install's: owning
 	// the machine does not mean reading, or ending, somebody's room (ADR 0034 §3, §6).
-	mux.HandleFunc("POST /api/workspaces", s.workspaceCreate)
-	mux.HandleFunc("POST /api/workspaces/{ws}/update", s.admin(s.workspaceUpdate))
-	mux.HandleFunc("POST /api/workspaces/{ws}/remove", s.workspaceRemove)
+	mux.HandleFunc("POST /api/workspaces", s.sensitive(s.workspaceCreate))
+	mux.HandleFunc("POST /api/workspaces/{ws}/update", s.admin(s.sensitive(s.workspaceUpdate)))
+	mux.HandleFunc("POST /api/workspaces/{ws}/remove", s.sensitive(s.workspaceRemove))
 	// A room's members: its owner invites and removes, and a guest may leave. The book is the edge's, so the
 	// address is checked against people.json here and not in control (ADR 0002).
 	mux.HandleFunc("POST /api/workspaces/{ws}/members", s.addMember)
@@ -167,6 +170,10 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /setup", s.page)
 	mux.HandleFunc("GET /setup/", s.page)
 	mux.HandleFunc("GET /setup/{step}", s.page)
+	mux.HandleFunc("GET /invite", s.page)
+	mux.HandleFunc("GET /invite/", s.page)
+	mux.HandleFunc("GET /reset", s.page)
+	mux.HandleFunc("GET /reset/", s.page)
 	mux.HandleFunc("GET /settings", s.page)
 	mux.HandleFunc("GET /settings/", s.page)
 	mux.HandleFunc("GET /workspaces", s.page)

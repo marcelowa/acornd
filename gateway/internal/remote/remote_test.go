@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,25 +20,19 @@ import (
 // fake is a Cloudflare account in memory. Every call is recorded, so a test can assert not only what was
 // created but that a second run created nothing at all.
 type fake struct {
-	calls      []string
-	tunnels    []Tunnel
-	records    []DNSRecord
-	idps       []IdentityProvider
-	groups     []Group
-	apps       []App
-	policies   []Policy
-	failOn     string
-	nextID     int
-	orgAccount string
-	ingress    string
-	hostname   string
-	teamDomain string
-	appIDP     string
+	calls     []string
+	tunnels   []Tunnel
+	records   []DNSRecord
+	failOn    string
+	deleteErr error
+	nextID    int
+	ingress   string
+	hostname  string
 	// visible is what the token can see, which is the question the setup screen asks before an apply.
 	visible []Zone
 }
 
-func newFake() *fake { return &fake{teamDomain: "team.cloudflareaccess.com"} }
+func newFake() *fake { return &fake{} }
 
 func (f *fake) id() string {
 	f.nextID++
@@ -58,6 +53,16 @@ func (f *fake) created() []string {
 		// Anything that changes the account, whatever its verb: a route written is as much a write as a
 		// tunnel created, and a helper that only knew about "create" would have missed it.
 		if strings.HasPrefix(call, "create") || strings.HasPrefix(call, "update") || strings.HasPrefix(call, "set") {
+			out = append(out, call)
+		}
+	}
+	return out
+}
+
+func (f *fake) deleted() []string {
+	out := make([]string, 0, len(f.calls))
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, "delete") {
 			out = append(out, call)
 		}
 	}
@@ -141,120 +146,55 @@ func (f *fake) CreateCNAME(_ context.Context, _, hostname, target string) (DNSRe
 	return record, nil
 }
 
-func (f *fake) IdentityProviders(context.Context, string) ([]IdentityProvider, error) {
-	if err := f.record("identityProviders"); err != nil {
-		return nil, err
+func (f *fake) DeleteAccessPolicy(_ context.Context, _, app, policy string) error {
+	if err := f.record("deleteAccessPolicy:" + app + ":" + policy); err != nil {
+		return err
 	}
-	return f.idps, nil
+	return f.deleteErr
 }
 
-func (f *fake) CreateOneTimePIN(context.Context, string) (IdentityProvider, error) {
-	if err := f.record("createOneTimePIN"); err != nil {
-		return IdentityProvider{}, err
+func (f *fake) DeleteAccessApp(_ context.Context, _, app string) error {
+	if err := f.record("deleteAccessApp:" + app); err != nil {
+		return err
 	}
-	provider := IdentityProvider{ID: f.id(), Type: "onetimepin"}
-	f.idps = append(f.idps, provider)
-	return provider, nil
+	return f.deleteErr
 }
 
-func (f *fake) AccessOrganization(_ context.Context, account string) (string, error) {
-	if err := f.record("accessOrganization"); err != nil {
-		return "", err
+func (f *fake) DeleteAccessGroup(_ context.Context, _, group string) error {
+	if err := f.record("deleteAccessGroup:" + group); err != nil {
+		return err
 	}
-	f.orgAccount = account
-	return f.teamDomain, nil
-}
-func (f *fake) AccessGroups(context.Context, string) ([]Group, error) {
-	if err := f.record("accessGroups"); err != nil {
-		return nil, err
-	}
-	return f.groups, nil
-}
-
-func (f *fake) CreateAccessGroup(_ context.Context, _, name string, emails []string) (Group, error) {
-	if err := f.record("createAccessGroup"); err != nil {
-		return Group{}, err
-	}
-	group := Group{ID: f.id(), Name: name, Emails: emails}
-	f.groups = append(f.groups, group)
-	return group, nil
-}
-
-func (f *fake) UpdateAccessGroup(_ context.Context, _, id, name string, emails []string) (Group, error) {
-	if err := f.record("updateAccessGroup"); err != nil {
-		return Group{}, err
-	}
-	for index := range f.groups {
-		if f.groups[index].ID == id {
-			f.groups[index].Name, f.groups[index].Emails = name, emails
-			return f.groups[index], nil
-		}
-	}
-	return Group{}, errors.New("no such group")
-}
-
-func (f *fake) AccessApps(context.Context, string) ([]App, error) {
-	if err := f.record("accessApps"); err != nil {
-		return nil, err
-	}
-	return f.apps, nil
-}
-
-func (f *fake) CreateAccessApp(_ context.Context, _, name, hostname, idp string) (App, error) {
-	if err := f.record("createAccessApp"); err != nil {
-		return App{}, err
-	}
-	f.appIDP = idp
-	app := App{ID: f.id(), Name: name, Domain: hostname, Audience: f.id()}
-	f.apps = append(f.apps, app)
-	return app, nil
-}
-
-func (f *fake) AccessPolicies(context.Context, string, string) ([]Policy, error) {
-	if err := f.record("accessPolicies"); err != nil {
-		return nil, err
-	}
-	return f.policies, nil
-}
-
-func (f *fake) CreateAccessPolicy(_ context.Context, _, app, group string) (Policy, error) {
-	if err := f.record("createAccessPolicy"); err != nil {
-		return Policy{}, err
-	}
-	policy := Policy{ID: f.id(), Name: "allow the group", Group: group}
-	f.policies = append(f.policies, policy)
-	return policy, nil
+	return f.deleteErr
 }
 
 func desired() Desired {
 	return Desired{Hostname: "testing.acornd.app", ZoneID: "zone", AccountID: "acc"}
 }
 
-// The first apply creates every piece, in the order the door needs them: the tunnel and its record, then the
-// way in, then who may come through.
-func TestTheFirstApplyCreatesEverything(t *testing.T) {
+// The first apply creates only what carries traffic to this machine: the tunnel, its ingress to this console,
+// and the proxied CNAME. No Cloudflare Access application, policy, group or identity provider is made.
+func TestTheFirstApplyCreatesOnlyTheTunnelRouteAndRecord(t *testing.T) {
 	api := newFake()
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, []string{"ana@example.com"})
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	want := []string{"createTunnel", "setTunnelIngress", "createCNAME", "createOneTimePIN", "createAccessGroup", "createAccessApp", "createAccessPolicy"}
+	want := []string{"createTunnel", "setTunnelIngress", "createCNAME"}
 	if got := api.created(); !reflect.DeepEqual(got, want) {
 		t.Errorf("created %v, want %v", got, want)
 	}
+	for _, call := range api.calls {
+		if strings.Contains(strings.ToLower(call), "access") && !strings.HasPrefix(call, "delete") {
+			t.Errorf("the apply made an Access call: %v", api.calls)
+		}
+	}
 	if !state.Ready() {
-		t.Errorf("state = %+v, want everything the door needs", state)
+		t.Errorf("state = %+v, want the tunnel and its record", state)
 	}
 	if state.TunnelToken != "token-for-"+state.TunnelID {
 		t.Errorf("the token was not kept: %q", state.TunnelToken)
 	}
-	if state.Audience == "" {
-		t.Error("the application's audience tag was not recorded, and an assertion is checked against it")
-	}
-	if api.appIDP != state.IdentityID {
-		t.Errorf("the application was made for provider %q, want the one this apply created (%q): a browser has to see the PIN form", api.appIDP, state.IdentityID)
-	}
-	if len(steps) != 8 {
+	if len(steps) != 3 {
 		t.Fatalf("%d steps, want one per piece", len(steps))
 	}
 	for _, step := range steps {
@@ -264,96 +204,30 @@ func TestTheFirstApplyCreatesEverything(t *testing.T) {
 	}
 }
 
-// The team domain is what the door's issuer and keys URL are made of, and the apply is what learns it: read
-// from the account, written beside the ids, and reported as a step of its own. The first run is the one that
-// found it; every run after keeps it (ADR 0036 §5).
-func TestTheApplyRecordsTheTeamDomain(t *testing.T) {
-	api := newFake()
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, []string{"ana@example.com"})
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if state.TeamDomain != "team.cloudflareaccess.com" {
-		t.Errorf("team domain = %q, want the account's", state.TeamDomain)
-	}
-	if api.orgAccount != "acc" {
-		t.Errorf("the team domain was read for account %q, want the one the zone named", api.orgAccount)
-	}
-	if !slices.Contains(api.calls, "accessOrganization") {
-		t.Errorf("the apply never asked the account for its team domain: %v", api.calls)
-	}
-	found := false
-	for _, step := range steps {
-		if step.Name == "team domain" {
-			found = step.Created && step.Detail == "team.cloudflareaccess.com"
-		}
-	}
-	if !found {
-		t.Errorf("the team domain was not reported as learned: %+v", steps)
-	}
-
-	// The second apply finds the same domain and keeps it, so a boot says nothing changed.
-	_, steps, err = (&Provisioner{API: api}).Apply(context.Background(), desired(), state, []string{"ana@example.com"})
-	if err != nil {
-		t.Fatalf("second apply: %v", err)
-	}
-	for _, step := range steps {
-		if step.Name == "team domain" && step.Created {
-			t.Errorf("the second apply reported the team domain as newly learned: %+v", step)
-		}
-	}
-}
-
-// The same file round-trips the domain through an apply and a write, because a boot reads it from there rather
-// than from four variables.
-func TestTheTeamDomainIsSavedWithTheRest(t *testing.T) {
-	dir := t.TempDir()
-	state, _, err := (&Provisioner{API: newFake()}).Apply(context.Background(), desired(), State{}, nil)
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if err := Save(dir, Setup{Desired: desired(), State: state}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if loaded.State.TeamDomain != "team.cloudflareaccess.com" {
-		t.Errorf("the saved state holds %q", loaded.State.TeamDomain)
-	}
-	if env := loaded.Env(); env["ACORND_IDENTITY_ISSUER"] != "https://team.cloudflareaccess.com" {
-		t.Errorf("a saved setup names no issuer: %v", env)
-	}
-}
-
 // The second apply is a no-op: it finds what the first one made and creates nothing. This is the property that
-// makes a reconciler safe to run at every boot.
+// makes a screen's Apply again safe.
 func TestASecondApplyCreatesNothing(t *testing.T) {
 	api := newFake()
 	provisioner := &Provisioner{API: api}
-	first, _, err := provisioner.Apply(context.Background(), desired(), State{}, []string{"ana@example.com"})
+	first, _, err := provisioner.Apply(context.Background(), desired(), State{}, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("first: %v", err)
 	}
 	api.calls = nil
 
-	second, steps, err := provisioner.Apply(context.Background(), desired(), first, []string{"ana@example.com"})
+	second, steps, err := provisioner.Apply(context.Background(), desired(), first, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("second: %v", err)
 	}
-	// The group is the one thing rewritten every time: it follows the book, so writing it again with the same
-	// addresses is how a change in the book is noticed at all. The route is read before it is written, so a
-	// second apply leaves it alone.
-	if got := api.created(); !reflect.DeepEqual(got, []string{"updateAccessGroup"}) {
-		t.Errorf("the second apply created %v, want only the group rewritten", got)
+	if got := api.created(); len(got) != 0 {
+		t.Errorf("the second apply created %v, want nothing", got)
 	}
 	for _, step := range steps {
-		if step.Created && step.Name != "access group" {
+		if step.Created {
 			t.Errorf("%s was created twice", step.Name)
 		}
 	}
-	if second.TunnelID != first.TunnelID || second.AppID != first.AppID {
+	if second.TunnelID != first.TunnelID || second.DNSRecordID != first.DNSRecordID {
 		t.Error("the second apply replaced what the first made")
 	}
 	if second.TunnelToken != first.TunnelToken {
@@ -364,44 +238,22 @@ func TestASecondApplyCreatesNothing(t *testing.T) {
 // A run that died halfway left its ids behind, and the next one picks up from the first thing it does not have.
 func TestAnApplyResumesFromTheIdsItWrote(t *testing.T) {
 	api := newFake()
-	prior := State{TunnelID: "t-existing", TunnelToken: "kept", DNSRecordID: "r-existing"}
+	prior := State{TunnelID: "t-existing", TunnelToken: "kept"}
 	api.tunnels = []Tunnel{{ID: "t-existing", Name: TunnelName}}
 	api.ingress, api.hostname = DefaultLocal, "testing.acornd.app"
-	api.records = []DNSRecord{{ID: "r-existing", Name: "testing.acornd.app", Type: "CNAME", Content: "t-existing.cfargotunnel.com"}}
 
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, nil)
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if got := api.created(); !reflect.DeepEqual(got, []string{"createOneTimePIN", "createAccessGroup", "createAccessApp", "createAccessPolicy"}) {
-		t.Errorf("created %v, want only what was missing", got)
+	if got := api.created(); !reflect.DeepEqual(got, []string{"createCNAME"}) {
+		t.Errorf("created %v, want only the missing record", got)
 	}
 	if state.TunnelToken != "kept" {
 		t.Errorf("the token was re-read when the record already had one: %q", state.TunnelToken)
 	}
-	if !steps[0].Created && steps[0].Name != "tunnel" {
+	if steps[0].Created || steps[0].Name != "tunnel" {
 		t.Errorf("the first step was %+v", steps[0])
-	}
-}
-
-// The group is the owners' list of people, so it is rewritten whenever that list changes rather than created
-// once and forgotten.
-func TestTheGroupFollowsTheBook(t *testing.T) {
-	api := newFake()
-	provisioner := &Provisioner{API: api}
-	first, _, err := provisioner.Apply(context.Background(), desired(), State{}, []string{"ana@example.com"})
-	if err != nil {
-		t.Fatalf("first: %v", err)
-	}
-	if len(api.groups) != 1 || !reflect.DeepEqual(api.groups[0].Emails, []string{"ana@example.com"}) {
-		t.Fatalf("the group does not hold the book: %+v", api.groups)
-	}
-
-	if _, _, err := provisioner.Apply(context.Background(), desired(), first, []string{"Ana@Example.com", "bo@example.com", " ana@example.com "}); err != nil {
-		t.Fatalf("second: %v", err)
-	}
-	if got := api.groups[0].Emails; !reflect.DeepEqual(got, []string{"ana@example.com", "bo@example.com"}) {
-		t.Errorf("the group holds %v, want the book lowercased, trimmed and without repeats", got)
 	}
 }
 
@@ -411,7 +263,7 @@ func TestASecondInstallMakesItsOwnTunnel(t *testing.T) {
 	api := newFake()
 	api.tunnels = []Tunnel{{ID: "shared", Name: TunnelName}}
 	api.hostname, api.ingress = "tests.acornd.app", DefaultLocal
-	state, _, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{TunnelID: "shared", Hostname: "testing.acornd.app", TunnelToken: "old"}, []string{"ana@example.com"})
+	state, _, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{TunnelID: "shared", Hostname: "testing.acornd.app", TunnelToken: "old"}, LegacyAccess{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +284,7 @@ func TestIngressIsRewrittenWhenTheHostnameDiffers(t *testing.T) {
 	api := newFake()
 	api.tunnels = []Tunnel{{ID: "t", Name: "acornd-testing"}}
 	api.hostname, api.ingress = "old.acornd.app", DefaultLocal
-	_, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{TunnelID: "t", Hostname: "testing.acornd.app", TunnelToken: "x"}, []string{"ana@example.com"})
+	_, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{TunnelID: "t", Hostname: "testing.acornd.app", TunnelToken: "x"}, LegacyAccess{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,32 +296,26 @@ func TestIngressIsRewrittenWhenTheHostnameDiffers(t *testing.T) {
 	}
 }
 
-// An account somebody configured by hand is adopted, not duplicated: a tunnel, an application and a group with
-// our names are ours, whatever made them.
+// An account somebody configured by hand is adopted, not duplicated: a tunnel, route and record with our names
+// are ours, whatever made them.
 func TestWhatAlreadyExistsIsAdopted(t *testing.T) {
 	api := newFake()
 	api.tunnels = []Tunnel{{ID: "made-by-hand", Name: "acornd-testing"}}
 	api.ingress, api.hostname = DefaultLocal, "testing.acornd.app"
 	api.records = []DNSRecord{{ID: "r-hand", Name: "testing.acornd.app", Type: "CNAME", Content: "made-by-hand.cfargotunnel.com"}}
-	api.idps = []IdentityProvider{{ID: "pin", Type: "onetimepin"}}
-	api.groups = []Group{{ID: "g-hand", Name: GroupName}}
-	api.apps = []App{{ID: "a-hand", Name: AppName, Domain: "testing.acornd.app", Audience: "aud-hand"}}
-	api.policies = []Policy{{ID: "p-hand", Group: "g-hand"}}
 
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, nil)
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if got := api.created(); !reflect.DeepEqual(got, []string{"updateAccessGroup"}) {
-		t.Errorf("created %v, want nothing but the group rewritten", got)
+	if got := api.created(); len(got) != 0 {
+		t.Errorf("created %v, want nothing: everything already existed", got)
 	}
-	if state.TunnelID != "made-by-hand" || state.AppID != "a-hand" || state.Audience != "aud-hand" || state.PolicyID != "p-hand" {
+	if state.TunnelID != "made-by-hand" || state.DNSRecordID != "r-hand" {
 		t.Errorf("state = %+v, want the ids that were already there", state)
 	}
 	for _, step := range steps {
-		// The group is rewritten and the team domain is learned: neither is a thing this account already had,
-		// and everything else was found rather than made.
-		if step.Created && step.Name != "access group" && step.Name != "team domain" {
+		if step.Created {
 			t.Errorf("%s was created although it existed", step.Name)
 		}
 	}
@@ -479,7 +325,7 @@ func TestWhatAlreadyExistsIsAdopted(t *testing.T) {
 func TestATunnelThatIsNotOursIsLeftAlone(t *testing.T) {
 	api := newFake()
 	api.tunnels = []Tunnel{{ID: "someone-elses", Name: "waisman-server"}}
-	if _, _, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, nil); err != nil {
+	if _, _, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if len(api.tunnels) != 2 {
@@ -491,25 +337,22 @@ func TestATunnelThatIsNotOursIsLeftAlone(t *testing.T) {
 // which step it was on.
 func TestAFailureKeepsWhatItHadAlreadyWritten(t *testing.T) {
 	api := newFake()
-	api.failOn = "createAccessApp"
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, nil)
+	api.failOn = "createCNAME"
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{})
 	if err == nil {
 		t.Fatal("a failing apply reported success")
 	}
-	if !strings.Contains(err.Error(), "access application") {
+	if !strings.Contains(err.Error(), "dns record") {
 		t.Errorf("err = %q, want the step named", err)
 	}
-	if state.TunnelID == "" || state.DNSRecordID == "" || state.GroupID == "" {
+	if state.TunnelID == "" || state.TunnelToken == "" {
 		t.Errorf("state = %+v, want everything written before the failure", state)
 	}
-	if state.AppID != "" {
+	if state.DNSRecordID != "" {
 		t.Errorf("the failed step recorded an id: %+v", state)
 	}
-	if state.TeamDomain == "" {
-		t.Error("the team domain was not recorded, and the door is made of it")
-	}
-	if len(steps) != 6 {
-		t.Errorf("%d steps reported, want the six that finished", len(steps))
+	if len(steps) != 2 {
+		t.Errorf("%d steps reported, want the two that finished", len(steps))
 	}
 }
 
@@ -523,7 +366,7 @@ func TestADesireThatIsNotOneIsRefused(t *testing.T) {
 		{Hostname: "testing.acornd.app", ZoneID: "z", AccountID: ""},
 	}
 	for _, desire := range cases {
-		if _, _, err := (&Provisioner{API: api}).Apply(context.Background(), desire, State{}, nil); err == nil {
+		if _, _, err := (&Provisioner{API: api}).Apply(context.Background(), desire, State{}, LegacyAccess{}); err == nil {
 			t.Errorf("%+v was accepted", desire)
 		}
 	}
@@ -639,79 +482,64 @@ func TestTheZonesCallNamesThePermissionItNeeded(t *testing.T) {
 	}
 }
 
-// The account's own login domain, read from the endpoint that has always held it: the apply no longer asks a
-// person for a value Cloudflare already knows.
-func TestTheAccountNamesItsTeamDomain(t *testing.T) {
+// The cleanup uses the apply token to delete only the recorded Access pieces, in order, and never logs the token
+// in its refusal. A resource already gone is already cleaned.
+func TestTheClientDeletesRecordedAccessResources(t *testing.T) {
+	var requests []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/accounts/acc/access/organizations" {
+		if r.Header.Get("Authorization") != "Bearer apply-token" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+			return
+		}
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/missing") {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = w.Write([]byte(`{"success":true,"result":{"auth_domain":"acornd.cloudflareaccess.com"}}`))
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	domain, err := (&Client{Token: "t", Base: server.URL}).AccessOrganization(context.Background(), "acc")
-	if err != nil {
-		t.Fatalf("organization: %v", err)
+	client := &Client{Token: "apply-token", Base: server.URL}
+	if err := client.DeleteAccessPolicy(context.Background(), "acc", "app-1", "policy-1"); err != nil {
+		t.Fatalf("delete policy: %v", err)
 	}
-	if domain != "acornd.cloudflareaccess.com" {
-		t.Errorf("domain = %q", domain)
+	if err := client.DeleteAccessApp(context.Background(), "acc", "app-1"); err != nil {
+		t.Fatalf("delete app: %v", err)
 	}
-}
+	if err := client.DeleteAccessGroup(context.Background(), "acc", "group-1"); err != nil {
+		t.Fatalf("delete group: %v", err)
+	}
+	if err := client.DeleteAccessGroup(context.Background(), "acc", "missing"); err != nil {
+		t.Fatalf("an already absent group is already clean: %v", err)
+	}
+	want := []string{
+		"DELETE /accounts/acc/access/apps/app-1/policies/policy-1",
+		"DELETE /accounts/acc/access/apps/app-1",
+		"DELETE /accounts/acc/access/groups/group-1",
+		"DELETE /accounts/acc/access/groups/missing",
+	}
+	if !reflect.DeepEqual(requests, want) {
+		t.Errorf("requests = %v, want %v", requests, want)
+	}
 
-// A group is a list of include rules, one per address: what is read back is what was written.
-func TestAGroupIsAListOfAddresses(t *testing.T) {
-	var posted map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&posted)
-		_, _ = w.Write([]byte(`{"success":true,"result":{"id":"g1","name":"acornd","include":[{"email":{"email":"ana@example.com"}},{"email":{"email":"bo@example.com"}}]}}`))
-	}))
-	defer server.Close()
-	group, err := (&Client{Token: "t", Base: server.URL}).CreateAccessGroup(context.Background(), "acc", GroupName, []string{"ana@example.com", "bo@example.com"})
-	if err != nil {
-		t.Fatalf("create: %v", err)
+	denied := &Client{Token: "pasted-secret", Base: server.URL}
+	err := denied.DeleteAccessApp(context.Background(), "acc", "app-1")
+	if err == nil {
+		t.Fatal("a refused cleanup reported success")
 	}
-	if !reflect.DeepEqual(group.Emails, []string{"ana@example.com", "bo@example.com"}) {
-		t.Errorf("group = %+v", group)
-	}
-	include, _ := posted["include"].([]any)
-	if len(include) != 2 {
-		t.Errorf("posted %v, want one rule per address", posted)
-	}
-}
-
-// The application is the door's own settings: a session of a month, which is Access's ceiling, and the one-time
-// PIN as the only identity provider — so a browser is asked for an address rather than offered a picker. A
-// browser off the policy is still refused, which is what the policy is for (ADR 0036 §6).
-func TestTheAccessAppIsAMonthAndThePINIsTheOnlyWayIn(t *testing.T) {
-	var posted map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&posted)
-		_, _ = w.Write([]byte(`{"success":true,"result":{"id":"a1","name":"acornd","domain":"console.example.com","aud":"aud-1"}}`))
-	}))
-	defer server.Close()
-	if _, err := (&Client{Token: "t", Base: server.URL}).CreateAccessApp(context.Background(), "acc", AppName, "console.example.com", "idp-1"); err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	if posted["session_duration"] != "720h" {
-		t.Errorf("session_duration = %v, want 720h (a month is written as hours; the API refused \"1mo\")", posted["session_duration"])
-	}
-	if posted["auto_redirect_to_identity"] != true {
-		t.Errorf("auto_redirect_to_identity = %v, want true", posted["auto_redirect_to_identity"])
-	}
-	if got, _ := posted["allowed_idps"].([]any); !reflect.DeepEqual(got, []any{"idp-1"}) {
-		t.Errorf("allowed_idps = %v, want only the one-time PIN", posted["allowed_idps"])
+	if strings.Contains(err.Error(), "pasted-secret") {
+		t.Errorf("the refusal leaked the token: %v", err)
 	}
 }
 
 // The setup file is the record: it holds the tunnel's token, so it is 0600, and it is written whole so a crash
-// leaves either the old state or the new one.
+// leaves either the old state or the new one. The Cloudflare API token is never written to it.
 func TestTheSetupIsAFileWithItsToken(t *testing.T) {
 	dir := t.TempDir()
 	setup := Setup{
-		Desired:  Desired{Hostname: "testing.acornd.app", ZoneID: "z", AccountID: "a"},
-		State:    State{TunnelID: "t", TunnelToken: "secret", AppID: "app", Audience: "aud", TeamDomain: "team.cloudflareaccess.com"},
-		APIToken: "api-token",
+		Desired: Desired{Hostname: "testing.acornd.app", ZoneID: "z", AccountID: "a"},
+		State:   State{TunnelID: "t", TunnelToken: "secret", DNSRecordID: "dns"},
 	}
 	if err := Save(dir, setup, time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("save: %v", err)
@@ -727,20 +555,67 @@ func TestTheSetupIsAFileWithItsToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if loaded.State.TunnelToken != "secret" || loaded.Desired.Hostname != "testing.acornd.app" || loaded.APIToken != "api-token" {
+	if loaded.State.TunnelToken != "secret" || loaded.Desired.Hostname != "testing.acornd.app" {
 		t.Errorf("loaded = %+v", loaded)
-	}
-	if loaded.State.TeamDomain != "team.cloudflareaccess.com" {
-		t.Errorf("the team domain did not survive the file: %+v", loaded.State)
-	}
-	if payload, err := os.ReadFile(filepath.Join(dir, "remote.json")); err != nil || !strings.Contains(string(payload), `"team_domain"`) {
-		t.Errorf("the file does not name the team domain it holds (%v): %s", err, payload)
 	}
 	if loaded.Updated != "2026-10-30T12:00:00Z" {
 		t.Errorf("updated = %q", loaded.Updated)
 	}
 	if !loaded.State.Ready() {
-		t.Error("a setup with a tunnel, an app and an audience is not ready")
+		t.Error("a setup with a tunnel, its token and its record is not ready")
+	}
+	payload, err := os.ReadFile(filepath.Join(dir, "remote.json"))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	for _, forbidden := range []string{"api_token", "app_id", "policy_id", "group_id", "identity_provider_id", "audience", "team_domain"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Errorf("remote.json still writes %q: %s", forbidden, payload)
+		}
+	}
+}
+
+// An old remote.json written before Access was removed loads without error. Its Access ids are kept only in
+// memory for the next apply to remove, and the next save drops them, the audience, the team domain and the
+// stored API token.
+func TestAnOldRemoteFileWithAccessFieldsLoadsAndIsCleaned(t *testing.T) {
+	dir := t.TempDir()
+	old := `{
+  "desired": {"hostname": "testing.acornd.app", "zone_id": "zone", "account_id": "acc"},
+  "state": {
+    "hostname": "testing.acornd.app", "zone_id": "zone", "account_id": "acc",
+    "tunnel_id": "tunnel-1", "tunnel_token": "tunnel-secret", "dns_record_id": "record-1",
+    "identity_provider_id": "idp-1", "group_id": "group-1", "app_id": "app-1",
+    "audience": "aud-1", "policy_id": "policy-1", "team_domain": "team.cloudflareaccess.com"
+  },
+  "api_token": "old-api-token",
+  "updated": "2026-10-30T12:00:00Z"
+}`
+	if err := os.WriteFile(filepath.Join(dir, "remote.json"), []byte(old), 0o600); err != nil {
+		t.Fatalf("write old file: %v", err)
+	}
+	loaded, err := Load(dir)
+	if err != nil {
+		t.Fatalf("an old file with Access fields did not load: %v", err)
+	}
+	if loaded.Desired.Hostname != "testing.acornd.app" || loaded.State.TunnelID != "tunnel-1" || loaded.State.TunnelToken != "tunnel-secret" {
+		t.Errorf("the tunnel setup was lost: %+v", loaded)
+	}
+	want := LegacyAccess{AppID: "app-1", PolicyID: "policy-1", GroupID: "group-1"}
+	if loaded.Legacy != want {
+		t.Errorf("legacy ids = %+v, want %+v", loaded.Legacy, want)
+	}
+	if err := Save(dir, loaded, time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	payload, err := os.ReadFile(filepath.Join(dir, "remote.json"))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	for _, forbidden := range []string{"api_token", "old-api-token", "app_id", "policy_id", "group_id", "identity_provider_id", "audience", "team_domain"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Errorf("the rewritten remote.json still holds %q: %s", forbidden, payload)
+		}
 	}
 }
 
@@ -767,45 +642,12 @@ func TestASetupThatCannotBeReadIsReported(t *testing.T) {
 	}
 }
 
-// The four values the door needs, derived from the audience and the team's domain, so nobody has to remember
-// what the certs URL is. The scheme is part of the issuer: a claim is compared against it byte for byte, and a
-// bare host there is a door that refuses every assertion the edge signs (ADR 0036 §5).
-func TestTheSetupNamesTheIdentityConfiguration(t *testing.T) {
-	setup := Setup{State: State{Audience: "aud-1", TeamDomain: "team.cloudflareaccess.com/"}}
-	env := setup.Env()
-	for name, want := range map[string]string{
-		"ACORND_IDENTITY":          "access",
-		"ACORND_IDENTITY_AUDIENCE": "aud-1",
-		"ACORND_IDENTITY_ISSUER":   "https://team.cloudflareaccess.com",
-		"ACORND_IDENTITY_KEYS":     "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-	} {
-		if env[name] != want {
-			t.Errorf("%s = %q, want %q", name, env[name], want)
-		}
-	}
-}
-
-// A half-finished apply has no team domain, so there is no issuer to compare and no certs URL to fetch. The
-// values are empty rather than the strings "https://" and "https:///cdn-cgi/access/certs", which would be a
-// door built out of nothing.
-func TestASetupWithNoTeamDomainNamesNoIssuer(t *testing.T) {
-	env := (Setup{State: State{Audience: "aud-1"}}).Env()
-	if env["ACORND_IDENTITY_AUDIENCE"] != "aud-1" {
-		t.Errorf("the audience was dropped: %q", env["ACORND_IDENTITY_AUDIENCE"])
-	}
-	for _, name := range []string{"ACORND_IDENTITY_ISSUER", "ACORND_IDENTITY_KEYS"} {
-		if env[name] != "" {
-			t.Errorf("%s = %q, want empty while there is no team domain", name, env[name])
-		}
-	}
-}
-
 // A tunnel that exists and goes nowhere is a door into a wall: the route is written on the first apply, left
 // alone when it already points at this console, and rewritten when the console moves.
 func TestTheTunnelIsPointedAtThisConsole(t *testing.T) {
 	api := newFake()
 	provisioner := &Provisioner{API: api}
-	state, steps, err := provisioner.Apply(context.Background(), desired(), State{}, []string{"ana@example.com"})
+	state, steps, err := provisioner.Apply(context.Background(), desired(), State{}, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -825,7 +667,7 @@ func TestTheTunnelIsPointedAtThisConsole(t *testing.T) {
 	// Pointed somewhere else, the next apply moves it.
 	desire := desired()
 	desire.Local = "http://127.0.0.1:9000"
-	if _, steps, err := provisioner.Apply(context.Background(), desire, state, []string{"ana@example.com"}); err != nil {
+	if _, steps, err := provisioner.Apply(context.Background(), desire, state, LegacyAccess{}); err != nil {
 		t.Fatalf("second apply: %v", err)
 	} else if steps[1].Name != "ingress" || !steps[1].Created {
 		t.Errorf("the route was not rewritten: %+v", steps)
@@ -845,7 +687,7 @@ func TestARecordPointingAtAnotherTunnelIsRepointed(t *testing.T) {
 	api.records = []DNSRecord{{ID: "r-existing", Name: "console.example.com", Type: "CNAME", Content: "t-gone.cfargotunnel.com"}}
 	prior := State{TunnelID: "t-existing", TunnelToken: "kept", DNSRecordID: "r-existing"}
 
-	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, []string{"ana@example.com"})
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, LegacyAccess{})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -866,5 +708,411 @@ func TestARecordPointingAtAnotherTunnelIsRepointed(t *testing.T) {
 	}
 	if strings.Contains(calls, "createCNAME") {
 		t.Errorf("the apply made a second record: %v", api.created())
+	}
+}
+
+// An apply on an old file removes the recorded Access application, policy and group with the token it was
+// given, in dependency order, and makes nothing new for Access.
+func TestAnApplyCleansTheOldAccessResources(t *testing.T) {
+	api := newFake()
+	api.tunnels = []Tunnel{{ID: "t-1", Name: "acornd-testing"}}
+	api.ingress, api.hostname = DefaultLocal, "testing.acornd.app"
+	api.records = []DNSRecord{{ID: "r-1", Name: "testing.acornd.app", Type: "CNAME", Content: "t-1.cfargotunnel.com"}}
+	prior := State{TunnelID: "t-1", TunnelToken: "kept", DNSRecordID: "r-1"}
+	legacy := LegacyAccess{AppID: "app-1", PolicyID: "policy-1", GroupID: "group-1"}
+
+	_, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, legacy)
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	wantDeletes := []string{
+		"deleteAccessPolicy:app-1:policy-1",
+		"deleteAccessApp:app-1",
+		"deleteAccessGroup:group-1",
+	}
+	if got := api.deleted(); !reflect.DeepEqual(got, wantDeletes) {
+		t.Errorf("deleted %v, want %v", got, wantDeletes)
+	}
+	if got := api.created(); len(got) != 0 {
+		t.Errorf("the apply created %v while migrating an unchanged tunnel", got)
+	}
+	var cleanup *Step
+	for index := range steps {
+		if steps[index].Name == "access cleanup" {
+			cleanup = &steps[index]
+		}
+		if steps[index].Name == "manual step" {
+			t.Errorf("cleanup that worked reported a manual step: %+v", steps[index])
+		}
+	}
+	if cleanup == nil {
+		t.Errorf("the cleanup was not reported: %+v", steps)
+	}
+}
+
+// When the token cannot remove the old Access resources, the tunnel apply still succeeds and carries the one
+// clear manual sentence with the Cloudflare dashboard path.
+func TestCleanupRefusalKeepsTheApplyAndPrintsTheManualStep(t *testing.T) {
+	api := newFake()
+	api.deleteErr = errors.New("the call DELETE was refused: it needs Access permissions")
+	api.tunnels = []Tunnel{{ID: "t-1", Name: "acornd-testing"}}
+	api.ingress, api.hostname = DefaultLocal, "testing.acornd.app"
+	api.records = []DNSRecord{{ID: "r-1", Name: "testing.acornd.app", Type: "CNAME", Content: "t-1.cfargotunnel.com"}}
+	prior := State{TunnelID: "t-1", TunnelToken: "kept", DNSRecordID: "r-1"}
+	legacy := LegacyAccess{AppID: "app-1", PolicyID: "policy-1", GroupID: "group-1"}
+
+	state, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), prior, legacy)
+	if err != nil {
+		t.Fatalf("a token without Access permission failed the tunnel apply: %v", err)
+	}
+	if state.TunnelID != "t-1" || state.DNSRecordID != "r-1" {
+		t.Errorf("state = %+v", state)
+	}
+	if got := api.deleted(); !reflect.DeepEqual(got, []string{"deleteAccessPolicy:app-1:policy-1"}) {
+		t.Errorf("cleanup kept going after the first refusal: %v", got)
+	}
+	manual := 0
+	for _, step := range steps {
+		if step.Name == "manual step" {
+			manual++
+			if step.Detail != ManualAccessCleanup {
+				t.Errorf("manual step detail = %q, want the one sentence", step.Detail)
+			}
+			for _, want := range []string{"Cloudflare dashboard", "Zero Trust", "Access → Applications", "Access → Groups"} {
+				if !strings.Contains(step.Detail, want) {
+					t.Errorf("the manual sentence does not name %q: %q", want, step.Detail)
+				}
+			}
+		}
+	}
+	if manual != 1 {
+		t.Errorf("manual steps = %d, want one: %+v", manual, steps)
+	}
+}
+
+// A different token for the cleanup is the one from the current apply; the cleanup never touches an account
+// that has no recorded Access ids.
+func TestAnApplyWithoutLegacyIdsMakesNoCleanupCall(t *testing.T) {
+	api := newFake()
+	if _, _, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if got := api.deleted(); len(got) != 0 {
+		t.Errorf("a fresh apply called cleanup: %v", got)
+	}
+}
+
+// The Cloudflare client makes exactly the tunnel and DNS calls an apply needs, with the token in the
+// Authorization header, and every failure is returned rather than swallowed.
+func TestTheClientMakesTheTunnelAndDNSRequests(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer api-token" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+			return
+		}
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/accounts/acc/cfd_tunnel":
+			_, _ = w.Write([]byte(`{"success":true,"result":[{"id":"t1","name":"acornd-console"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/accounts/acc/cfd_tunnel":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["name"] != "acornd-console" || body["config_src"] != "cloudflare" {
+				t.Errorf("create tunnel body = %v", body)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"result":{"id":"t1","name":"acornd-console"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/accounts/acc/cfd_tunnel/t1/token":
+			_, _ = w.Write([]byte(`{"success":true,"result":"tunnel-token"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/accounts/acc/cfd_tunnel/t1/configurations":
+			_, _ = w.Write([]byte(`{"success":true,"result":{"config":{"ingress":[{"hostname":"console.example.com","service":"http://127.0.0.1:7777"}]}}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/accounts/acc/cfd_tunnel/t1/configurations":
+			var body struct {
+				Config struct {
+					Ingress []map[string]string `json:"ingress"`
+				} `json:"config"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Config.Ingress) != 2 || body.Config.Ingress[0]["hostname"] != "console.example.com" || body.Config.Ingress[1]["service"] != "http_status:404" {
+				t.Errorf("ingress body = %+v", body)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"result":{}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone/dns_records":
+			_, _ = w.Write([]byte(`{"success":true,"result":[{"id":"r1","name":"console.example.com","type":"CNAME","content":"t1.cfargotunnel.com"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/zones/zone/dns_records":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["type"] != "CNAME" || body["proxied"] != true {
+				t.Errorf("create record body = %v", body)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"result":{"id":"r1","name":"console.example.com","type":"CNAME","content":"t1.cfargotunnel.com"}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/zones/zone/dns_records/r1":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["proxied"] != true || body["content"] != "t1.cfargotunnel.com" {
+				t.Errorf("update record body = %v", body)
+			}
+			_, _ = w.Write([]byte(`{"success":true,"result":{"id":"r1","name":"console.example.com","type":"CNAME","content":"t1.cfargotunnel.com"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := &Client{Token: "api-token", Base: server.URL}
+	ctx := context.Background()
+	tunnels, err := client.Tunnels(ctx, "acc")
+	if err != nil || len(tunnels) != 1 || tunnels[0].ID != "t1" {
+		t.Fatalf("tunnels = %+v, err = %v", tunnels, err)
+	}
+	if created, err := client.CreateTunnel(ctx, "acc", "acornd-console"); err != nil || created.ID != "t1" {
+		t.Fatalf("create tunnel = %+v, err = %v", created, err)
+	}
+	if token, err := client.TunnelToken(ctx, "acc", "t1"); err != nil || token != "tunnel-token" {
+		t.Fatalf("token = %q, err = %v", token, err)
+	}
+	if route, err := client.TunnelRoute(ctx, "acc", "t1"); err != nil || route.Hostname != "console.example.com" {
+		t.Fatalf("route = %+v, err = %v", route, err)
+	}
+	if err := client.SetTunnelIngress(ctx, "acc", "t1", "console.example.com", DefaultLocal); err != nil {
+		t.Fatalf("ingress: %v", err)
+	}
+	records, err := client.DNSRecords(ctx, "zone", "console.example.com")
+	if err != nil || len(records) != 1 || records[0].ID != "r1" {
+		t.Fatalf("records = %+v, err = %v", records, err)
+	}
+	if created, err := client.CreateCNAME(ctx, "zone", "console.example.com", "t1.cfargotunnel.com"); err != nil || created.ID != "r1" {
+		t.Fatalf("create cname = %+v, err = %v", created, err)
+	}
+	if updated, err := client.UpdateCNAME(ctx, "zone", records[0], "t1.cfargotunnel.com"); err != nil || updated.Content != "t1.cfargotunnel.com" {
+		t.Fatalf("update cname = %+v, err = %v", updated, err)
+	}
+	if len(requests) != 8 {
+		t.Errorf("requests = %v, want 8", requests)
+	}
+}
+
+// A failing Cloudflare call is returned by every client method, so an apply stops and names the step instead of
+// treating a failed response as an empty account.
+func TestEveryClientCallReturnsAFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1,"message":"boom"}]}`))
+	}))
+	defer server.Close()
+	client := &Client{Token: "t", Base: server.URL}
+	ctx := context.Background()
+	calls := map[string]func() error{
+		"zones":   func() error { _, err := client.Zones(ctx); return err },
+		"tunnels": func() error { _, err := client.Tunnels(ctx, "acc"); return err },
+		"create tunnel": func() error {
+			_, err := client.CreateTunnel(ctx, "acc", "name")
+			return err
+		},
+		"token": func() error { _, err := client.TunnelToken(ctx, "acc", "t"); return err },
+		"route": func() error { _, err := client.TunnelRoute(ctx, "acc", "t"); return err },
+		"ingress": func() error {
+			return client.SetTunnelIngress(ctx, "acc", "t", "h", "s")
+		},
+		"records": func() error { _, err := client.DNSRecords(ctx, "z", "h"); return err },
+		"create cname": func() error {
+			_, err := client.CreateCNAME(ctx, "z", "h", "target")
+			return err
+		},
+		"update cname": func() error {
+			_, err := client.UpdateCNAME(ctx, "z", DNSRecord{ID: "r", Name: "h"}, "target")
+			return err
+		},
+		"zone by name": func() error { _, err := client.ZoneByName(ctx, "a.app"); return err },
+		"delete policy": func() error {
+			return client.DeleteAccessPolicy(ctx, "acc", "app", "policy")
+		},
+		"delete app":   func() error { return client.DeleteAccessApp(ctx, "acc", "app") },
+		"delete group": func() error { return client.DeleteAccessGroup(ctx, "acc", "group") },
+	}
+	for name, call := range calls {
+		if err := call(); err == nil {
+			t.Errorf("%s reported success on a 500", name)
+		}
+	}
+}
+
+// send carries transport and reading failures back to the caller; answer reports a malformed result.
+func TestTheClientReportsTransportAndDecodeFailures(t *testing.T) {
+	client := &Client{Token: "t", Base: "://bad"}
+	if _, err := client.Tunnels(context.Background(), "acc"); err == nil {
+		t.Error("an invalid base URL reported success")
+	}
+	client = &Client{Token: "t", Base: "http://example.invalid", HTTP: &http.Client{Transport: failingTransport{status: http.StatusOK, body: failingReader{}}}}
+	if _, err := client.Tunnels(context.Background(), "acc"); err == nil {
+		t.Error("an unreadable response body reported success")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"result":"not a list"}`))
+	}))
+	defer server.Close()
+	if _, err := (&Client{Token: "t", Base: server.URL}).Tunnels(context.Background(), "acc"); err == nil {
+		t.Error("a malformed result reported success")
+	}
+}
+
+type failingTransport struct {
+	status int
+	body   io.Reader
+	err    error
+}
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &http.Response{StatusCode: f.status, Body: io.NopCloser(f.body)}, nil
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+// A server that never answers is a transport error from send, not an empty account.
+func TestATransportErrorIsReturned(t *testing.T) {
+	client := &Client{Token: "t", Base: "http://example.invalid", HTTP: &http.Client{Transport: failingTransport{err: errors.New("connection refused")}}}
+	if _, err := client.Tunnels(context.Background(), "acc"); err == nil {
+		t.Fatal("a transport error reported success")
+	}
+}
+
+// An account with an old remote.json whose Access field has the wrong JSON type still loads; the bad id is
+// ignored rather than making the tunnel record unusable.
+func TestAnOldFileWithAnUnreadableLegacyFieldStillLoads(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"desired":{"hostname":"console.example.com","zone_id":"z","account_id":"a"},"state":{"tunnel_id":"t","tunnel_token":"tok","app_id":42}}`
+	if err := os.WriteFile(filepath.Join(dir, "remote.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := Load(dir)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if setup.Desired.Hostname != "console.example.com" || !setup.Legacy.Empty() {
+		t.Errorf("setup = %+v", setup)
+	}
+}
+
+// Saving needs an install folder, and a cleanup with an orphan policy is a manual step rather than a false success.
+func TestSaveNeedsAFolderAndAnOrphanPolicyIsManual(t *testing.T) {
+	if err := Save("", Setup{}, time.Now()); err == nil {
+		t.Fatal("Save with no folder reported success")
+	}
+	api := newFake()
+	if _, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{PolicyID: "orphan"}); err != nil {
+		t.Fatalf("apply: %v", err)
+	} else if len(steps) == 0 || steps[0].Name != "manual step" {
+		t.Errorf("steps = %+v, want the manual step first", steps)
+	}
+	// An API that does not offer access cleanup still cleans nothing and asks for the manual step.
+	wrapped := struct{ API }{newFake()}
+	if _, steps, err := (&Provisioner{API: wrapped}).Apply(context.Background(), desired(), State{}, LegacyAccess{AppID: "a", PolicyID: "p", GroupID: "g"}); err != nil {
+		t.Fatalf("apply: %v", err)
+	} else if len(steps) == 0 || steps[0].Name != "manual step" {
+		t.Errorf("steps = %+v, want the manual step first", steps)
+	}
+}
+
+// Every step's Cloudflare failure is named and stops the apply before the next piece.
+func TestEveryApplyStepReportsItsFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		failOn string
+		setup  func(*fake)
+		desire Desired
+		want   string
+	}{
+		{name: "listing tunnels", failOn: "tunnels", want: "listing tunnels"},
+		{name: "creating tunnel", failOn: "createTunnel", want: "creating the tunnel"},
+		{name: "reading token", failOn: "tunnelToken", want: "reading the tunnel's token"},
+		{name: "reading route", failOn: "tunnelRoute", want: "reading the tunnel's route"},
+		{name: "listing records", failOn: "dnsRecords", want: "listing dns records"},
+		{name: "updating record", failOn: "updateCNAME", want: "pointing the dns record", setup: func(f *fake) {
+			f.tunnels = []Tunnel{{ID: "t", Name: "acornd-console"}}
+			f.hostname, f.ingress = "console.example.com", DefaultLocal
+			f.records = []DNSRecord{{ID: "r", Name: "console.example.com", Type: "CNAME", Content: "gone.cfargotunnel.com"}}
+		}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			api := newFake()
+			if test.setup != nil {
+				test.setup(api)
+			}
+			api.failOn = test.failOn
+			desire := desired()
+			if test.name == "reading token" || test.name == "listing records" || test.name == "updating record" {
+				desire.Hostname = "console.example.com"
+			}
+			_, _, err := (&Provisioner{API: api}).Apply(context.Background(), desire, State{}, LegacyAccess{})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("err = %v, want it to name %q", err, test.want)
+			}
+		})
+	}
+}
+
+// Cleanup stops on the first refused delete, leaving the manual step, and a failure to save remote.json is
+// returned rather than hidden.
+func TestCleanupStopsAtEachRefusedDeleteAndSaveReportsFailure(t *testing.T) {
+	for _, failOn := range []string{"deleteAccessPolicy", "deleteAccessApp", "deleteAccessGroup"} {
+		t.Run(failOn, func(t *testing.T) {
+			api := newFake()
+			api.failOn = failOn
+			_, steps, err := (&Provisioner{API: api}).Apply(context.Background(), desired(), State{}, LegacyAccess{AppID: "a", PolicyID: "p", GroupID: "g"})
+			if err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			if len(steps) == 0 || steps[0].Name != "manual step" || steps[0].Detail != ManualAccessCleanup {
+				t.Errorf("steps = %+v, want the manual step", steps)
+			}
+		})
+	}
+	file := filepath.Join(t.TempDir(), "not-a-folder")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(file, Setup{Desired: desired()}, time.Now()); err == nil {
+		t.Error("Save into a path that is not a folder reported success")
+	}
+}
+
+// An old remote.json that is a directory is an error; a hostname with characters outside a tunnel name, or a
+// long transport error, still produce a clear answer.
+func TestOddRecordsAndNamesAreHandled(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "remote.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil {
+		t.Error("remote.json that is a folder loaded")
+	}
+	if got := tunnelNameFor("bad_name.example.com"); got != "acornd-bad-name" {
+		t.Errorf("tunnelNameFor = %q", got)
+	}
+	if got := tunnelNameFor("_"); got != TunnelName {
+		t.Errorf("tunnelNameFor(_) = %q, want the fallback", got)
+	}
+	if shortError(errors.New(strings.Repeat("x", 140))) == strings.Repeat("x", 140) {
+		t.Error("shortError did not shorten a long error")
+	}
+	// A tunnel with no configuration has no route yet.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"result":{"config":null}}`))
+	}))
+	defer server.Close()
+	route, err := (&Client{Token: "t", Base: server.URL}).TunnelRoute(context.Background(), "acc", "t")
+	if err != nil || route != (Route{}) {
+		t.Errorf("empty route = %+v, err = %v", route, err)
+	}
+	// A hostname with a hyphen is a valid label.
+	if _, err := Hostname("my-console.acornd.app", "acornd.app"); err != nil {
+		t.Errorf("a hyphenated hostname was refused: %v", err)
 	}
 }

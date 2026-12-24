@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use reqwest::blocking::multipart::{Form, Part};
 use reqwest::blocking::{Client as HttpClient, Response};
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_DISPOSITION, COOKIE, SET_COOKIE};
+use reqwest::header::{ACCEPT, CONTENT_DISPOSITION, COOKIE, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -27,19 +27,49 @@ pub const STREAM_LAZY_QUERY: &str = "pages=1";
 
 /// Paths are normalised into these constants/builders so a protocol rename is one edit here.
 pub const SESSION_PATH: &str = "/api/session";
+pub const SESSION_TOKEN_PATH: &str = "/api/session/token";
+pub const SESSION_VERIFY_PATH: &str = "/api/session/verify";
+pub const SESSION_DEVICES_PATH: &str = "/api/session/devices";
+pub const SESSION_SIGN_OUT_ALL_PATH: &str = "/api/session/sign-out-all";
+pub const ACCOUNT_PASSWORD_PATH: &str = "/api/account/password";
+pub const LINKS_REDEEM_PATH: &str = "/api/links/redeem";
 pub const WORKSPACES_PATH: &str = "/api/workspaces";
 pub const SESSION_COOKIE: &str = "acornd_session";
 pub const SETUP_CLAIM_PATH: &str = "/api/setup/claim";
+/// The device client this shell reports for its own login sessions (display metadata only).
+pub const DESKTOP_CLIENT: &str = "desktop";
+/// The machine-readable refusal a sensitive route answers with when step-up is stale.
+pub const STEP_UP_REQUIRED: &str = "step_up_required";
 
-/// A non-2xx answer from the gateway, carrying the status and the sentence the gateway wrote.
+/// A non-2xx answer from the gateway, carrying the status, the optional machine-readable code
+/// the gateway wrote in a JSON error body, and the sentence for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpError {
     pub status: u16,
+    pub code: Option<String>,
     pub message: String,
+}
+
+impl HttpError {
+    /// The machine-readable code a step-up refusal or another JSON error carries.
+    pub fn code(&self) -> Option<&str> {
+        self.code.as_deref()
+    }
 }
 
 impl fmt::Display for HttpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Shell methods return String errors to Tauri. A step-up refusal carries its code and
+        // status in a stable JSON envelope so bridgeTauri can rebuild a structured error for
+        // slice 6c's dialog; every other error keeps the gateway's sentence unchanged.
+        if self.code.as_deref() == Some(STEP_UP_REQUIRED) {
+            let encoded = json!({
+                "error": STEP_UP_REQUIRED,
+                "status": self.status,
+                "message": self.message,
+            });
+            return write!(f, "{encoded}");
+        }
         if self.message.is_empty() {
             write!(f, "gateway: status {}", self.status)
         } else {
@@ -99,11 +129,12 @@ pub struct SessionInfo {
     pub email: String,
     #[serde(default)]
     pub signed_in: bool,
+    #[serde(default)]
+    pub verified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Credential {
-    Token(String),
     Cookie(String),
     Anonymous,
 }
@@ -118,12 +149,8 @@ pub struct Client {
 }
 
 impl Client {
-    /// Build a client for an install address and install token.
-    pub fn new(base_url: &str, token: &str) -> Self {
-        Self::build(base_url, Credential::Token(token.trim().to_string()))
-    }
-
-    /// Build a client that sends the session cookie a claim minted instead of an install token.
+    /// Build a client that sends the device session cookie stored in the keychain. Normal desktop
+    /// requests are cookie-authenticated; the install token is only exchanged at login.
     pub fn with_cookie(base_url: &str, cookie_value: &str) -> Self {
         Self::build(
             base_url,
@@ -163,12 +190,6 @@ impl Client {
         request: reqwest::blocking::RequestBuilder,
     ) -> Result<reqwest::blocking::RequestBuilder, GatewayError> {
         match &self.credential {
-            Credential::Token(token) => {
-                if token.is_empty() {
-                    return Err(GatewayError::NoToken);
-                }
-                Ok(request.header(AUTHORIZATION, format!("Bearer {token}")))
-            }
             Credential::Cookie(value) => {
                 if value.is_empty() {
                     return Err(GatewayError::NoToken);
@@ -231,6 +252,51 @@ impl Client {
         )?;
         let response = request.send().map_err(GatewayError::Transport)?;
         let response = ensure_success(response)?;
+        response
+            .json::<SessionInfo>()
+            .map_err(GatewayError::Transport)
+    }
+
+    /// Step up with the password for a sensitive action. Answers with the updated session document.
+    pub fn verify_session(&self, password: &str) -> Result<SessionInfo, GatewayError> {
+        let response = self.send_json(
+            reqwest::Method::POST,
+            SESSION_VERIFY_PATH,
+            &json!({"password": password}),
+        )?;
+        response
+            .json::<SessionInfo>()
+            .map_err(GatewayError::Transport)
+    }
+
+    /// Change the signed-in person's own password. The current device stays signed in.
+    pub fn change_password(&self, password: &str) -> Result<SessionInfo, GatewayError> {
+        let response = self.send_json(
+            reqwest::Method::POST,
+            ACCOUNT_PASSWORD_PATH,
+            &json!({"password": password}),
+        )?;
+        response
+            .json::<SessionInfo>()
+            .map_err(GatewayError::Transport)
+    }
+
+    /// List this person's device sessions. The gateway answers {"devices":[...]} with no hashes.
+    pub fn session_devices(&self) -> Result<Value, GatewayError> {
+        let response = self.get(SESSION_DEVICES_PATH)?;
+        response.json::<Value>().map_err(GatewayError::Transport)
+    }
+
+    /// Revoke one of this person's device sessions, returning the remaining device list.
+    pub fn revoke_session(&self, id: &str) -> Result<Value, GatewayError> {
+        let path = format!("{SESSION_DEVICES_PATH}/{}", encode_component(id));
+        self.delete_json(&path)
+    }
+
+    /// End every session for this person and read the signed-out session document.
+    pub fn sign_out_all(&self) -> Result<SessionInfo, GatewayError> {
+        let response =
+            self.send_json(reqwest::Method::POST, SESSION_SIGN_OUT_ALL_PATH, &json!({}))?;
         response
             .json::<SessionInfo>()
             .map_err(GatewayError::Transport)
@@ -737,19 +803,14 @@ impl Client {
         )
     }
 
-    /// Turn on the recorded remote door, restarting the gateway when needed.
+    /// Turn on the recorded remote tunnel, restarting the gateway when needed.
     pub fn remote_enable(&self) -> Result<Value, GatewayError> {
         self.post_json("/api/remote/enable", json!({}))
     }
 
-    /// Check the recorded remote door from outside.
+    /// Check the recorded remote hostname from outside.
     pub fn remote_check(&self) -> Result<Value, GatewayError> {
         self.post_json("/api/remote/check", json!({}))
-    }
-
-    /// Forget the stored Cloudflare API token.
-    pub fn remote_forget_token(&self) -> Result<Value, GatewayError> {
-        self.post_json("/api/remote/forget-token", json!({}))
     }
 
     /// Read the workspace's secrets view: workspace, global, own and effective entries.
@@ -834,6 +895,25 @@ impl Client {
     /// Revoke a person's access.
     pub fn revoke_person(&self, email: &str) -> Result<Value, GatewayError> {
         let path = format!("/api/people/{}/revoke", encode_component(email));
+        self.post_json(&path, json!({}))
+    }
+
+    /// Create or replace one invited person's invite link. The answer carries the URL and typed
+    /// code once and never stores them in the book response again.
+    pub fn create_invite_link(&self, email: &str) -> Result<Value, GatewayError> {
+        let path = format!("/api/people/{}/invite", encode_component(email));
+        self.post_json(&path, json!({}))
+    }
+
+    /// Create or replace one active person's reset link.
+    pub fn create_reset_link(&self, email: &str) -> Result<Value, GatewayError> {
+        let path = format!("/api/people/{}/reset", encode_component(email));
+        self.post_json(&path, json!({}))
+    }
+
+    /// End every session belonging to one person, returning the book.
+    pub fn revoke_person_sessions(&self, email: &str) -> Result<Value, GatewayError> {
+        let path = format!("/api/people/{}/sessions/revoke", encode_component(email));
         self.post_json(&path, json!({}))
     }
 
@@ -1062,9 +1142,86 @@ pub struct ClaimResult {
     pub person: Value,
 }
 
+/// A fresh device session login: the session document the gateway returned and the raw token
+/// from its Set-Cookie header. The cookie value is a credential and never reaches the view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLogin {
+    pub cookie: String,
+    pub session: SessionInfo,
+}
+
 /// Probe the public session document without a credential. Setup mode answers `setup: true`.
 pub fn probe_session(address: &str) -> Result<SessionInfo, GatewayError> {
     Client::anonymous(address).session()
+}
+
+fn login_request(address: &str, path: &str, body: Value) -> Result<SessionLogin, GatewayError> {
+    let client = Client::anonymous(address);
+    let request = client.authorize(client.http.post(client.url(path)).json(&body))?;
+    let response = request.send().map_err(GatewayError::Transport)?;
+    let response = ensure_success(response)?;
+    let cookie = session_cookie(response.headers())?;
+    let session = response.json::<SessionInfo>().map_err(|error| {
+        GatewayError::Protocol(format!("gateway: login response was not JSON: {error}"))
+    })?;
+    Ok(SessionLogin { cookie, session })
+}
+
+/// Sign in with email and password as a desktop device. The caller stores the returned session
+/// cookie in the fresh keychain slot and sends it as the acornd_session cookie from then on.
+pub fn login_password(
+    address: &str,
+    email: &str,
+    password: &str,
+    label: &str,
+) -> Result<SessionLogin, GatewayError> {
+    login_request(
+        address,
+        SESSION_PATH,
+        json!({
+            "email": email,
+            "password": password,
+            "client": DESKTOP_CLIENT,
+            "label": label,
+        }),
+    )
+}
+
+/// Sign in with the install token as break-glass admin. The install token is exchanged for a
+/// normal device session and is not stored; the returned session cookie is what the device keeps.
+pub fn login_token(address: &str, token: &str, label: &str) -> Result<SessionLogin, GatewayError> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(GatewayError::NoToken);
+    }
+    login_request(
+        address,
+        SESSION_TOKEN_PATH,
+        json!({
+            "secret": token,
+            "client": DESKTOP_CLIENT,
+            "label": label,
+        }),
+    )
+}
+
+/// Redeem an invite or reset link on this device and receive its fresh session cookie.
+pub fn redeem_link(
+    address: &str,
+    token: &str,
+    password: &str,
+    label: &str,
+) -> Result<SessionLogin, GatewayError> {
+    login_request(
+        address,
+        LINKS_REDEEM_PATH,
+        json!({
+            "token": token,
+            "password": password,
+            "client": DESKTOP_CLIENT,
+            "label": label,
+        }),
+    )
 }
 
 /// Claim a fresh install with its setup code. Non-2xx answers keep the gateway's exact status and
@@ -1075,9 +1232,30 @@ pub fn claim_gateway(
     code: &str,
     email: &str,
     name: &str,
+    password: &str,
+) -> Result<ClaimResult, GatewayError> {
+    let label = default_label(address);
+    claim_gateway_labeled(address, code, email, name, password, &label)
+}
+
+/// Claim a fresh install as a desktop device with an explicit gateway label.
+pub fn claim_gateway_labeled(
+    address: &str,
+    code: &str,
+    email: &str,
+    name: &str,
+    password: &str,
+    label: &str,
 ) -> Result<ClaimResult, GatewayError> {
     let client = Client::anonymous(address);
-    let body = json!({"code": code, "email": email, "name": name});
+    let body = json!({
+        "code": code,
+        "email": email,
+        "name": name,
+        "password": password,
+        "client": DESKTOP_CLIENT,
+        "label": label,
+    });
     let request = client.authorize(client.http.post(client.url(SETUP_CLAIM_PATH)).json(&body))?;
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;
@@ -1246,6 +1424,24 @@ pub fn normalize_address(address: &str) -> String {
     with_scheme.trim_end_matches('/').to_string()
 }
 
+fn default_label(address: &str) -> String {
+    let normalized = normalize_address(address);
+    let Ok(url) = reqwest::Url::parse(&normalized) else {
+        return normalized;
+    };
+    let Some(host) = url.host_str().filter(|host| !host.is_empty()) else {
+        return "gateway".to_string();
+    };
+    if host.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+        return host.to_string();
+    }
+    host.split('.')
+        .next()
+        .filter(|part| !part.is_empty())
+        .unwrap_or(host)
+        .to_string()
+}
+
 pub fn workspace_state_path(workspace: &str) -> String {
     format!(
         "/api/workspaces/{}/state",
@@ -1399,11 +1595,40 @@ fn ensure_success(response: Response) -> Result<Response, GatewayError> {
     if status.is_success() {
         return Ok(response);
     }
-    let message = response.text().unwrap_or_default().trim().to_string();
+    let raw = response.text().unwrap_or_default().trim().to_string();
+    let (code, message) = parse_error_body(&raw);
     Err(GatewayError::Status(HttpError {
         status: status.as_u16(),
+        code,
         message,
     }))
+}
+
+/// Parse a JSON refusal body carrying `{"error":"code","message":"sentence"}`. Plain text and
+/// malformed bodies keep their raw sentence and no code.
+fn parse_error_body(raw: &str) -> (Option<String>, String) {
+    if raw.starts_with('{') {
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) {
+            let error = map
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            let message = map
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            if let Some(error) = error {
+                let sentence = message.unwrap_or(error).to_string();
+                return (Some(error.to_string()), sentence);
+            }
+            if let Some(message) = message {
+                return (None, message.to_string());
+            }
+        }
+    }
+    (None, raw.to_string())
 }
 
 fn encode_component(value: &str) -> String {

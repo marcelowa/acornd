@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 /// The config file inside the app's config folder.
 pub const CONFIG_FILE_NAME: &str = "gateways.json";
 
-/// How the shell authenticates to one saved gateway: a bearer install token or the session
-/// cookie a claim minted. The kind is persisted, never the secret itself.
+/// Legacy saved credential kind: old files may say Token (or omit it) and newer writes use the
+/// device session Cookie. It is persisted for compatibility, never the secret itself, and the
+/// shell always sends the stored session token as the acornd_session cookie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CredentialKind {

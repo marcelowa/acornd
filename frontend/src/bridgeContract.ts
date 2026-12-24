@@ -1,4 +1,75 @@
-import type { WireView } from "./wire";
+import type {
+	AccountPasskeysAnswer,
+	PasskeyCredentialOptions,
+	SessionDevicesAnswer,
+	SessionInfo,
+	WireView,
+} from "./wire";
+
+export type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
+	PasskeyBeginAnswer,
+	PasskeyCredentialOptions,
+	SessionClient,
+	SessionDevice,
+	SessionDevicesAnswer,
+	SessionInfo,
+} from "./wire";
+
+function errorRecord(error: unknown): Record<string, unknown> | null {
+	if (typeof error === "object" && error !== null) {
+		return error as Record<string, unknown>;
+	}
+	if (typeof error === "string" && error.trim().startsWith("{")) {
+		try {
+			const parsed: unknown = JSON.parse(error);
+			if (typeof parsed === "object" && parsed !== null) {
+				return parsed as Record<string, unknown>;
+			}
+		} catch {
+			// A plain sentence that happens to start with a brace is not an encoded error.
+		}
+	}
+	return null;
+}
+
+/**
+ * A request refusal with the gateway's machine-readable code and HTTP status when it sent one.
+ * Slice 6c intercepts code "step_up_required" with status 403 to open the verify dialog.
+ */
+export class BridgeError extends Error {
+	readonly status: number | undefined;
+	readonly code: string | undefined;
+
+	constructor(
+		message: string,
+		options: { status?: number | undefined; code?: string | undefined } = {},
+	) {
+		super(message);
+		this.name = "BridgeError";
+		this.status = options.status;
+		this.code = options.code;
+	}
+}
+
+export function errorCode(error: unknown): string | undefined {
+	if (error instanceof BridgeError) return error.code;
+	const record = errorRecord(error);
+	if (record === null) return undefined;
+	if (typeof record.code === "string" && record.code !== "") return record.code;
+	if (typeof record.error === "string" && record.error !== "") return record.error;
+	return undefined;
+}
+
+export function errorStatus(error: unknown): number | undefined {
+	if (error instanceof BridgeError) return error.status;
+	const record = errorRecord(error);
+	if (record === null) return undefined;
+	return typeof record.status === "number" && Number.isFinite(record.status)
+		? record.status
+		: undefined;
+}
 
 export type WindowName = "settings" | "workspaces" | "runs" | "gateways" | "onboarding";
 
@@ -83,13 +154,6 @@ export interface GatewayStore {
 	activeId: string;
 }
 
-export interface SessionInfo {
-	setup: boolean;
-	owner: string;
-	email: string;
-	signedIn: boolean;
-}
-
 export interface RemoteStep {
 	name: string;
 	created: boolean;
@@ -99,12 +163,9 @@ export interface RemoteStep {
 
 export interface RemoteStatus {
 	configured: boolean;
-	tokenStored?: boolean | undefined;
 	hostname?: string | undefined;
 	zoneId?: string | undefined;
 	accountId?: string | undefined;
-	teamDomain?: string | undefined;
-	audience?: string | undefined;
 	updated?: string | undefined;
 	tunnelId?: string | undefined;
 	tunnel?: string | undefined;
@@ -121,7 +182,6 @@ export interface RemoteZone {
 
 export interface RemotePreview {
 	zones: RemoteZone[];
-	teamDomain?: string | undefined;
 }
 
 export interface RemoteEnableResult {
@@ -129,10 +189,8 @@ export interface RemoteEnableResult {
 }
 
 export interface DoorReport {
-	guarded: boolean;
+	ok: boolean;
 	status: number;
-	login?: string | undefined;
-	keys: boolean;
 	detail: string;
 }
 
@@ -297,6 +355,16 @@ export interface SecretWrite {
 	allowEnv?: boolean | undefined;
 }
 
+export interface PersonLink {
+	kind: "invite" | "reset" | string;
+	expires: string;
+}
+
+export interface PersonPasskey {
+	name?: string | undefined;
+	created?: string | undefined;
+}
+
 export interface Person {
 	email: string;
 	name?: string | undefined;
@@ -306,10 +374,19 @@ export interface Person {
 	can_create?: boolean | undefined;
 	created?: string | undefined;
 	last_seen?: string | undefined;
+	has_password?: boolean | undefined;
+	passkeys?: PersonPasskey[] | undefined;
+	link?: PersonLink | undefined;
 }
 
 export interface PeopleAnswer {
 	people: Person[];
+}
+
+export interface PersonLinkAnswer extends PeopleAnswer {
+	url: string;
+	code: string;
+	expires: string;
 }
 
 export interface UpdateRunning {
@@ -562,8 +639,37 @@ export interface AppBridge {
 	onMenuEvent(handler: (name: string) => void): Promise<() => void>;
 	onGatewayChanged(handler: (info: GatewayInfo | null) => void): Promise<() => void>;
 	probeGateway(address: string): Promise<SessionInfo>;
-	claimGateway(address: string, code: string, email: string, name: string): Promise<GatewayInfo>;
+	passkeysAvailable(): Promise<boolean>;
+	claimGateway(
+		address: string,
+		code: string,
+		email: string,
+		name: string,
+		password: string,
+	): Promise<GatewayInfo>;
+	claimGatewayPasskey(
+		address: string,
+		code: string,
+		email: string,
+		name: string,
+		options?: PasskeyCredentialOptions,
+	): Promise<GatewayInfo>;
 	signIn(secret: string): Promise<SessionInfo>;
+	signInPassword(email: string, password: string): Promise<SessionInfo>;
+	signInPasskey(): Promise<SessionInfo>;
+	signInToken(secret: string): Promise<SessionInfo>;
+	verifySession(password: string): Promise<SessionInfo>;
+	verifySessionPasskey(): Promise<SessionInfo>;
+	listSessions(): Promise<SessionDevicesAnswer>;
+	revokeSession(id: string): Promise<SessionDevicesAnswer>;
+	signOutAll(): Promise<SessionInfo>;
+	changePassword(password: string): Promise<SessionInfo>;
+	redeemLink(token: string, password: string): Promise<SessionInfo>;
+	redeemLinkPasskey(token: string, options?: PasskeyCredentialOptions): Promise<SessionInfo>;
+	listPasskeys(): Promise<AccountPasskeysAnswer>;
+	addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer>;
+	renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer>;
+	removePasskey(id: string): Promise<AccountPasskeysAnswer>;
 	signOut(): Promise<SessionInfo>;
 	onSessionLost(handler: () => void): Promise<() => void>;
 	remoteStatus(): Promise<RemoteStatus>;
@@ -571,7 +677,6 @@ export interface AppBridge {
 	remoteApply(hostname: string, zone: string, token: string): Promise<RemoteStatus>;
 	remoteEnable(): Promise<RemoteEnableResult>;
 	remoteCheck(): Promise<DoorReport>;
-	remoteForgetToken(): Promise<RemoteStatus>;
 	onboardingDone(): Promise<void>;
 	closeWindow(): Promise<void>;
 	onOnboardingFinished(handler: () => void): Promise<() => void>;
@@ -686,7 +791,10 @@ export interface AppBridge {
 	rotateSecret(workspace: string, scope: string, name: string, value: string): Promise<unknown>;
 	deleteSecret(workspace: string, scope: string, name: string): Promise<unknown>;
 	listPeople(): Promise<PeopleAnswer>;
-	addPerson(body: unknown): Promise<PeopleAnswer>;
+	addPerson(body: unknown): Promise<PersonLinkAnswer>;
+	createInviteLink(email: string): Promise<PersonLinkAnswer>;
+	createResetLink(email: string): Promise<PersonLinkAnswer>;
+	revokePersonSessions(email: string): Promise<PeopleAnswer>;
 	revokePerson(email: string): Promise<PeopleAnswer>;
 	restorePerson(email: string): Promise<PeopleAnswer>;
 	setPersonModels(email: string, models: string[]): Promise<PeopleAnswer>;

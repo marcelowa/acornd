@@ -25,8 +25,8 @@ import (
 )
 
 // Status is what the connector is doing, in the two pieces a screen shows: a state a person can read, and the
-// reason when it is not running. The console cannot learn this from the public hostname — Cloudflare Access
-// answers before the tunnel does — so the process that holds the connector is the only one that knows.
+// reason when it is not running. The console cannot learn this from the public hostname when the connector is
+// down, so the process that holds the connector is the only one that knows.
 type Status struct {
 	State  string
 	Detail string

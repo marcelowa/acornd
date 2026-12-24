@@ -78,6 +78,16 @@ impl UploadSource for BrokenUploadSource {
 
 fn handshake(request: &support::Request) -> Option<Reply> {
     match (request.method(), request.target()) {
+        ("POST", "/api/session/token") => Some(
+            Reply::json(
+                "200 OK",
+                r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,
+            )
+            .with_header(
+                "Set-Cookie",
+                "acornd_session=secret-token; Path=/; HttpOnly",
+            ),
+        ),
         ("GET", "/api/session") => Some(Reply::json(
             "200 OK",
             r#"{"setup":false,"owner":"owner@example.com","email":"","signedIn":true}"#,
@@ -132,13 +142,13 @@ fn shell_streams_an_upload_source_and_keeps_the_result() {
     );
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 3);
-    let upload = &requests[2];
+    assert_eq!(requests.len(), 4);
+    let upload = &requests[3];
     assert_eq!(upload.method(), "POST");
     assert_eq!(upload.target(), "/api/workspaces/team%20room/attachments");
     assert_eq!(
-        upload.header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        upload.header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
     let body = upload.body();
     assert!(body.contains("name=\"file\"; filename=\"notes.txt\""));
@@ -151,7 +161,7 @@ fn upload_source_refuses_oversized_cancelled_and_unopenable_files_before_network
     let gateway = FakeGateway::start(|_request| {
         Reply::text("500 Internal Server Error", "unexpected request")
     });
-    let client = Client::new(&gateway.address, "secret-token");
+    let client = Client::with_cookie(&gateway.address, "secret-token");
 
     let oversized = TrickleUploadSource {
         name: "big.bin".to_string(),
@@ -238,5 +248,5 @@ fn shell_delivers_workspace_support_to_the_host_sink() {
         save.delivered(),
         vec![("acornd-support-site.tar.gz".to_string(), b"bundle".to_vec())]
     );
-    assert_eq!(gateway.requests().len(), 4);
+    assert_eq!(gateway.requests().len(), 5);
 }

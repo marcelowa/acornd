@@ -20,7 +20,7 @@ import {
 } from "./routes";
 import { readStoredRoute, rememberRoute } from "./navigationState";
 import { closeTopCloser, setBackGuardEnabled } from "./backStack";
-import { shortcutsEnabled } from "./commands";
+import { shortcutsEnabled, touchTargetsFor } from "./commands";
 import { ShortcutsSheet } from "./components/ShortcutsSheet";
 import { Runs } from "./views/Runs";
 import { Settings } from "./views/Settings";
@@ -29,12 +29,13 @@ import { Gateways } from "./views/Gateways";
 import { Onboarding } from "./views/Onboarding";
 import { Gallery } from "./Gallery";
 import { WebSessionGate } from "./views/WebSessionGate";
+import { StepUpDialog } from "./components/StepUpDialog";
 import { MobileGatewaySetup } from "./views/MobileGatewaySetup";
 import { WideShell } from "./shells/WideShell";
 import { CompactShell } from "./shells/CompactShell";
 import { useConsoleController } from "./consoleController";
 import { activeGateway, useGatewayStore } from "./gateways";
-import { useThemePreference } from "./preferences";
+import { useThemePreference, type ThemePreference } from "./preferences";
 import { useUpdates } from "./useUpdates";
 import { ReleasePage } from "./views/ReleaseScreen";
 import { SettingsCacheProvider } from "./settings/settingsCache";
@@ -167,6 +168,7 @@ function sameTarget(left: RouteTarget, right: RouteTarget): boolean {
 
 export function App() {
 	const bridgeKind = desktopBridge().kind;
+	const themePreference = useThemePreference();
 	useEffect(() => {
 		if (bridgeKind !== "web") return;
 		if (document.fonts !== undefined) {
@@ -179,9 +181,12 @@ export function App() {
 	}, [bridgeKind]);
 	if (bridgeKind === "web") {
 		return (
-			<WebSessionGate>
-				<AppBody />
-			</WebSessionGate>
+			<>
+				<WebSessionGate>
+					<AppBody themePreference={themePreference} />
+				</WebSessionGate>
+				<StepUpDialog />
+			</>
 		);
 	}
 	if (
@@ -191,13 +196,22 @@ export function App() {
 			asset: isTauriAssetLocation(window.location),
 		})
 	) {
-		return <MobileGatewaySetup />;
+		return (
+			<>
+				<MobileGatewaySetup />
+				<StepUpDialog />
+			</>
+		);
 	}
-	return <AppBody />;
+	return (
+		<>
+			<AppBody themePreference={themePreference} />
+			<StepUpDialog />
+		</>
+	);
 }
 
-function AppBody() {
-	const themePreference = useThemePreference();
+function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 	const theme = themePreference.theme;
 	const toggleTheme = themePreference.toggleTheme;
 	const params = new URLSearchParams(window.location.search);
@@ -708,6 +722,7 @@ function AppBody() {
 					}
 					onOpenGateways={() => void navigation.open({ kind: "gateways" })}
 					onClose={closeWideSettings}
+					touchTargets={touchTargetsFor(input)}
 				/>
 				{shortcutSheet}
 			</>

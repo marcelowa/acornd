@@ -10,11 +10,12 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/sessions"
 	"github.com/marcelowa/acornd/gateway/internal/update"
 	"io"
 	"io/fs"
 	"net/http"
-	"sync"
+	"time"
 )
 
 type Server struct {
@@ -22,13 +23,21 @@ type Server struct {
 	static     fs.FS
 	update     *update.Manager
 	gate       Gate
+	// limiter holds the in-memory fixed-window counters and growing failure pauses (plan D7). Its
+	// clock is injected through gate.Now or the session store's clock so tests never sleep.
+	limiter *limiter
+	// argon is the server-wide concurrency cap on argon2id work: two hashes at once. Each hash
+	// uses 64 MiB and two threads, so two hashes fit this install's memory and CPU budget while
+	// excess requests answer 429 instead of piling up work behind a slow login (plan D4/D7).
+	argon chan struct{}
+	// challenges holds pending passkey ceremonies for five minutes with the server's clock. A
+	// token-keyed entry covers claim/invite/reset registration; login, step-up and account use a
+	// random ceremony id the client returns on finish (plan D4).
+	challenges *passkeyChallenges
 	// restart is how a press replaces this process with itself, keeping the argv and the environment it was
 	// started with: the update tier's exec, for a different reason (ADR 0036 §6). It is a field rather than a
 	// call straight into that tier so a test can press the button without the test process becoming a console.
 	restart func() error
-	// peopleReconcile serialises the applies a People change starts. They run beside the write, so two changes a
-	// second apart each start one; without this the slower one can write the older list last.
-	peopleReconcile sync.Mutex
 }
 
 // Gate is what the edge admits by: the door that proves who is calling, and the book of people it has to
@@ -39,13 +48,22 @@ type Server struct {
 type Gate struct {
 	Door   identity.Door
 	People *people.Book
+	// Sessions is the device-session store in the install folder: the door looks a cookie's token
+	// hash up here, and login, step-up, device management and sign-out write the same file.
+	Sessions *sessions.Store
+	// Now is the edge's clock for rate limits and step-up freshness. Nil uses the session store's
+	// clock when it has one, then time.Now, so a test's fake clock governs both.
+	Now func() time.Time
 	// Dir is the install folder. The remote-access screen reads and writes remote.json there, the
 	// sign-in routes read the token and the setup code, and nothing else on the edge needs a path.
 	Dir string
-	// Publisher says this boot built the Access verifier, so assertions from the edge are checked. It is what
-	// remote.json cannot answer: a file written after the listener opened is a door this process does not have,
-	// and the screen can say a restart is what is missing rather than a second apply (ADR 0036 §6).
-	Publisher bool
+	// RemoteActive says this boot started with remote.json configured and its tunnel token present, so the
+	// listener is on loopback and the connector is running. It is what remote.json cannot answer: a file written
+	// after the listener opened needs a restart to start the tunnel and bind loopback.
+	RemoteActive bool
+	// RemoteTunnelID is the tunnel this boot started the connector with; a file that now names another tunnel
+	// needs a restart to use it.
+	RemoteTunnelID string
 	// Tunnel is what this install's connector is doing, when it has one: a state word and the reason it is
 	// not running. Nil means no remote access, and a handler answers with nothing.
 	Tunnel func() (string, string)
@@ -109,10 +127,36 @@ func New(workspaces *control.Workspaces, static fs.FS, updates *update.Manager, 
 	server := &Server{workspaces: workspaces, static: static, update: updates, gate: gate}
 	if updates != nil {
 		// The same exec the update screen finishes with: same args, same environment, a new process that reads
-		// remote.json as the door it now is (ADR 0036 §6).
+		// remote.json and starts the recorded tunnel (ADR 0036 §6).
 		server.restart = updates.Restart
 	}
+	server.initRuntime()
 	return server
+}
+
+// initRuntime builds the per-server limiter and argon cap, using the injected clock. Handler calls
+// it too so a Server built as a struct literal in a test still has them.
+func (s *Server) initRuntime() {
+	if s.limiter == nil {
+		s.limiter = newLimiter(s.now)
+	}
+	if s.argon == nil {
+		s.argon = make(chan struct{}, argonConcurrency)
+	}
+	if s.challenges == nil {
+		s.challenges = newPasskeyChallenges(s.now, maxPasskeyChallenges)
+	}
+}
+
+// now is the edge's clock: an injected Gate.Now wins, then the session store's clock, then time.Now.
+func (s *Server) now() time.Time {
+	if s.gate.Now != nil {
+		return s.gate.Now()
+	}
+	if s.gate.Sessions != nil && s.gate.Sessions.Now != nil {
+		return s.gate.Sessions.Now()
+	}
+	return time.Now()
 }
 
 // controlFor finds the workspace a request is about. The workspace-scoped routes name it;
@@ -327,6 +371,41 @@ func decode(w http.ResponseWriter, r *http.Request, out any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		http.Error(w, "cannot read body", http.StatusBadRequest)
+		return false
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// decodeCredential reads the small JSON body of a login, claim or verification request. Four KiB
+// is far past an email, name and password; a streamed megabyte of JSON is a denial of service
+// rather than a longer password (plan D7).
+func decodeCredential(w http.ResponseWriter, r *http.Request, out any) bool {
+	return decodeBodyLimit(w, r, out, credentialBodyLimit)
+}
+
+// decodePasskey reads a passkey finish body. Attestation certificates and public keys push a
+// registration response well past the 4 KiB password limit, so this route gets 64 KiB while
+// password and session endpoints stay small (plan D7).
+func decodePasskey(w http.ResponseWriter, r *http.Request, out any) bool {
+	return decodeBodyLimit(w, r, out, passkeyBodyLimit)
+}
+
+func decodeBodyLimit(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	if r.ContentLength > limit {
+		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		http.Error(w, "cannot read body", http.StatusBadRequest)
+		return false
+	}
+	if int64(len(body)) > limit {
+		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
 		return false
 	}
 	if err := json.Unmarshal(body, out); err != nil {

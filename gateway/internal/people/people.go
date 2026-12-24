@@ -2,9 +2,8 @@
 // that nobody the admin has not named reaches the process at all. See
 // docs/adr/0032-who-may-call-the-console.md.
 //
-// The file is the authority and the door only enforces it. A second list — an Access policy edited by
-// hand, a group somebody added an address to — is a second place to forget a revocation, so the door's
-// list is derived from this one rather than maintained beside it.
+// The file is the authority and the door only enforces it. A second list beside this one would be a second
+// place to forget a revocation, so the door's list is derived from this one rather than maintained beside it.
 package people
 
 import (
@@ -62,6 +61,12 @@ type Person struct {
 	// all", and a clock in a file two processes write is a merge nobody needs.
 	Created  string `json:"created,omitempty"`
 	LastSeen string `json:"last_seen,omitempty"`
+	// PasswordHash is the PHC-encoded argon2id hash, never the password. Passkeys are the registered
+	// WebAuthn credentials, and Link is the one active invite or reset link. These fields live in
+	// the file but not in PersonView, which is the only shape an HTTP response serializes.
+	PasswordHash string    `json:"password_hash,omitempty"`
+	Passkeys     []Passkey `json:"passkeys,omitempty"`
+	Link         *Link     `json:"link,omitempty"`
 }
 
 // The refusals. Each is a sentence the person reads, because the people behind this file are family
@@ -85,6 +90,14 @@ type ErrRevoked struct{ Email string }
 
 func (e ErrRevoked) Error() string {
 	return fmt.Sprintf("%s no longer has access to this install: ask the admin", e.Email)
+}
+
+// ErrInvited is the refusal for an invited person who has not redeemed their link yet: they have no
+// credential to sign in with, and their link is how they get one (plan D2/D3).
+type ErrInvited struct{ Email string }
+
+func (e ErrInvited) Error() string {
+	return fmt.Sprintf("%s has been invited but has not redeemed their invitation: ask the admin for their link", e.Email)
 }
 
 // DisplayName is what a shared room puts in front of this person's words: the name the admin gave, or the part of
@@ -273,7 +286,47 @@ func (b *Book) Find(email string) (Person, bool, error) {
 
 // Claim names the install's admin, once. It is a command-line operation on purpose: the token already
 // proves ownership, so there is no first-come race through the API and no self-promotion (ADR 0032 §3).
+// The CLI admin starts without a credential; the browser setup claim uses ClaimWithPassword instead.
 func (b *Book) Claim(email, name string) (Person, error) {
+	return b.ClaimWithPassword(email, name, "")
+}
+
+// ClaimWithPassword names the install's admin with its first password hash in one write, so a refused
+// claim leaves no half-made admin and a successful one is complete before the door reads it. The hash
+// is produced by identity before the lock is taken.
+func (b *Book) ClaimWithPassword(email, name, passwordHash string) (Person, error) {
+	return b.claimWith(email, name, func(_ []Person, claimed *Person) error {
+		claimed.PasswordHash = passwordHash
+		if passwordHash != "" {
+			claimed.Passkeys = nil
+			claimed.Link = nil
+		}
+		return nil
+	})
+}
+
+// ClaimWithCredential names the install's admin with its first password, passkey or both in one
+// write. The hash is produced before the lock is taken; the credential is non-empty and any
+// passkey id already owned by another person is refused, so a failed claim leaves no half-made
+// admin and never writes a partial credential.
+func (b *Book) ClaimWithCredential(email, name string, credential Credential) (Person, error) {
+	if credential.empty() {
+		return Person{}, ErrNoCredential
+	}
+	return b.claimWith(email, name, func(records []Person, claimed *Person) error {
+		if err := ensurePasskeysUnused(records, claimed.Email, credential.Passkeys); err != nil {
+			return err
+		}
+		claimed.PasswordHash = credential.PasswordHash
+		claimed.Passkeys = preparedPasskeys(credential.Passkeys, b.now())
+		claimed.Link = nil
+		return nil
+	})
+}
+
+// claimWith takes the book lock once, promotes the record, applies the credential change and
+// writes the whole document, so a failed claim changes nothing.
+func (b *Book) claimWith(email, name string, apply func([]Person, *Person) error) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -285,19 +338,30 @@ func (b *Book) Claim(email, name string) (Person, error) {
 		return Person{}, err
 	}
 	defer release()
-	claimed, kept, err := promote(records, address, strings.TrimSpace(name), b.today())
+	_, kept, err := promote(records, address, strings.TrimSpace(name), b.today())
 	if err != nil {
+		return Person{}, err
+	}
+	// promote appended its return value to kept before we set the credential, so the write uses
+	// the updated copy rather than writing the old one back.
+	target := &kept[len(kept)-1]
+	if err := apply(kept, target); err != nil {
 		return Person{}, err
 	}
 	if err := b.write(kept); err != nil {
 		return Person{}, err
 	}
-	return claimed, nil
+	return *target, nil
 }
 
 // Add names a person. They are invited until they first sign in, so a typo in an address costs nothing
 // and nobody holds a workspace they never visited.
 func (b *Book) Add(email, name string) (Person, error) {
+	return b.add(email, name, nil)
+}
+
+// add is the one write path for a new record, shared by a plain invite and an invite with a link.
+func (b *Book) add(email, name string, link *Link) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -323,6 +387,7 @@ func (b *Book) Add(email, name string) (Person, error) {
 		// only thing there is to share, so a person who cannot make one can never lead a room (ADR 0034 §3).
 		CanCreate: true,
 		Created:   b.today(),
+		Link:      link,
 	}
 	if err := b.write(append(records, added)); err != nil {
 		return Person{}, err
@@ -355,14 +420,19 @@ func (b *Book) Revoke(email string) error {
 			return errors.New("the admin cannot be revoked: there would be no one left to add anybody")
 		}
 		records[index].State = Revoked
+		// A revoked person loses every way back in: credentials and any open link are cleared, and
+		// restore starts them as invited so the admin sends a fresh link (plan D3).
+		records[index].PasswordHash = ""
+		records[index].Passkeys = nil
+		records[index].Link = nil
 		return b.write(records)
 	}
 	return ErrUnknown{Email: address}
 }
 
-// Restore names a revoked person again. Their rooms never lost their name, so this is the whole of coming back:
-// the door admits them, and the rooms they were in are theirs again (ADR 0034 §1). Somebody who never signed in
-// returns to invited rather than active.
+// Restore names a revoked person again. Revocation cleared their credentials and link, so restore
+// always returns them to invited and the admin sends a fresh invite link (plan D3); their rooms
+// never lost their name, so they are theirs again once they redeem it (ADR 0034 §1).
 func (b *Book) Restore(email string) (Person, error) {
 	address, err := address(email)
 	if err != nil {
@@ -383,9 +453,9 @@ func (b *Book) Restore(email string) (Person, error) {
 			return Person{}, errors.New("the admin was never revoked: there is nothing to restore")
 		}
 		records[index].State = Invited
-		if records[index].LastSeen != "" {
-			records[index].State = Active
-		}
+		records[index].PasswordHash = ""
+		records[index].Passkeys = nil
+		records[index].Link = nil
 		if err := b.write(records); err != nil {
 			return Person{}, err
 		}
@@ -473,10 +543,34 @@ func modelList(models []string) ([]string, error) {
 	return cleaned, nil
 }
 
-// SignIn is the door's question, asked after it proved an address: may this person in, and it counts as
-// a visit. An invited record becomes active here, which is the moment their personal workspace is
-// created (ADR 0032 §3), so the answer carries the record the caller needs.
-func (b *Book) SignIn(email string) (Person, error) {
+// Admit is the door's read-only question after it proved an address: may this person in, and what
+// may they do? It never writes the book, because every request asks it. An invited record has not
+// redeemed its link and cannot sign in yet; a revoked one is refused with its sentence. The role
+// comes from the record, so a role change or revocation applies on the next request (plan D5/D6).
+func (b *Book) Admit(email string) (Person, error) {
+	address, err := address(email)
+	if err != nil {
+		return Person{}, err
+	}
+	person, found, err := b.Find(address)
+	if err != nil {
+		return Person{}, err
+	}
+	if !found {
+		return Person{}, ErrUnknown{Email: address}
+	}
+	if person.State == Revoked {
+		return Person{}, ErrRevoked{Email: address}
+	}
+	if person.State != Active {
+		return Person{}, ErrInvited{Email: address}
+	}
+	return person, nil
+}
+
+// RecordLogin is the one book write a successful login makes: the person's last_seen date, and
+// nothing else. It is separate from Admit so a request that only reads the book leaves it alone.
+func (b *Book) RecordLogin(email string) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -495,7 +589,9 @@ func (b *Book) SignIn(email string) (Person, error) {
 		if records[index].State == Revoked {
 			return Person{}, ErrRevoked{Email: address}
 		}
-		records[index].State = Active
+		if records[index].State != Active {
+			return Person{}, ErrInvited{Email: address}
+		}
 		records[index].LastSeen = b.today()
 		if err := b.write(records); err != nil {
 			return Person{}, err
@@ -523,10 +619,14 @@ func address(email string) (string, error) {
 }
 
 func (b *Book) today() string {
+	return b.now().Format("2006-01-02")
+}
+
+func (b *Book) now() time.Time {
 	if b.Now != nil {
-		return b.Now().Format("2006-01-02")
+		return b.Now()
 	}
-	return time.Now().Format("2006-01-02")
+	return time.Now()
 }
 
 // read answers the document and its records under a shared lock, so a read never sees a half-written

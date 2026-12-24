@@ -1,5 +1,7 @@
 import fixture from "../../desktop/testdata/view.json";
 import type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
 	AgentsData,
 	ApplyUpdateOptions,
 	AppBridge,
@@ -22,6 +24,8 @@ import type {
 	LifecycleEvent,
 	Person,
 	PeopleAnswer,
+	PasskeyCredentialOptions,
+	PersonLinkAnswer,
 	RemoteEnableResult,
 	RemotePreview,
 	RemoteStatus,
@@ -34,6 +38,8 @@ import type {
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
+	SessionDevice,
+	SessionDevicesAnswer,
 	SessionInfo,
 	ShellSnapshot,
 	SupportBundleReceipt,
@@ -365,6 +371,7 @@ export interface PreviewBridgeOptions {
 	inputCapabilities?: Partial<InputCapabilities> | undefined;
 	input?: Partial<InputCapabilities> | undefined;
 	layout?: LayoutMode | undefined;
+	passkeysAvailable?: boolean | undefined;
 }
 
 export interface PreviewBridge extends AppBridge {
@@ -435,7 +442,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 	const lifecycleHandlers = new Set<(event: LifecycleEvent) => void>();
 	const backHandlers = new Set<() => void>();
 	const onboardingHandlers = new Set<() => void>();
-	let remote: RemoteStatus = { configured: false, tokenStored: false };
+	let remote: RemoteStatus = { configured: false };
 	const previewReleases: UpdateRelease[] = [
 		{
 			tag: "v0.15.0-rc.1",
@@ -557,11 +564,78 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 	];
 	let previewSession: SessionInfo = {
 		setup: false,
-		owner: "",
 		email: "marcelo@waisman.dev",
 		signedIn: true,
+		verified: true,
 	};
+	let previewDevices: SessionDevice[] = [
+		{
+			id: "dev-desktop",
+			client: "desktop",
+			label: "This computer",
+			created: "2026-12-01T10:00:00Z",
+			last_seen: "2026-12-23T12:00:00Z",
+			expires_at: "2027-06-21T12:00:00Z",
+			current: true,
+		},
+		{
+			id: "dev-phone",
+			client: "mobile",
+			label: "Phone",
+			created: "2026-12-10T10:00:00Z",
+			last_seen: "2026-12-22T12:00:00Z",
+			expires_at: "2027-06-20T12:00:00Z",
+			current: false,
+		},
+	];
+	let previewPasskeys: AccountPasskey[] = [
+		{
+			id: "pk-laptop",
+			name: "Laptop",
+			created: "2026-12-01T10:00:00Z",
+			rp_id: "coding.tailed76ef.ts.net",
+		},
+	];
+	const passkeysEnabled = options.passkeysAvailable ?? true;
+	function requirePreviewPasskeys(): void {
+		if (!passkeysEnabled) throw new Error("passkeys are not available on this host");
+	}
 	const sessionLostHandlers = new Set<() => void>();
+	async function finishClaim(address: string, email: string, name: string): Promise<GatewayInfo> {
+		const value = address.trim();
+		if (value === "") throw new Error("Address is required");
+		await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+		if (value.includes("unreachable")) {
+			throw new Error("No answer from this address");
+		}
+		const label = name.trim() || nameFromAddress(value);
+		previewSession = {
+			setup: false,
+			email: email.trim(),
+			signedIn: true,
+			verified: true,
+		};
+		return {
+			id: nameFromAddress(value),
+			name: label,
+			address: value,
+			email: email.trim(),
+			setup: false,
+		};
+	}
+	function tokenLogin(secret: string): SessionInfo {
+		const value = secret.trim();
+		if (value === "") throw new Error("Token or setup code is required");
+		if (value.toLowerCase() === "wrong") throw new Error("that token was not right");
+		previewSession = {
+			...previewSession,
+			signedIn: true,
+			verified: true,
+			email: previewSession.email || "marcelo@waisman.dev",
+		};
+		return { ...previewSession };
+	}
+
 	function finishPreviewWindow(): void {
 		const params = new URLSearchParams(window.location.search);
 		params.delete("view");
@@ -572,6 +646,16 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			`${window.location.pathname}${query === "" ? "" : `?${query}`}`,
 		);
 		window.dispatchEvent(new PopStateEvent("popstate"));
+	}
+	function previewLinkAnswer(kind: "invite" | "reset", expires: string): PersonLinkAnswer {
+		const token = kind === "invite" ? "ABCDEFGH23456789" : "JKMNPRSTUVWXYZ23";
+		const code = `${token.slice(0, 4)}-${token.slice(4, 8)}-${token.slice(8, 12)}-${token.slice(12, 16)}`;
+		return previewClone({
+			people,
+			url: `/${kind}#${token}`,
+			code,
+			expires,
+		});
 	}
 	const workspacesDir = "/home/marcelo/acornd/workspaces";
 	const workspacePath = (name: string) => `${workspacesDir}/${name}`;
@@ -937,6 +1021,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: true,
 			created: "2026-11-01",
 			last_seen: "2026-12-17",
+			has_password: true,
 		},
 		{
 			email: "sofia@example.com",
@@ -947,6 +1032,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: true,
 			created: "2026-11-20",
 			last_seen: "2026-12-16",
+			has_password: true,
 		},
 		{
 			email: "guest@example.com",
@@ -957,6 +1043,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: false,
 			created: "2026-12-15",
 			last_seen: undefined,
+			has_password: false,
 		},
 	];
 	let updateStatusData: UpdateStatus = {
@@ -1136,45 +1223,182 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			}
 			return { ...previewSession };
 		},
+		async passkeysAvailable(): Promise<boolean> {
+			return passkeysEnabled;
+		},
 		async claimGateway(
 			address: string,
 			_code: string,
 			email: string,
 			name: string,
+			_password: string,
 		): Promise<GatewayInfo> {
-			const value = address.trim();
-			if (value === "") throw new Error("Address is required");
-			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
-			if (value.includes("unreachable")) {
-				throw new Error("No answer from this address");
-			}
-			const label = name.trim() || nameFromAddress(value);
-			previewSession = {
-				setup: false,
-				owner: email.trim(),
-				email: email.trim(),
-				signedIn: true,
-			};
-			return {
-				id: nameFromAddress(value),
-				name: label,
-				address: value,
-				email: email.trim(),
-				setup: false,
-			};
+			return await finishClaim(address, email, name);
+		},
+		async claimGatewayPasskey(
+			address: string,
+			_code: string,
+			email: string,
+			name: string,
+			_options?: PasskeyCredentialOptions,
+		): Promise<GatewayInfo> {
+			requirePreviewPasskeys();
+			return await finishClaim(address, email, name);
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
-			const value = secret.trim();
-			if (value === "") throw new Error("Token or setup code is required");
+			return tokenLogin(secret);
+		},
+		async signInPassword(email: string, password: string): Promise<SessionInfo> {
+			const address = email.trim();
+			if (address === "" || !address.includes("@")) {
+				throw new Error(`"${email}" is not an email address`);
+			}
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
 			previewSession = {
 				...previewSession,
+				setup: false,
 				signedIn: true,
+				verified: true,
+				email: address,
+			};
+			return { ...previewSession };
+		},
+		async signInPasskey(): Promise<SessionInfo> {
+			requirePreviewPasskeys();
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
 				email: previewSession.email || "marcelo@waisman.dev",
 			};
 			return { ...previewSession };
 		},
+		async signInToken(secret: string): Promise<SessionInfo> {
+			return tokenLogin(secret);
+		},
+		async verifySession(password: string): Promise<SessionInfo> {
+			if (password === "") throw new Error("a password is required");
+			if (password.toLowerCase() === "wrong") throw new Error("that password was not right");
+			previewSession = { ...previewSession, verified: true };
+			return { ...previewSession };
+		},
+		async verifySessionPasskey(): Promise<SessionInfo> {
+			requirePreviewPasskeys();
+			previewSession = { ...previewSession, verified: true };
+			return { ...previewSession };
+		},
+		async listSessions(): Promise<SessionDevicesAnswer> {
+			return previewClone({ devices: previewDevices });
+		},
+		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
+			const target = previewDevices.find((device) => device.id === id);
+			if (target === undefined) throw new Error("this session is not here");
+			previewDevices = previewDevices.filter((device) => device.id !== id);
+			if (target.current) {
+				previewSession = {
+					...previewSession,
+					signedIn: false,
+					verified: false,
+					email: "",
+				};
+			}
+			return previewClone({ devices: previewDevices });
+		},
+		async signOutAll(): Promise<SessionInfo> {
+			previewDevices = [];
+			previewSession = { ...previewSession, signedIn: false, verified: false, email: "" };
+			return { ...previewSession };
+		},
+		async changePassword(password: string): Promise<SessionInfo> {
+			if (password.length < 12) {
+				throw new Error("password must be at least 12 characters");
+			}
+			if (password.toLowerCase() === "password1234") {
+				throw new Error("choose a password that is not in the common-password list");
+			}
+			return { ...previewSession };
+		},
+		async redeemLink(token: string, password: string): Promise<SessionInfo> {
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (password.length < 12) throw new Error("password must be at least 12 characters");
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "invited@example.com",
+			};
+			return { ...previewSession };
+		},
+		async redeemLinkPasskey(
+			token: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<SessionInfo> {
+			requirePreviewPasskeys();
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (
+				options?.password !== undefined &&
+				options.password !== "" &&
+				options.password.length < 12
+			) {
+				throw new Error("password must be at least 12 characters");
+			}
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "invited@example.com",
+			};
+			return { ...previewSession };
+		},
+		async listPasskeys(): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			const name = passkeyName?.trim() || "Passkey";
+			let id = `pk-${previewPasskeys.length + 1}`;
+			while (previewPasskeys.some((passkey) => passkey.id === id)) {
+				id = `${id}-new`;
+			}
+			previewPasskeys = [
+				...previewPasskeys,
+				{
+					id,
+					name,
+					created: new Date().toISOString(),
+					rp_id: "coding.tailed76ef.ts.net",
+				},
+			];
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			const trimmed = name.trim();
+			if (trimmed === "") throw new Error("a passkey needs a name");
+			if (!previewPasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			previewPasskeys = previewPasskeys.map((passkey) =>
+				passkey.id === id ? { ...passkey, name: trimmed } : passkey,
+			);
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async removePasskey(id: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			if (!previewPasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			previewPasskeys = previewPasskeys.filter((passkey) => passkey.id !== id);
+			return previewClone({ passkeys: previewPasskeys });
+		},
 		async signOut(): Promise<SessionInfo> {
-			previewSession = { ...previewSession, signedIn: false, email: "" };
+			previewSession = { ...previewSession, signedIn: false, verified: false, email: "" };
 			return { ...previewSession };
 		},
 		async onSessionLost(handler: () => void): Promise<() => void> {
@@ -1190,7 +1414,6 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			if (token.trim() === "") throw new Error("a Cloudflare API token is required");
 			return {
 				zones: [{ name: "acornd.app", id: "zone-acornd", accountId: "account-acornd" }],
-				teamDomain: "acornd.cloudflareaccess.com",
 			};
 		},
 		async remoteApply(hostname: string, zone: string, token: string): Promise<RemoteStatus> {
@@ -1198,21 +1421,17 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			if (target === "" || zone.trim() === "") {
 				throw new Error("a hostname and the zone it belongs to are both needed");
 			}
+			if (token.trim() === "") throw new Error("a Cloudflare API token is required");
 			remote = {
 				configured: true,
-				tokenStored: token.trim() !== "",
 				hostname: target,
 				zoneId: zone.trim(),
-				teamDomain: "acornd.cloudflareaccess.com",
-				audience: "audience-acornd",
 				tunnel: "starting",
 				restartRequired: true,
 				steps: [
 					{ name: "tunnel", created: true },
 					{ name: "ingress", created: true },
 					{ name: "dns", created: true },
-					{ name: "application", created: true },
-					{ name: "group", created: true },
 				],
 			};
 			return { ...remote };
@@ -1223,15 +1442,10 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		},
 		async remoteCheck(): Promise<DoorReport> {
 			return {
-				guarded: true,
-				status: 302,
-				keys: true,
-				detail: "the door is up",
+				ok: true,
+				status: 200,
+				detail: "the hostname answers as this acornd: the public URL reaches its own sign-in, with no Cloudflare Access redirect",
 			};
-		},
-		async remoteForgetToken(): Promise<RemoteStatus> {
-			remote = { ...remote, tokenStored: false };
-			return { ...remote };
 		},
 		async onboardingDone(): Promise<void> {
 			for (const handler of [...onboardingHandlers]) handler();
@@ -1652,9 +1866,10 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		async listPeople(): Promise<PeopleAnswer> {
 			return previewClone({ people });
 		},
-		async addPerson(body: unknown): Promise<PeopleAnswer> {
+		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
 			const record = previewRecord(body);
 			const email = previewText(record.email).trim();
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 			if (email !== "" && !people.some((person) => person.email === email)) {
 				people = [
 					...people,
@@ -1667,20 +1882,55 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 						can_create: previewBool(record.can_create, true),
 						created: today(),
 						last_seen: undefined,
+						has_password: false,
+						link: { kind: "invite", expires },
 					},
 				];
 			}
+			return previewLinkAnswer("invite", expires);
+		},
+		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			people = people.map((person) =>
+				person.email === email ? { ...person, link: { kind: "invite", expires } } : person,
+			);
+			return previewLinkAnswer("invite", expires);
+		},
+		async createResetLink(email: string): Promise<PersonLinkAnswer> {
+			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+			people = people.map((person) =>
+				person.email === email ? { ...person, link: { kind: "reset", expires } } : person,
+			);
+			return previewLinkAnswer("reset", expires);
+		},
+		async revokePersonSessions(_email: string): Promise<PeopleAnswer> {
 			return previewClone({ people });
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
 			people = people.map((person) =>
-				person.email === email ? { ...person, state: "revoked" } : person,
+				person.email === email
+					? {
+							...person,
+							state: "revoked",
+							has_password: false,
+							passkeys: undefined,
+							link: undefined,
+						}
+					: person,
 			);
 			return previewClone({ people });
 		},
 		async restorePerson(email: string): Promise<PeopleAnswer> {
 			people = people.map((person) =>
-				person.email === email ? { ...person, state: "active" } : person,
+				person.email === email
+					? {
+							...person,
+							state: "invited",
+							has_password: false,
+							passkeys: undefined,
+							link: undefined,
+						}
+					: person,
 			);
 			return previewClone({ people });
 		},

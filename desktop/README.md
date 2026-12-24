@@ -19,8 +19,9 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
     drag titlebar), before-dev/build commands, notification capability.
   - `icons/icon.png`: app and tray icon (spike placeholder).
 - `core/`: `acornd-core`, the gateway client used by the shell, with no UI dependencies:
-  `snapshot`, `subscribe` (SSE parser), bearer token; tests against a loopback fake gateway.
-  Built without TLS for the fake-gateway tests; the app enables the `tls` feature (rustls).
+  `snapshot`, `subscribe` (SSE parser), login helpers and the `acornd_session` session cookie;
+  tests against a loopback fake gateway. Built without TLS for the fake-gateway tests; the app
+  enables the `tls` feature (rustls).
 - `testdata/view.json`: a recorded gateway view frame (trimmed for the window) driving both
   Rust tests and the TypeScript adapter.
 - `../frontend/` (repository root): Vite + React + TypeScript view.
@@ -33,15 +34,17 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
     tokens; `src/components/ui/` holds generated shadcn Base UI components, while the original
     spike primitives stay in `src/components/primitives.tsx` until replaced.
   - `src/components/`, `src/transcript/`, `src/composer/`, `src/palette/`, `src/Gallery.tsx`.
-  - `src/views/Settings.tsx`: seven panes (Defaults, Models & providers, Agents, Secrets, People,
-    Remote access, Updates); real gateway data in Tauri, local state (allowlist, revoke/restore,
-    filters) in preview.
+  - `src/views/Settings.tsx`: nine panes (Defaults, Models & providers, Agents, Secrets, People,
+    Account, Devices, Remote access, Updates); real gateway data in Tauri, local state (allowlist,
+    revoke/restore, filters) in preview.
   - `src/views/Workspaces.tsx`: list, detail, create and forget; real gateway routes in Tauri,
     local state in preview.
   - `src/views/Runs.tsx`: run table with status filters and search, backed by `/api/runs`.
   - `src/views/Gateways.tsx`: saved gateways, detail fields, connect form and states, forget.
   - `src/gateways.ts`: active gateway, switch/connecting/offline flow. Tauri stores gateways
-    in `gateways.json` with tokens in the Keychain; browser preview keeps local rules.
+    in `gateways.json` and each device session token in the Keychain service
+    `dev.acornd.console.session` under key `session:<gateway id>`; browser preview keeps local
+    rules. Old `gateway:<id>` items in `dev.acornd.console` are never read or deleted.
   - `src/components/ShortcutsSheet.tsx`: the ⌘/ sheet; menus and palette open the windows.
   - `src/wire.ts`: gateway wire types and the adapter to block view models.
   - `src/bridge.ts` selects the host bridge: `bridgeTauri.ts` (invoke/events) for Tauri,
@@ -54,6 +57,33 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
     Playwright visual snapshots in `tests/visual.spec.ts`, `tests/compact-visual.spec.ts`,
     `tests/parity-visual.spec.ts` and `tests/parity2-visual.spec.ts` in dark and light.
 
+## Own login and sessions (2026-12-24, ADR 0044)
+
+- **Login.** Connect/onboarding signs in with email and password, an invite/reset link, or the
+  install token as break-glass; claim asks for the setup code, name, email and password. The
+  gateway returns an `acornd_session` device cookie; desktop stores its value in the fresh
+  keychain slot and sends it on every later request. It never stores or sends the install token
+  as the normal credential.
+- **Fresh keychain slot.** The core keys per-gateway tokens as `session:<gateway id>` and the
+  Tauri shell uses service `dev.acornd.console.session`. Old unsigned builds stored install
+  tokens in `dev.acornd.console` under `gateway:<id>`; those items are never read or deleted, so
+  one sign-in is needed after upgrading (also avoids a macOS keychain prompt).
+- **Passkeys unavailable.** The Tauri origin and Rust HTTP path cannot complete WebAuthn, so
+  `passkeysAvailable()` is false and passkey commands reject with a plain sentence. Password and
+  install-token login remain first-class; passkey controls hide in the view.
+- **Settings.** Account changes the password and manages passkeys; Devices lists sessions and
+  revokes one or signs out all; People creates one-time invite/reset links and ends a person's
+  sessions. Sensitive routes return `403 step_up_required` and the shared dialog verifies and
+  retries once.
+- **Signing.** macOS builds sign with the stable self-signed certificate when its three secrets
+  exist (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`) and are
+  not notarized; Gatekeeper still warns on first open. Local Mac builds need the same certificate
+  in the login keychain. See `docs/engineering/builds.md`.
+- Tests: `desktop/core/tests/own_login.rs` (desktop login metadata and cookie capture, legacy
+  keychain items untouched, password/token/link login storing the new slot, account/device/people
+  cookie commands), `frontend/src/tests/bridgeTauri.test.ts`, and
+  `frontend/src/tests/settingsAccountDevices.test.tsx`.
+
 ## Slice 8: real Workspaces, Settings and Runs windows
 
 - **Workspaces:** real listing and engines via `list_workspaces`, create/update/remove and member
@@ -63,7 +93,8 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
 - **Settings:** every pane is real in Tauri mode. Defaults shows the resolved scope chain with
   origin tags and edits install and workspace defaults (`set_workspace_default_*`); Agents shows
   resolved definitions and layer traces via `workspace_agents`/`reload_agents`; Secrets supports
-  list/add/rotate/delete; People supports list/add/revoke/restore/models/can_create; Remote access
+  list/add/rotate/delete; People supports list/add/revoke/restore/models/can_create (and later
+  one-time links and end sessions); Account and Devices were added by ADR 0044; Remote access
   uses the existing `remote_*` commands; Updates reads status, checks, toggles auto-check, installs
   (with the runs-active stop confirmation), restarts and rolls back.
 - **Runs:** new gateway route `GET /api/runs` returns stored running conversations across started
@@ -102,10 +133,12 @@ Real console adds rename in place, hide/restore with `Hidden` filter, compact pr
 
 No saved gateway opens the onboarding window (`?view=onboarding` / Tauri window `onboarding`).
 Connect probes `/api/session` anonymously: a fresh install routes to Claim (setup code, admin email,
-name) via `POST /api/setup/claim`; the session cookie is captured and stored in the Keychain as a
-cookie credential (`credential: "cookie"` in config; tokens/cookies never reach the view), then the
-gateway is saved active. A claimed install connects with an install token as before. Optional steps:
-remote access (`remote_status`, `preview`, `apply`, `enable`, `check`, `forget-token`), provider
+name, password; later own login adds passkeys on HTTPS) via `POST /api/setup/claim`; the session
+cookie is captured and stored in the Keychain as a cookie credential (`credential: "cookie"` in
+config; tokens/cookies never reach the view), then the gateway is saved active. A claimed install
+signs in with email/password, passkey where available, or the install token as break-glass. Optional
+steps:
+remote access (`remote_status`, `preview`, `apply`, `enable`, `check`), provider
 connect (reuses the provider auth flow/dialog), allow models + default model (writes allowlist and
 default only on Done). Finishing emits `onboarding-finished`, refreshes the main console state, and
 closes the onboarding window. Main empty state says `No sessions yet`; blocked composer actions say
@@ -136,18 +169,19 @@ People, Remote access, Updates) landed in slice 8.
 
 ## Slice 2: saved gateways and switching
 
-Tauri stores multiple gateways in `gateways.json` with one Keychain token per gateway id. The
-switcher and Gateways window use real commands: `gateways_state`, `connect_gateway`,
+Tauri stores multiple gateways in `gateways.json` with one Keychain device-session token per
+gateway id. The switcher and Gateways window use real commands: `gateways_state`, `connect_gateway`,
 `restore_gateway`, `switch_gateway`, `check_gateway`, `update_gateway`, `replace_token`,
 `forget_gateway`. The shell emits `gateways-changed` with the full store view; switching cancels the
 old stream and verifies the target; failures keep the saved list and show offline/unauthorized.
-Name/address edits commit on blur/Enter; token replacement verifies before saving. Browser preview
-still keeps the seeded mock gateways.
+Name/address edits commit on blur/Enter; session-token replacement verifies before saving. Browser
+preview still keeps the seeded mock gateways.
 
 ## Slice 1: real gateway connection
 
-The Tauri shell now connects to a real gateway: install token saved in the Mac Keychain, gateway
-address in `gateways.json` under the app config folder, workspace/session list read from
+The Tauri shell now connects to a real gateway: a device session cookie saved in the Mac Keychain
+(service `dev.acornd.console.session`, key `session:<gateway id>`; ADR 0044 replaced the original
+install-token slot), gateway address in `gateways.json` under the app config folder, workspace/session list read from
 `GET /api/workspaces/{ws}/state`, and a read-only transcript from the SSE stream. Transcript
 frames carry only the newest page; older pages load on scroll/`Load earlier` from
 `GET /api/workspaces/{ws}/conversations/{id}/entries?before=&limit=50` (ADR 0042). The browser
@@ -174,8 +208,11 @@ npm run dev        # tauri dev
 `npm run build` from `desktop/` makes the app bundle and installer (`tauri build`): the `.app`
 lands in `src-tauri/target/release/bundle/macos/` and the `.dmg` in
 `src-tauri/target/release/bundle/dmg/`. That `.dmg` is the file to copy around and double-click on a
-Mac. It is unsigned (ad-hoc): if macOS blocks the first open, right-click the app and choose Open, or
-run `xattr -dr com.apple.quarantine /Applications/acornd.app`.
+Mac. CI signs macOS builds with the self-signed certificate when the three secrets in
+`docs/engineering/builds.md` exist; local builds are unsigned/ad-hoc unless the same certificate
+and `APPLE_SIGNING_IDENTITY` are in the login keychain. Builds are not notarized, so Gatekeeper
+still warns on first open: right-click the app and choose Open, or run
+`xattr -dr com.apple.quarantine /Applications/acornd.app`.
 
 ### Without cloning the repo
 
@@ -235,7 +272,7 @@ toolchain extracted under `/tmp/toolchain`; on a normal machine plain `cargo tes
 
 - Tauri v2 builds a native window with overlay titlebar, menus, tray and notifications; desktop
   code is separated from the mobile entry point.
-- The Rust core talks HTTP and SSE to a fake gateway with the bearer token.
+- The Rust core talks HTTP and SSE to a fake gateway with the device session cookie (the install token is only exchanged at login).
 - The transcript is block components driven by one adapter over recorded gateway JSON; adding a
   block is a component plus fixtures.
 - Tokens drive dark and light from one file.
@@ -252,7 +289,7 @@ gateway at `/`. See `docs/multi-platform-plan.md` and the 2026-12-19 handover in
 
 - Mobile builds: the Android debug APK is built and the mobile foundation is implemented;
   on-device smoke and the iOS build/signing remain.
-- Signed and notarised Mac packaging, app icon/version wiring, updater apply restart polish.
-- Pending desktop macOS smoke for slices 4-8 and P5/P6 (native window, menus, tray,
-  notifications, shortcuts, Keychain).
+- macOS builds are signed with a self-signed certificate (not notarized; Gatekeeper warning remains); app icon/version wiring and updater apply restart polish still need work.
+- Pending desktop macOS smoke for slices 4-8, own login/step-up and P5/P6 (native window, menus,
+  tray, notifications, shortcuts, Keychain fresh slot and self-signed identity).
 - Windows/Linux desktop and tablet layouts are later per the multi-platform plan.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,9 +12,18 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/people"
 )
 
-// The command is what a script pipes, so what it prints is the code and nothing else: a note about
-// minting one goes to stderr, where it cannot become part of a credential.
-func TestTheSetupCodeCommandPrintsTheCodeAndNothingElse(t *testing.T) {
+func setupOutput(t *testing.T, out string) (code, link string) {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("setup-code printed %d lines (%q), want the code and the fragment link", len(lines), out)
+	}
+	return lines[0], lines[1]
+}
+
+// The command prints the code in four groups plus the fragment link the page reads, and every
+// note stays on stderr so a pipe cannot become part of a credential.
+func TestTheSetupCodeCommandPrintsTheCodeAndFragmentLink(t *testing.T) {
 	dir := t.TempDir()
 	var out, notes strings.Builder
 	if err := printSetupCode(&out, &notes, dir, false, false); err != nil {
@@ -22,8 +33,15 @@ func TestTheSetupCodeCommandPrintsTheCodeAndNothingElse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the command printed no code: %v", err)
 	}
-	if strings.TrimSpace(out.String()) != fromFile {
-		t.Errorf("printed %q, want the code the install holds", out.String())
+	code, link := setupOutput(t, out.String())
+	if code != identity.DisplayLinkToken(fromFile) {
+		t.Errorf("printed code %q, want grouped %q", code, identity.DisplayLinkToken(fromFile))
+	}
+	if link != "/setup#"+identity.NormalizeLinkToken(fromFile) {
+		t.Errorf("printed link %q, want the fragment link for the stored code", link)
+	}
+	if strings.Contains(link, "?") {
+		t.Errorf("the setup link put the code in a query: %q", link)
 	}
 	if !strings.Contains(notes.String(), "had no setup code") {
 		t.Errorf("minting a credential said nothing about it: %q", notes.String())
@@ -38,22 +56,47 @@ func TestTheSetupCodeCommandRotates(t *testing.T) {
 	if err := printSetupCode(&first, &notes, dir, false, false); err != nil {
 		t.Fatalf("print: %v", err)
 	}
+	firstCode, _ := setupOutput(t, first.String())
 	var second strings.Builder
 	if err := printSetupCode(&second, &notes, dir, true, false); err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if strings.TrimSpace(first.String()) == strings.TrimSpace(second.String()) {
+	secondCode, secondLink := setupOutput(t, second.String())
+	if firstCode == secondCode {
 		t.Fatal("rotation printed the same code")
 	}
 	fromFile, err := identity.ReadSetupCode(dir)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if fromFile != strings.TrimSpace(second.String()) {
+	if fromFile != secondCode {
 		t.Errorf("the install holds %q, want the printed new code", fromFile)
+	}
+	if secondLink != "/setup#"+identity.NormalizeLinkToken(fromFile) {
+		t.Errorf("rotation printed link %q, want the new code's fragment", secondLink)
 	}
 	if !strings.Contains(notes.String(), "previous setup code no longer works") {
 		t.Errorf("rotation did not say the old code stopped: %q", notes.String())
+	}
+}
+
+// An install whose code file predates the sixteen-character change still prints its old grouped
+// code and a fragment link that normalizes to the same value.
+func TestTheSetupCodeCommandKeepsAnOldEightCharacterCode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, identity.SetupCodeFile), []byte("abcd-efgh\n"), 0o600); err != nil {
+		t.Fatalf("write old code: %v", err)
+	}
+	var out, notes strings.Builder
+	if err := printSetupCode(&out, &notes, dir, false, false); err != nil {
+		t.Fatalf("print old: %v", err)
+	}
+	code, link := setupOutput(t, out.String())
+	if code != "ABCD-EFGH" {
+		t.Errorf("old code printed %q, want ABCD-EFGH", code)
+	}
+	if link != "/setup#ABCDEFGH" {
+		t.Errorf("old code link = %q, want /setup#ABCDEFGH", link)
 	}
 }
 
@@ -98,9 +141,8 @@ func claimBook(t *testing.T, dir string) {
 	}
 }
 
-// The line a person needs: where to claim this install, with the code that proves they may. It is empty
-// once somebody owns the install or the code is gone, because the URL would then lead to a form that
-// refuses them (ADR 0036 §3).
+// The lines a person needs: where to claim this install with the code as a URL fragment, plus the
+// typed code in four groups. It is empty once somebody owns the install or the code is gone.
 func TestSetupLine(t *testing.T) {
 	fresh := func(t *testing.T) string {
 		t.Helper()
@@ -126,13 +168,13 @@ func TestSetupLine(t *testing.T) {
 			name:    "a wildcard bind is shown on loopback",
 			dir:     fresh,
 			address: "0.0.0.0:7777",
-			want:    "http://127.0.0.1:7777/setup?code=",
+			want:    "http://127.0.0.1:7777/setup#",
 		},
 		{
 			name:    "an address a person can open is shown as itself",
 			dir:     fresh,
 			address: "192.0.2.10:7777",
-			want:    "http://192.0.2.10:7777/setup?code=",
+			want:    "http://192.0.2.10:7777/setup#",
 		},
 		{
 			name:    "an install somebody owns has nothing to claim",
@@ -163,15 +205,20 @@ func TestSetupLine(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(got, test.want) {
-				t.Fatalf("setupLine = %q, want it to contain %q", got, test.want)
-			}
 			stored, err := identity.ReadSetupCode(dir)
 			if err != nil {
 				t.Fatalf("read code: %v", err)
 			}
-			if !strings.HasSuffix(got, stored) {
-				t.Errorf("the URL does not carry the install's code: %q", got)
+			token := identity.NormalizeLinkToken(stored)
+			display := identity.DisplayLinkToken(stored)
+			if !strings.Contains(got, test.want+token) {
+				t.Fatalf("setupLine = %q, want it to contain %q", got, test.want+token)
+			}
+			if !strings.Contains(got, display) {
+				t.Errorf("setupLine did not print the grouped code %q: %q", display, got)
+			}
+			if strings.Contains(got, "?code=") {
+				t.Errorf("setupLine kept the old query link: %q", got)
 			}
 		})
 	}

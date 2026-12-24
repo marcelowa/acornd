@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 )
 
@@ -37,7 +38,7 @@ func TestAnInstallWithNoBookHasNoPeople(t *testing.T) {
 	if _, ok, err := b.Admin(); err != nil || ok {
 		t.Errorf("admin = %v, %v; want nobody and no error", ok, err)
 	}
-	if _, err := b.SignIn("ana@example.com"); !errors.As(err, &ErrUnknown{}) {
+	if _, err := b.Admit("ana@example.com"); !errors.As(err, &ErrUnknown{}) {
 		t.Fatalf("err = %v, want unknown", err)
 	}
 }
@@ -64,9 +65,9 @@ func TestTheAdminIsClaimedOnce(t *testing.T) {
 	}
 }
 
-// A person the admin names is invited until they show up. A typo therefore costs nothing, and nobody
-// holds a workspace they never visited.
-func TestAnAddedPersonIsInvitedUntilTheySignIn(t *testing.T) {
+// A person the admin names is invited until they redeem their invitation link; an invited record
+// cannot sign in yet (plan D2/D3). Redeeming activates them, and a login records the visit.
+func TestAnAddedPersonIsInvitedUntilTheyRedeemAndSignIn(t *testing.T) {
 	b := book(t)
 	if _, err := b.Claim("me@example.com", "Me"); err != nil {
 		t.Fatalf("claim: %v", err)
@@ -78,10 +79,20 @@ func TestAnAddedPersonIsInvitedUntilTheySignIn(t *testing.T) {
 	if added.State != Invited || added.Role != RoleMember {
 		t.Fatalf("added = %+v, want an invited person", added)
 	}
-
-	signed, err := b.SignIn("ana@example.com")
+	if _, err := b.Admit("ana@example.com"); !errors.As(err, &ErrInvited{}) {
+		t.Fatalf("an invited person was admitted: %v", err)
+	}
+	token, shown := inviteToken(t)
+	if _, err := b.ReplaceLink("ana@example.com", LinkInvite, token); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	passwordHash := activeAnasPassword(t)
+	if _, err := b.RedeemInvite("ana@example.com", shown, Credential{PasswordHash: passwordHash}); err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	signed, err := b.RecordLogin("ana@example.com")
 	if err != nil {
-		t.Fatalf("sign in: %v", err)
+		t.Fatalf("record login: %v", err)
 	}
 	if signed.State != Active {
 		t.Errorf("state = %q, want active", signed.State)
@@ -112,8 +123,11 @@ func TestRevokingKeepsTheRecordAndRefusesSignIn(t *testing.T) {
 	if list[0].State != Revoked {
 		t.Errorf("state = %q, want revoked", list[0].State)
 	}
-	if _, err := b.SignIn("ana@example.com"); !errors.As(err, &ErrRevoked{}) {
+	if _, err := b.Admit("ana@example.com"); !errors.As(err, &ErrRevoked{}) {
 		t.Fatalf("err = %v, want revoked rather than unknown", err)
+	}
+	if _, err := b.RecordLogin("ana@example.com"); !errors.As(err, &ErrRevoked{}) {
+		t.Fatalf("record login err = %v, want revoked", err)
 	}
 }
 
@@ -140,8 +154,8 @@ func TestAnAddressThatIsNotOneIsRefused(t *testing.T) {
 		if _, err := b.Add(bad, "x"); err == nil {
 			t.Errorf("Add(%q) was accepted", bad)
 		}
-		if _, err := b.SignIn(bad); err == nil {
-			t.Errorf("SignIn(%q) was accepted", bad)
+		if _, err := b.Admit(bad); err == nil {
+			t.Errorf("Admit(%q) was accepted", bad)
 		}
 	}
 }
@@ -572,17 +586,18 @@ func TestANewMemberMayMakeRoomsUntilTheAdminSaysNo(t *testing.T) {
 }
 
 // A revoked person keeps their record and their rooms, so naming them again is the whole of bringing them back;
-// somebody who never signed in comes back as invited rather than active (ADR 0034 §1).
+// revocation cleared their credentials and link, so they come back invited until a fresh link is redeemed.
 func TestARevokedPersonComesBackWhenNamed(t *testing.T) {
 	opened := book(t)
 	if _, err := opened.Claim("me@example.com", "Me"); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
+	token, shown := inviteToken(t)
+	if _, err := opened.AddInvited("ana@example.com", "Ana", shown); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if _, err := opened.SignIn("ana@example.com"); err != nil {
-		t.Fatalf("sign in: %v", err)
+	if _, err := opened.RedeemInvite("ana@example.com", token, Credential{PasswordHash: activeAnasPassword(t)}); err != nil {
+		t.Fatalf("invite: %v", err)
 	}
 	if err := opened.Revoke("ana@example.com"); err != nil {
 		t.Fatalf("revoke: %v", err)
@@ -591,8 +606,8 @@ func TestARevokedPersonComesBackWhenNamed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if restored.State != Active {
-		t.Errorf("somebody who had signed in came back as %q", restored.State)
+	if restored.State != Invited {
+		t.Errorf("somebody who had signed in came back as %q, want invited after revoke", restored.State)
 	}
 	if _, err := opened.Restore("me@example.com"); err == nil {
 		t.Error("the admin was restored")
@@ -620,5 +635,72 @@ func TestARestoreOfSomebodyWhoNeverSignedInIsAnInvitation(t *testing.T) {
 	}
 	if restored.State != Invited {
 		t.Errorf("somebody who never signed in came back as %q", restored.State)
+	}
+}
+
+// The book lists the admin first and then by address, so two runs of the same file print one order
+// and the screen does not reshuffle people between reads.
+func TestTheListOrdersAdminFirstThenAddress(t *testing.T) {
+	b := book(t)
+	if _, err := b.Claim("zed@example.com", "Zed"); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	for _, email := range []string{"bo@example.com", "ana@example.com"} {
+		if _, err := b.Add(email, ""); err != nil {
+			t.Fatalf("add %s: %v", email, err)
+		}
+	}
+	list, err := b.List()
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != 3 || list[0].Email != "zed@example.com" || list[1].Email != "ana@example.com" || list[2].Email != "bo@example.com" {
+		t.Fatalf("list order = %+v, want admin then addresses", list)
+	}
+}
+
+// Claiming an existing record with a password replaces its link and passkeys so a stale credential
+// or invitation cannot survive the admin claim.
+func TestClaimWithPasswordClearsAnOldLinkAndPasskeys(t *testing.T) {
+	b := book(t)
+	token, err := identity.NewLinkToken()
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	if _, err := b.AddInvited("me@example.com", "Me", token); err != nil {
+		t.Fatalf("add invited: %v", err)
+	}
+	if _, err := b.SetPasskey("me@example.com", Passkey{CredentialID: []byte("id"), PublicKey: []byte("pub"), SignCount: 1, RPID: "example.com"}); err != nil {
+		t.Fatalf("passkey: %v", err)
+	}
+	claimed, err := b.ClaimWithPassword("me@example.com", "Me", "argon2-hash")
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if claimed.PasswordHash != "argon2-hash" || claimed.Passkeys != nil || claimed.Link != nil {
+		t.Errorf("claimed = %+v, want the link and passkeys cleared with the new password", claimed)
+	}
+	// The stored copy is the same as the returned one.
+	stored, found, err := b.Find("me@example.com")
+	if err != nil || !found || stored.PasswordHash != "argon2-hash" || stored.Passkeys != nil || stored.Link != nil {
+		t.Errorf("stored = %+v, found=%v err=%v", stored, found, err)
+	}
+}
+
+// SetCanCreate returns the updated record, not an empty one, so a caller can answer with it.
+func TestSetCanCreateReturnsTheUpdatedPerson(t *testing.T) {
+	b := book(t)
+	if _, err := b.Claim("me@example.com", "Me"); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if _, err := b.Add("ana@example.com", "Ana"); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	allowed, err := b.SetCanCreate("ana@example.com", true)
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if allowed.Email != "ana@example.com" || !allowed.CanCreate {
+		t.Errorf("allowed = %+v, want ana with can_create true", allowed)
 	}
 }

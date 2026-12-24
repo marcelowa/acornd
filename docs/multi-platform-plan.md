@@ -4,7 +4,11 @@ Status: architecture decided 2026-12-17; P0–P6 and P8 implemented by 2026-12-1
 1–8 and the wide and compact web hosts are green on the Linux server (desktop `src-tauri` Mac
 compile/smoke and device smoke still pending). P3 compact shell, P4 web host, P8 parity ports,
 single build and old `ui/` retirement are complete; the gateway serves `frontend/` at `/` and
-`/next` redirects to `/`. P5 mobile foundation is implemented, including ADR 0043, the mobile
+`/next` redirects to `/`. Own login and long-lived device sessions landed 2026-12-24 (ADR 0044):
+acornd is the only login (email/password, passkey where available, or install-token break-glass),
+Cloudflare Tunnel is exposure only with no Cloudflare Access, desktop stores its device session
+cookie in keychain service `dev.acornd.console.session` under `session:<gateway id>`, and mobile
+uses the web bridge with client label `mobile`. P5 mobile foundation is implemented, including ADR 0043, the mobile
 runtime bootstrap (first run shows a local `MobileGatewaySetup` page, saves an https gateway via
 `mobile_gateway_set`, then loads `<origin>/` in the webview; later runs load the saved origin
 directly), mobile capabilities, `SecretStore` adapters, native commands, notifications, share
@@ -209,8 +213,10 @@ interface InputCapabilities {
 - Served by the gateway at its origin; one current gateway per browser origin. Capabilities:
   `multiGateway: false`, no saved gateway list, no connect-address field in onboarding (the
   origin is the gateway). Gateway switcher screen is hidden or read-only on web.
-- Auth: `acornd_session` cookie set by claim/sign-in, protected by Cloudflare Access when the
-  remote door is used. No tokens in browser storage.
+- Auth: host-only `acornd_session` cookie from acornd email/password or passkey sign-in, claim or
+  link redemption (ADR 0044); the 2026-12-24 own-login change adds 180-day sliding device sessions
+  and step-up. Cloudflare Tunnel only carries traffic, with no Cloudflare Access door. No tokens
+  in browser storage.
 - `bridgeWeb`: same-origin `fetch` with credentials and SSE streaming (cookies included).
   Covers all existing routes, including stream events, provider auth events, remote access,
   updates, support bundle, people/secrets/workspaces/runs.
@@ -325,12 +331,13 @@ interface InputCapabilities {
   packages; iOS Apple Developer/TestFlight; Android APK file. Signed artifacts and builds come
   later. Mobile updates come from TestFlight/APK installs; desktop self-update stays; web updates
   with the gateway. Add a client/gateway version compatibility check.
-- Network: iOS ATS and Android cleartext policies require HTTPS (e.g. `tailscale serve` or
-  Cloudflare Access). iOS local network permission may be prompted for LAN gateways. On mobile
-  the Tauri webview loads the gateway-served web frontend at the gateway origin and uses the
-  existing web bridge (same-origin fetch, cookies, SSE), so Cloudflare Access login is a normal
-  browser login in the webview and no cookie is copied into Rust. The Rust reqwest gateway
-  client is not used on mobile; native capabilities are Tauri commands (ADR 0043).
+- Network: iOS ATS and Android cleartext policies require HTTPS (e.g. `tailscale serve` or a
+  Cloudflare Tunnel with acornd's own HTTPS login). iOS local network permission may be prompted
+  for LAN gateways. On mobile the Tauri webview loads the gateway-served web frontend at the
+  gateway origin and uses the existing web bridge (same-origin fetch, cookies, SSE), so acornd's
+  password/passkey login happens in the webview (no Cloudflare Access) and no cookie is copied
+  into Rust. The Rust reqwest gateway client is not used on mobile; native capabilities are Tauri
+  commands (ADR 0043); own login and sessions are ADR 0044.
 - Android system back/gesture, notification channels/runtime permission, OEM background limits,
   content URIs; iOS document URLs, app suspension, APNs, back swipe, safe areas.
 - Desktop quirks: Linux Secret Service/tray/Wayland, Windows WebView2 runtime/signing, macOS
@@ -451,7 +458,8 @@ Done and green on this server:
   network/back hooks, share-sheet bundle receipt, mobile uploads through the gateway webview
   with same-origin multipart fetch and cookies, and minimal mobile capability ACL with remote
   allowlist. ADR 0043 records that the mobile Tauri webview loads the gateway-served frontend
-  and uses the web bridge (cookies/SSE; Cloudflare Access login in the webview), with no Rust
+  and uses the web bridge (cookies/SSE; acornd login in the webview, no Cloudflare Access per
+  ADR 0044), with no Rust
   reqwest gateway client on mobile. Tauri commands added: `fetch_commands`,
   `answer_secret_request`, `cancel_secret_request`, `update_releases`, `update_release`,
   `update_notes`, `sign_out`. Android toolchain is installed at
@@ -460,8 +468,8 @@ Done and green on this server:
   `gen/android` is generated and committed-ready. Mobile runtime bootstrap is implemented: first
   run shows a local `MobileGatewaySetup` page that validates an https gateway address and saves
   it via `mobile_gateway_set`, then navigates the main webview to `<origin>/` so the web bridge
-  (same-origin fetch/cookies/SSE) and Cloudflare Access login take over; later runs load the
-  saved origin directly. Mobile remote uses a mobile bridge (web bridge plus native capability
+  (same-origin fetch/cookies/SSE) and acornd login take over (no Cloudflare Access; ADR 0044);
+  later runs load the saved origin directly. Mobile remote uses a mobile bridge (web bridge plus native capability
   commands); changing gateway accepts an https address without a token. Desktop and web are
   unchanged. New frontend tests: `mobileGateway.test.ts`, `bridgeMobile.test.ts`,
   `mobileBootstrap.test.tsx`, `journeys/mobile-bootstrap.spec.ts`. Android debug APK built at
@@ -584,7 +592,8 @@ detail, Gateways list, Connect/Claim/Connect a provider. Missing coverage to com
 - **Settings panes (phone forms):** Models & providers (provider list + filter, allow models,
   login dialog/device code/API key prompt, errors); Agents (list + resolved detail/layers/guards);
   Secrets (list + add/rotate/delete forms); People (list + add/person models/revoke/restore);
-  Remote access (status, preview zones, apply, enable/restart, check door, forget token, errors);
+  Remote access (status, preview zones, apply, enable/restart, check door, errors; no stored
+  token or forget-token control per ADR 0044);
   Updates (available/checking/install confirm with active runs list, restarting, rollback,
   failed); loading/error/retry states.
 - **Workspaces:** loading/error/empty; creating conflict error; opening/failed/stopped statuses;
@@ -740,7 +749,8 @@ capability ACL with remote allowlist. Tauri commands added: `fetch_commands`,
 `upload_attachment`. Mobile runtime bootstrap: first run shows a local `MobileGatewaySetup` page
 that validates an https gateway address and saves it via `mobile_gateway_set`, then navigates
 the main webview to `<origin>/` so the web bridge (same-origin fetch/cookies/SSE) takes over and
-Cloudflare Access login happens in the webview; later runs load the saved origin directly. Mobile
+acornd's own login happens in the webview (Cloudflare Access is removed by ADR 0044); later runs
+load the saved origin directly. Mobile
 remote uses a mobile bridge composed of the web bridge plus native capability commands
 (`platform_capabilities`, lifecycle, notifications, share sheet/bundle, `secret_store_*`,
 `open_url`, back events); no Rust gateway client is called on mobile. Changing gateway on mobile
@@ -759,8 +769,8 @@ Deliverables:
 
 - Mobile host architecture (ADR 0043): the Tauri webview loads the gateway-served web frontend
   at the gateway origin and uses the existing web bridge (same-origin fetch, cookies, SSE), so
-  Cloudflare Access login happens as a normal browser login in the webview and no cookie is
-  copied into Rust. The Rust reqwest gateway client is not used on mobile. Native capabilities
+  acornd's password/passkey login happens as a normal browser login in the webview (no Cloudflare
+  Access; ADR 0044) and no cookie is copied into Rust. The Rust reqwest gateway client is not used on mobile. Native capabilities
   (secure storage, notifications, share/bundle save, lifecycle/back/network, `open_url`, back
   events) are Tauri commands; uploads use the webview File input through the web bridge. On
   first run a local `MobileGatewaySetup` page validates and saves an https gateway with
@@ -797,8 +807,9 @@ Deliverables:
   - iOS build on Mac with Xcode/signing (simulator first, device second).
   - Android device/emulator smoke pending; debug APK is not installed or run here.
 - Tests: Rust adapter tests with fakes; capacity/upload streaming tests; mobile smoke checklist
-  (connect over Tailscale HTTPS or Cloudflare Access, open workspace/session, send, upload,
-  compact shell, share bundle, credential restore). Keep desktop Rust tests green.
+  (connect over Tailscale HTTPS or a Cloudflare Tunnel with acornd's own login, open
+  workspace/session, send, upload, compact shell, share bundle, credential restore). Keep desktop
+  Rust tests green.
 
 Exit criteria: both mobile targets build; app boots in simulator/emulator/device, connects to a
 gateway, runs compact shell, uploads a large file without memory blow-up, and stores
@@ -972,7 +983,7 @@ parallel and meet the speed rules in `docs/engineering/builds.md`.
 **Decided**
 
 1. **Push service ownership** (blocks P7): self-hosted gateway configured with owner APNs/FCM credentials, or an acornd-operated relay. Needed before gateway push sender design. — **SKIPPED for now.** Stub the push hook; no gateway push sender design yet. P7 stays blocked.
-2. **Phone connectivity outside Tailscale** (affects P5 usability): if the Tauri app is used away from Tailscale, add an OAuth/Cloudflare Access flow or another remote auth; otherwise require Tailscale/LAN plus HTTPS (`tailscale serve`). Web host already works through Cloudflare Access in a browser. — **Cloudflare Access**, same as the web app. No separate OAuth flow.
+2. **Phone connectivity outside Tailscale** (affects P5 usability): if the Tauri app is used away from Tailscale, add an OAuth/Cloudflare Access flow or another remote auth; otherwise require Tailscale/LAN plus HTTPS (`tailscale serve`). Web host already works through Cloudflare Access in a browser. — **Cloudflare Access**, same as the web app. No separate OAuth flow. **Superseded 2026-12-24 (ADR 0044):** the web and mobile webview reach the gateway through Cloudflare Tunnel when configured and sign in with acornd's own password/passkey login; no Cloudflare Access app or separate OAuth flow exists.
 3. **Android secure storage** (P5): choose a Tauri plugin/store or a small native Keystore helper; current `keyring` dependency has no Android backend. — **A Rust SecretStore layer with one adapter per host**; Android adapter wraps the Android Keystore (use a maintained Tauri v2 plugin behind the adapter if one exists, otherwise a small native helper). Keyring stays for desktop.
 4/9. **Desktop OS priority** (P9) / **App store distribution** (P5/P9): Windows/Linux now or after macOS/iOS/Android; affects adapters, CI, signing. TestFlight/internal distribution vs public store for iOS; Play/internal APK vs store for Android; Apple Developer account/signing. — **iOS via TestFlight, Android as an APK file.** Signed artifacts and builds come later; this server cannot build iOS or Windows.
 5. **Generated mobile projects** (P5): commit `gen/apple`/`gen/android` or generate per build; choose before agents scaffold them. — **COMMIT `gen/apple` and `gen/android`.** Ignore only build output (`gen/android/app/build`, Gradle caches, Pods) and secrets/keys/certs.

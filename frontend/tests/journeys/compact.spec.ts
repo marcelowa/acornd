@@ -752,6 +752,7 @@ test("compact onboarding connects, claims with errors, connects provider and fin
 	await page.getByLabel("Setup code").fill("AAAA-AAAA");
 	await page.getByLabel("Admin email").fill("marcelo@example.com");
 	await page.getByLabel("Name").fill("Marcelo");
+	await page.getByLabel("Password").fill("marcelo password");
 	await page.getByTestId("onboarding-claim-submit").click();
 	await expect(page.getByTestId("onboarding-claim-error")).toContainText("setup code");
 	await page.getByLabel("Setup code").fill("K7QM-2XPD");

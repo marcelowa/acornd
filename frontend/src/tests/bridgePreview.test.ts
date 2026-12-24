@@ -133,3 +133,116 @@ describe("preview bridge releases", () => {
 		});
 	});
 });
+
+describe("preview bridge session and account parity", () => {
+	it("signs in by password or token, verifies, lists and revokes devices, signs out all and changes password", async () => {
+		const bridge = createPreviewBridge();
+		await expect(
+			bridge.signInPassword("ada@example.com", "a long password"),
+		).resolves.toMatchObject({ signedIn: true, verified: true, email: "ada@example.com" });
+		const listed = await bridge.listSessions();
+		expect(listed.devices[0]).toMatchObject({
+			id: "dev-desktop",
+			client: "desktop",
+			current: true,
+		});
+		expect(listed.devices[0]).toHaveProperty("label");
+		expect(listed.devices[0]).toHaveProperty("created");
+		expect(listed.devices[0]).toHaveProperty("last_seen");
+		expect(listed.devices[0]).toHaveProperty("expires_at");
+		await expect(bridge.verifySession("wrong")).rejects.toThrow("not right");
+		await expect(bridge.verifySession("a long password")).resolves.toMatchObject({
+			verified: true,
+		});
+		const afterOther = await bridge.revokeSession("dev-phone");
+		expect(afterOther.devices.map((device) => device.id)).toEqual(["dev-desktop"]);
+		await expect(bridge.changePassword("another long password")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const afterCurrent = await bridge.revokeSession("dev-desktop");
+		expect(afterCurrent.devices).toEqual([]);
+		await expect(bridge.probeGateway("https://example.ts.net")).resolves.toMatchObject({
+			signedIn: false,
+		});
+
+		await expect(bridge.signInToken("install-token")).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.signIn("install-token")).resolves.toMatchObject({ signedIn: true });
+		await expect(bridge.signOutAll()).resolves.toMatchObject({
+			signedIn: false,
+			verified: false,
+		});
+		await expect(bridge.listSessions()).resolves.toEqual({ devices: [] });
+	});
+
+	it("rejects an empty email or short password like the gateway", async () => {
+		const bridge = createPreviewBridge();
+		await expect(bridge.signInPassword("", "a long password")).rejects.toThrow(
+			"is not an email address",
+		);
+		await expect(bridge.signInPassword("ada@example.com", "short")).rejects.toThrow(
+			"at least 12",
+		);
+		await expect(bridge.changePassword("short")).rejects.toThrow("at least 12");
+	});
+});
+
+describe("preview bridge passkey parity", () => {
+	it("runs passkey login, verify, claim, redeem and account management", async () => {
+		const bridge = createPreviewBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(true);
+		await expect(bridge.signInPasskey()).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+			email: "marcelo@waisman.dev",
+		});
+		await expect(bridge.verifySessionPasskey()).resolves.toMatchObject({ verified: true });
+		await expect(
+			bridge.claimGatewayPasskey(
+				"https://console.example.ts.net",
+				"K7QM-2XPD",
+				"ada@example.com",
+				"Ada",
+			),
+		).resolves.toMatchObject({
+			address: "https://console.example.ts.net",
+			email: "ada@example.com",
+			name: "Ada",
+		});
+		await expect(bridge.redeemLinkPasskey("ABCDEFGH23456789")).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.listPasskeys()).resolves.toMatchObject({
+			passkeys: [expect.objectContaining({ id: "pk-laptop", name: "Laptop" })],
+		});
+		const added = await bridge.addPasskey("Phone");
+		expect(added.passkeys).toEqual(
+			expect.arrayContaining([expect.objectContaining({ name: "Phone" })]),
+		);
+		const newId = added.passkeys.find((passkey) => passkey.name === "Phone")?.id;
+		expect(newId).toBeDefined();
+		if (newId === undefined) return;
+		await expect(bridge.renamePasskey(newId, "Travel phone")).resolves.toMatchObject({
+			passkeys: expect.arrayContaining([
+				expect.objectContaining({ id: newId, name: "Travel phone" }),
+			]),
+		});
+		await expect(bridge.removePasskey(newId)).resolves.toMatchObject({
+			passkeys: expect.not.arrayContaining([expect.objectContaining({ id: newId })]),
+		});
+		await expect(bridge.removePasskey("missing")).rejects.toThrow("not on this account");
+		await expect(bridge.redeemLinkPasskey("TOKEN", { password: "short" })).rejects.toThrow(
+			"at least 12",
+		);
+	});
+
+	it("hides and refuses passkey ceremonies when the host disables them", async () => {
+		const bridge = createPreviewBridge({ passkeysAvailable: false });
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
+		await expect(bridge.signInPasskey()).rejects.toThrow("not available");
+		await expect(bridge.addPasskey()).rejects.toThrow("not available");
+	});
+});

@@ -44,13 +44,19 @@ test.describe("web host against a real gateway", () => {
 		expect(allow.ok).toBe(true);
 
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`${base}/?code=${code}`);
+		await page.goto(`${base}/setup#${code}`);
 		await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 		await expect(page.getByTestId("web-claim-code")).toHaveValue(code);
 		await expect(page.getByLabel(/address/i)).toHaveCount(0);
 		await page.getByTestId("web-claim-email").fill("web-journey@example.com");
 		await page.getByTestId("web-claim-name").fill("Web Journey");
+		await page.getByTestId("web-claim-password").fill("web journey password");
 		await page.getByTestId("web-claim-submit").click();
+		await expect(page.getByRole("heading", { name: "Remote access" })).toBeVisible({
+			timeout: 20_000,
+		});
+		await page.goto(`${base}/`);
+		await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 		await expect(page.getByTestId("composer-input")).toBeVisible({ timeout: 20_000 });
 		await expect(page.getByTestId("gateway-switcher")).toBeDisabled();
 
@@ -120,8 +126,9 @@ test.describe("web host against a real gateway", () => {
 			timeout: 15_000,
 		});
 		await page.getByTestId("web-sign-out").click();
-		await expect(page.getByTestId("web-sign-in-secret")).toBeVisible({ timeout: 10_000 });
-		await page.getByTestId("web-sign-in-secret").fill(token);
+		await expect(page.getByTestId("web-sign-in-email")).toBeVisible({ timeout: 10_000 });
+		await page.getByTestId("web-sign-in-email").fill("web-journey@example.com");
+		await page.getByTestId("web-sign-in-password").fill("web journey password");
 		await page.getByTestId("web-sign-in-submit").click();
 		await expect(page.getByTestId("settings")).toBeVisible({ timeout: 15_000 });
 

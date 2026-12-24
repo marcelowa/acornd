@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,26 +22,19 @@ import (
 
 // fakeCloudflare is the account the screen talks to: enough of it to see the order the handler works in.
 type fakeCloudflare struct {
-	zones      map[string]remote.Zone
-	zoneErr    error
-	tunnels    []remote.Tunnel
-	records    []remote.DNSRecord
-	groups     []remote.Group
-	apps       []remote.App
-	policies   []remote.Policy
-	idps       []remote.IdentityProvider
-	nextID     int
-	createdIn  []string
-	ingress    remote.Route
-	teamDomain string
-	// onGroupWrite runs after a group is created or rewritten: a test that needs the book to move while the apply
-	// is in the air hangs the change here, because that is the only place the two orders can be made to differ.
-	onGroupWrite func(include []string)
-	groupWrites  int
+	zones     map[string]remote.Zone
+	zoneErr   error
+	tunnels   []remote.Tunnel
+	records   []remote.DNSRecord
+	nextID    int
+	createdIn []string
+	deletedIn []string
+	ingress   remote.Route
+	deleteErr error
 }
 
 func newCloudflare() *fakeCloudflare {
-	return &fakeCloudflare{nextID: 0, teamDomain: "team.cloudflareaccess.com"}
+	return &fakeCloudflare{nextID: 0}
 }
 
 func (f *fakeCloudflare) id(prefix string) string {
@@ -112,76 +104,36 @@ func (f *fakeCloudflare) UpdateCNAME(_ context.Context, _ string, record remote.
 	return record, nil
 }
 
-func (f *fakeCloudflare) IdentityProviders(context.Context, string) ([]remote.IdentityProvider, error) {
-	return f.idps, nil
+func (f *fakeCloudflare) DeleteAccessPolicy(_ context.Context, _, app, policy string) error {
+	f.deletedIn = append(f.deletedIn, "policy:"+app+":"+policy)
+	return f.deleteErr
 }
 
-func (f *fakeCloudflare) CreateOneTimePIN(context.Context, string) (remote.IdentityProvider, error) {
-	provider := remote.IdentityProvider{ID: f.id("idp"), Type: "onetimepin"}
-	f.idps = append(f.idps, provider)
-	f.createdIn = append(f.createdIn, "pin")
-	return provider, nil
+func (f *fakeCloudflare) DeleteAccessApp(_ context.Context, _, app string) error {
+	f.deletedIn = append(f.deletedIn, "app:"+app)
+	return f.deleteErr
 }
 
-func (f *fakeCloudflare) AccessOrganization(context.Context, string) (string, error) {
-	return f.teamDomain, nil
+func (f *fakeCloudflare) DeleteAccessGroup(_ context.Context, _, group string) error {
+	f.deletedIn = append(f.deletedIn, "group:"+group)
+	return f.deleteErr
 }
 
-func (f *fakeCloudflare) AccessGroups(context.Context, string) ([]remote.Group, error) {
-	return f.groups, nil
-}
-
-func (f *fakeCloudflare) CreateAccessGroup(_ context.Context, _, name string, include []string) (remote.Group, error) {
-	group := remote.Group{ID: f.id("g"), Name: name, Emails: include}
-	f.groups = append(f.groups, group)
-	f.createdIn = append(f.createdIn, "group")
-	f.groupWritten(include)
-	return group, nil
-}
-
-func (f *fakeCloudflare) UpdateAccessGroup(_ context.Context, _, id, name string, include []string) (remote.Group, error) {
-	for index := range f.groups {
-		if f.groups[index].ID == id {
-			f.groups[index].Emails = include
-			f.groupWritten(include)
-			return f.groups[index], nil
-		}
-	}
-	return remote.Group{}, errors.New("no such group")
-}
-
-func (f *fakeCloudflare) AccessApps(context.Context, string) ([]remote.App, error) {
-	return f.apps, nil
-}
-
-func (f *fakeCloudflare) CreateAccessApp(_ context.Context, _, name, hostname, _ string) (remote.App, error) {
-	app := remote.App{ID: f.id("a"), Name: name, Domain: hostname, Audience: "audience-" + f.id("x")}
-	f.apps = append(f.apps, app)
-	f.createdIn = append(f.createdIn, "app")
-	return app, nil
-}
-
-func (f *fakeCloudflare) AccessPolicies(context.Context, string, string) ([]remote.Policy, error) {
-	return f.policies, nil
-}
-
-func (f *fakeCloudflare) CreateAccessPolicy(_ context.Context, _, _, group string) (remote.Policy, error) {
-	policy := remote.Policy{ID: f.id("p"), Group: group}
-	f.policies = append(f.policies, policy)
-	f.createdIn = append(f.createdIn, "policy")
-	return policy, nil
+type screenOptions struct {
+	remoteActive   bool
+	remoteTunnelID string
+	runHost        string
+	tokenSeen      *[]string
 }
 
 // screen builds the console's handler with a door that proves the admin, a book with one person, and a fake
-// account behind the two remote routes.
+// account behind the remote routes.
 func screen(t *testing.T, api *fakeCloudflare) (http.Handler, *people.Book, string) {
 	t.Helper()
-	return screenWith(t, api, false, "")
+	return screenWith(t, api, screenOptions{})
 }
 
-// screenWith is screen with the two facts an enable reads: whether this boot built the door, and the --host the run
-// was started with. Both are facts of the gate, not of the file (ADR 0036 §6).
-func screenWith(t *testing.T, api *fakeCloudflare, publisher bool, runHost string) (http.Handler, *people.Book, string) {
+func screenWith(t *testing.T, api *fakeCloudflare, options screenOptions) (http.Handler, *people.Book, string) {
 	t.Helper()
 	dir := t.TempDir()
 	opened, err := people.Open(layout.People(dir))
@@ -192,9 +144,21 @@ func screenWith(t *testing.T, api *fakeCloudflare, publisher bool, runHost strin
 		t.Fatalf("claim: %v", err)
 	}
 	previous := remoteAPI
-	remoteAPI = func(string) remote.API { return api }
+	remoteAPI = func(token string) remote.API {
+		if options.tokenSeen != nil {
+			*options.tokenSeen = append(*options.tokenSeen, token)
+		}
+		return api
+	}
 	t.Cleanup(func() { remoteAPI = previous })
-	gate := Gate{Door: stubDoor{caller: identity.Caller{Admin: true}}, People: opened, Dir: dir, Publisher: publisher, RunHost: runHost}
+	gate := Gate{
+		Door:           stubDoor{caller: identity.Caller{Admin: true}},
+		People:         opened,
+		Dir:            dir,
+		RemoteActive:   options.remoteActive,
+		RemoteTunnelID: options.remoteTunnelID,
+		RunHost:        options.runHost,
+	}
 	return admitted(t, gate), opened, dir
 }
 
@@ -207,36 +171,48 @@ func cloudflareAt(t *testing.T, base string) {
 	t.Cleanup(func() { remoteAPI = previous })
 }
 
-// saveDoorFile writes what an apply leaves behind: the hostname, and the two values the door is built from.
-func saveDoorFile(t *testing.T, dir, audience, domain string) {
+func saveRemote(t *testing.T, dir string, setup remote.Setup) {
 	t.Helper()
-	setup := remote.Setup{
-		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:   remote.State{TunnelID: "t", Audience: audience, TeamDomain: domain},
-	}
 	if err := remote.Save(dir, setup, time.Now()); err != nil {
-		t.Fatalf("save the door: %v", err)
+		t.Fatalf("save remote: %v", err)
 	}
 }
 
-// accountAt is Cloudflare enough for the preview: the zone list and the account's login domain, in the shapes the API
-// answers with. Every Authorization header it was sent is kept, so a test can prove which token made the call.
-func accountAt(t *testing.T, zones, authDomain string) (*httptest.Server, *[]string) {
+func saveTunnelFile(t *testing.T, dir string) {
 	t.Helper()
-	sent := make([]string, 0, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sent = append(sent, r.Header.Get("Authorization"))
-		switch {
-		case r.URL.Path == "/zones":
-			_, _ = fmt.Fprintf(w, `{"success":true,"result":%s}`, zones)
-		case strings.HasSuffix(r.URL.Path, "/access/organizations"):
-			_, _ = fmt.Fprintf(w, `{"success":true,"result":{"auth_domain":%q}}`, authDomain)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(server.Close)
-	return server, &sent
+	saveRemote(t, dir, remote.Setup{
+		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+		State:   remote.State{TunnelID: "t", TunnelToken: "tunnel-token", DNSRecordID: "r"},
+	})
+}
+
+// saveLegacyTunnelFile writes the old remote.json shape with Access ids, audience, team domain and a stored API
+// token, which the next apply must load, clean and rewrite without those fields.
+func saveLegacyTunnelFile(t *testing.T, dir string) {
+	t.Helper()
+	old := `{
+  "desired": {"hostname": "console.example.com", "zone_id": "zone-1", "account_id": "acc-1"},
+  "state": {
+    "hostname": "console.example.com", "zone_id": "zone-1", "account_id": "acc-1",
+    "tunnel_id": "t", "tunnel_token": "tunnel-secret", "dns_record_id": "r",
+    "identity_provider_id": "idp-1", "group_id": "group-1", "app_id": "app-1",
+    "audience": "aud-1", "policy_id": "policy-1", "team_domain": "team.cloudflareaccess.com"
+  },
+  "api_token": "old-stored-secret",
+  "updated": "2026-10-30T12:00:00Z"
+}`
+	if err := os.WriteFile(layout.Remote(dir), []byte(old), 0o600); err != nil {
+		t.Fatalf("write old remote.json: %v", err)
+	}
+}
+
+func remoteStateOf(t *testing.T, recorder *httptest.ResponseRecorder) remoteState {
+	t.Helper()
+	var state remoteState
+	if err := json.Unmarshal(recorder.Body.Bytes(), &state); err != nil {
+		t.Fatalf("decode remote state: %v (%s)", err, recorder.Body.String())
+	}
+	return state
 }
 
 func TestRemoteStatusSaysNothingIsConfiguredYet(t *testing.T) {
@@ -247,48 +223,52 @@ func TestRemoteStatusSaysNothingIsConfiguredYet(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
 	}
-	var state remoteState
-	if err := json.Unmarshal(recorder.Body.Bytes(), &state); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
+	state := remoteStateOf(t, recorder)
 	if state.Configured {
 		t.Errorf("a fresh install is configured: %+v", state)
 	}
+	for _, gone := range []string{"tokenStored", "teamDomain", "audience"} {
+		if strings.Contains(recorder.Body.String(), gone) {
+			t.Errorf("the status still carries %q: %s", gone, recorder.Body.String())
+		}
+	}
 }
 
-// The team domain travels with the status, named the way the interface reads it: it is half of what the door is
-// built from, and the screen shows it beside the audience without opening the file itself (ADR 0036 §5).
-func TestTheRemoteStatusCarriesTheTeamDomain(t *testing.T) {
+// The remote status carries the tunnel the file records and never the tunnel token.
+func TestTheRemoteStatusCarriesTheTunnelSetupAndNoSecret(t *testing.T) {
 	api := newCloudflare()
 	handler, _, dir := screen(t, api)
-	if err := remote.Save(dir, remote.Setup{
+	saveRemote(t, dir, remote.Setup{
 		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:   remote.State{TunnelID: "t", Audience: "aud-1", TeamDomain: "team.cloudflareaccess.com"},
-	}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+		State:   remote.State{TunnelID: "t-1", TunnelToken: "tunnel-secret", DNSRecordID: "r-1"},
+	})
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/remote", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
 	}
-	var answer remoteState
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("decode: %v", err)
+	answer := remoteStateOf(t, recorder)
+	if !answer.Configured || answer.Hostname != "console.example.com" || answer.ZoneID != "z" || answer.AccountID != "a" || answer.TunnelID != "t-1" {
+		t.Errorf("the status says %+v", answer)
 	}
-	if answer.TeamDomain != "team.cloudflareaccess.com" || answer.Audience != "aud-1" {
-		t.Errorf("the status says %+v, want the team domain beside the audience", answer)
+	if strings.Contains(recorder.Body.String(), "tunnel-secret") {
+		t.Error("the status returned the tunnel token")
 	}
-	if !strings.Contains(recorder.Body.String(), `"teamDomain"`) {
-		t.Errorf("the answer does not name the field the screen reads: %s", recorder.Body.String())
+	for _, gone := range []string{"tokenStored", "teamDomain", "audience"} {
+		if strings.Contains(recorder.Body.String(), gone) {
+			t.Errorf("the status still carries %q", gone)
+		}
 	}
 }
 
-func TestRemoteApplyMakesWhatTheFormAskedFor(t *testing.T) {
+// The apply makes only what carries traffic: the tunnel, its ingress to this console and the proxied record. It
+// uses the pasted token and drops it.
+func TestRemoteApplyMakesOnlyTheTunnelRouteAndRecord(t *testing.T) {
 	api := newCloudflare()
 	api.zones = map[string]remote.Zone{"example.com": {ID: "zone-1", Account: "acc-1"}}
-	handler, _, dir := screen(t, api)
-	body := strings.NewReader(`{"hostname":"console.example.com","zone":"example.com","token":"api-token"}`)
+	var tokens []string
+	handler, _, dir := screenWith(t, api, screenOptions{tokenSeen: &tokens})
+	body := strings.NewReader(`{"hostname":"console.example.com","zone":"example.com","token":"api-token-secret"}`)
 	request := httptest.NewRequest(http.MethodPost, "/api/remote/apply", body)
 	request.Header.Set("content-type", "application/json")
 	recorder := httptest.NewRecorder()
@@ -296,31 +276,52 @@ func TestRemoteApplyMakesWhatTheFormAskedFor(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	var state remoteState
-	if err := json.Unmarshal(recorder.Body.Bytes(), &state); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !state.Configured || state.Hostname != "console.example.com" || state.Audience == "" {
+	state := remoteStateOf(t, recorder)
+	if !state.Configured || state.Hostname != "console.example.com" {
 		t.Errorf("the answer says %+v", state)
 	}
-	if state.TeamDomain != "team.cloudflareaccess.com" {
-		t.Errorf("the apply learned the team domain and did not answer with it: %+v", state)
+	if !slices.Equal(api.createdIn, []string{"tunnel", "ingress", "dns"}) {
+		t.Errorf("created %v, want only tunnel, ingress and dns", api.createdIn)
 	}
-	if len(state.Steps) == 0 {
-		t.Error("the answer carries no steps")
+	if !slices.Equal(tokens, []string{"api-token-secret"}) {
+		t.Errorf("the apply used tokens %v, want the pasted one once", tokens)
 	}
-	// What it made is written down, because that is what a second press resumes from.
+	if strings.Contains(recorder.Body.String(), "api-token-secret") {
+		t.Error("the apply answer returned the API token")
+	}
+	var names []string
+	for _, step := range state.Steps {
+		names = append(names, step.Name)
+	}
+	if !slices.Equal(names, []string{"tunnel", "ingress", "dns"}) {
+		t.Errorf("steps = %v, want only tunnel, ingress and dns", names)
+	}
+	for _, gone := range []string{"tokenStored", "teamDomain", "audience", "application", "group"} {
+		if strings.Contains(recorder.Body.String(), gone) {
+			t.Errorf("the apply answer still carries %q: %s", gone, recorder.Body.String())
+		}
+	}
+	// What it made is written down, because that is what a second press resumes from; the token is not.
 	setup, err := remote.Load(dir)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !setup.Configured() || setup.State.TunnelID == "" {
+	if !setup.Configured() || setup.State.TunnelID == "" || setup.State.TunnelToken == "" {
 		t.Errorf("the apply wrote %+v", setup)
+	}
+	payload, err := os.ReadFile(layout.Remote(dir))
+	if err != nil {
+		t.Fatalf("read remote.json: %v", err)
+	}
+	for _, forbidden := range []string{"api-token-secret", "api_token", "app_id", "policy_id", "group_id", "audience", "team_domain"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Errorf("remote.json holds %q: %s", forbidden, payload)
+		}
 	}
 }
 
-// A screen that cannot reach Cloudflare says so in the shape the page renders, and keeps what it made.
-func TestRemoteApplyReportsAFailedApplyWithItsSteps(t *testing.T) {
+// A screen that cannot reach Cloudflare says so in the shape the page renders.
+func TestRemoteApplyReportsAFailedApply(t *testing.T) {
 	api := newCloudflare()
 	api.zoneErr = errors.New("Cloudflare said no")
 	handler, _, _ := screen(t, api)
@@ -360,154 +361,190 @@ func TestRemoteApplyWithoutATokenCreatesNothing(t *testing.T) {
 	}
 }
 
-// The token is kept, 0600, so the door follows the book without a service unit carrying it — and it never
-// crosses the status boundary, which is the half of ADR 0033 §4 that still holds.
-func TestRemoteApplyKeepsTheTokenButNeverReturnsIt(t *testing.T) {
+// The API token is used for the call and dropped: no route stores it, status never returns it, and an old file's
+// stored token is dropped on the next apply.
+func TestRemoteApplyNeverStoresOrReturnsTheApiToken(t *testing.T) {
 	api := newCloudflare()
 	api.zones = map[string]remote.Zone{"example.com": {ID: "zone-1", Account: "acc-1"}}
 	handler, _, dir := screen(t, api)
 	body := strings.NewReader(`{"hostname":"console.example.com","zone":"example.com","token":"api-token-secret"}`)
 	request := httptest.NewRequest(http.MethodPost, "/api/remote/apply", body)
 	request.Header.Set("content-type", "application/json")
-	handler.ServeHTTP(httptest.NewRecorder(), request)
+	apply := httptest.NewRecorder()
+	handler.ServeHTTP(apply, request)
+	if apply.Code != http.StatusOK {
+		t.Fatalf("apply = %d %s", apply.Code, apply.Body.String())
+	}
+	if strings.Contains(apply.Body.String(), "api-token-secret") {
+		t.Error("the apply answer returned the API token")
+	}
 	payload, err := os.ReadFile(layout.Remote(dir))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if !strings.Contains(string(payload), "api-token-secret") {
-		t.Error("the API token was not kept, so the door cannot follow the book")
+	if strings.Contains(string(payload), "api-token-secret") || strings.Contains(string(payload), `"api_token"`) {
+		t.Errorf("the API token was stored in remote.json: %s", payload)
 	}
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/remote", nil))
-	if strings.Contains(recorder.Body.String(), "api-token-secret") {
+	status := httptest.NewRecorder()
+	handler.ServeHTTP(status, httptest.NewRequest(http.MethodGet, "/api/remote", nil))
+	if strings.Contains(status.Body.String(), "api-token-secret") {
 		t.Error("the status returned the API token")
-	}
-	var answer remoteState
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !answer.TokenStored {
-		t.Error("the status does not say the token is stored")
 	}
 }
 
-// Forget is the other half: the token leaves the install, and what is at Cloudflare stays.
-func TestForgettingTheTokenKeepsTheDoor(t *testing.T) {
+// An old install with Access ids and a stored token cleans the recorded application, policy and group when the
+// apply token allows it, and the rewritten file keeps only the tunnel setup.
+func TestRemoteApplyCleansOldAccessResources(t *testing.T) {
 	api := newCloudflare()
-	handler, _, dir := screen(t, api)
-	if err := remote.Save(dir, remote.Setup{
-		Desired:  remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:    remote.State{TunnelID: "t"},
-		APIToken: "api-token-secret",
-	}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	api.zones = map[string]remote.Zone{"example.com": {ID: "zone-1", Account: "acc-1"}}
+	api.tunnels = []remote.Tunnel{{ID: "t", Name: "acornd-console"}}
+	api.ingress = remote.Route{Hostname: "console.example.com", Service: remote.DefaultLocal}
+	api.records = []remote.DNSRecord{{ID: "r", Name: "console.example.com", Type: "CNAME", Content: "t.cfargotunnel.com"}}
+	var tokens []string
+	handler, _, dir := screenWith(t, api, screenOptions{tokenSeen: &tokens})
+	saveLegacyTunnelFile(t, dir)
+	body := strings.NewReader(`{"hostname":"console.example.com","zone":"example.com","token":"new-apply-token"}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/remote/apply", body)
+	request.Header.Set("content-type", "application/json")
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/remote/forget-token", nil))
+	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	setup, err := remote.Load(dir)
-	if err != nil {
-		t.Fatalf("load: %v", err)
+	if !slices.Equal(tokens, []string{"new-apply-token"}) {
+		t.Errorf("cleanup used tokens %v, want the apply token", tokens)
 	}
-	if setup.APIToken != "" {
-		t.Error("the token survived the forget")
+	want := []string{"policy:app-1:policy-1", "app:app-1", "group:group-1"}
+	if !slices.Equal(api.deletedIn, want) {
+		t.Errorf("cleanup deleted %v, want %v", api.deletedIn, want)
 	}
-	if setup.Desired.Hostname == "" {
-		t.Error("forget removed the door")
+	if len(api.createdIn) != 0 {
+		t.Errorf("the unchanged tunnel was recreated: %v", api.createdIn)
 	}
-}
-
-// A person added in the book is in the group after the reconcile that follows the write (ADR 0033 §3).
-func TestAPersonAddedInTheBookReachesTheDoor(t *testing.T) {
-	api := newCloudflare()
-	_, opened, dir := screen(t, api)
-	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-	if err := remote.Save(dir, remote.Setup{
-		Desired:  remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:    remote.State{TunnelID: "t"},
-		APIToken: "api-token-secret",
-	}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	server := &Server{gate: Gate{People: opened, Dir: dir}}
-	server.reconcileAfterPeople()
-
+	state := remoteStateOf(t, recorder)
 	found := false
-	for _, group := range api.groups {
-		for _, email := range group.Emails {
-			if email == "ana@example.com" {
-				found = true
-			}
+	for _, step := range state.Steps {
+		if step.Name == "manual step" {
+			t.Errorf("cleanup that worked still printed the manual step: %+v", step)
+		}
+		if step.Name == "access cleanup" {
+			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("the group does not name the new person: %+v", api.groups)
+		t.Errorf("cleanup was not reported in steps: %+v", state.Steps)
+	}
+	payload, err := os.ReadFile(layout.Remote(dir))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	for _, forbidden := range []string{"old-stored-secret", "api_token", "app_id", "policy_id", "group_id", "identity_provider_id", "audience", "team_domain", "new-apply-token"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Errorf("the rewritten remote.json still holds %q: %s", forbidden, payload)
+		}
 	}
 }
 
-// The book can move while the apply that follows it is in the air, because the two changes are a second apart and
-// each starts its own reconcile. The slower apply must not write the older list last: a revoked address would be
-// back in the group until the next boot (ADR 0033 §3).
-func TestTheGroupConvergesWhenTheBookMovesDuringAnApply(t *testing.T) {
+// A token without Access permission still finishes the tunnel apply and carries the one manual sentence naming the
+// Cloudflare dashboard path; the old fields do not survive the rewrite.
+func TestRemoteApplyPrintsTheManualStepWhenCleanupIsRefused(t *testing.T) {
 	api := newCloudflare()
-	_, opened, dir := screen(t, api)
-	if _, err := opened.Add("ana@example.com", "Ana"); err != nil {
-		t.Fatalf("add ana: %v", err)
+	api.zones = map[string]remote.Zone{"example.com": {ID: "zone-1", Account: "acc-1"}}
+	api.tunnels = []remote.Tunnel{{ID: "t", Name: "acornd-console"}}
+	api.ingress = remote.Route{Hostname: "console.example.com", Service: remote.DefaultLocal}
+	api.records = []remote.DNSRecord{{ID: "r", Name: "console.example.com", Type: "CNAME", Content: "t.cfargotunnel.com"}}
+	api.deleteErr = errors.New("the call DELETE was refused")
+	handler, _, dir := screen(t, api)
+	saveLegacyTunnelFile(t, dir)
+	body := strings.NewReader(`{"hostname":"console.example.com","zone":"example.com","token":"tunnel-dns-only-token"}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/remote/apply", body)
+	request.Header.Set("content-type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	if _, err := opened.Add("ben@example.com", "Ben"); err != nil {
-		t.Fatalf("add ben: %v", err)
-	}
-	if err := remote.Save(dir, remote.Setup{
-		Desired:  remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:    remote.State{TunnelID: "t"},
-		APIToken: "api-token-secret",
-	}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	// The first write of the group is the one that lands before the revoke: the book changes right after it, and
-	// the reconcile has to notice and write the new list rather than stop on the older one.
-	moved := false
-	api.onGroupWrite = func(include []string) {
-		if moved || !slices.Contains(include, "ana@example.com") {
-			return
-		}
-		moved = true
-		if err := opened.Revoke("ana@example.com"); err != nil {
-			t.Errorf("revoke during the apply: %v", err)
+	state := remoteStateOf(t, recorder)
+	var detail string
+	for _, step := range state.Steps {
+		if step.Name == "manual step" {
+			detail = step.Detail
 		}
 	}
-	server := &Server{gate: Gate{People: opened, Dir: dir}}
-	server.reconcileAfterPeople()
+	if detail != remote.ManualAccessCleanup {
+		t.Errorf("manual step detail = %q, want %q", detail, remote.ManualAccessCleanup)
+	}
+	for _, want := range []string{"Cloudflare dashboard", "Zero Trust", "Access → Applications", "Access → Groups"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("the manual sentence does not name %q: %q", want, detail)
+		}
+	}
+	if strings.Contains(recorder.Body.String(), "tunnel-dns-only-token") {
+		t.Error("the apply answer returned the API token")
+	}
+	payload, err := os.ReadFile(layout.Remote(dir))
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	for _, forbidden := range []string{"old-stored-secret", "app_id", "policy_id", "group_id"} {
+		if strings.Contains(string(payload), forbidden) {
+			t.Errorf("the rewritten remote.json still holds %q: %s", forbidden, payload)
+		}
+	}
+}
 
-	if api.groupWrites < 2 {
-		t.Fatalf("the group was written %d times, want a second pass after the book moved", api.groupWrites)
+// The token-storing path is gone, so the route to forget it is gone too rather than answering a no-op.
+func TestForgettingTheTokenRouteIsGone(t *testing.T) {
+	handler, _, _ := screen(t, newCloudflare())
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/remote/forget-token", nil))
+	if recorder.Code == http.StatusOK {
+		t.Fatalf("forget-token still answered 200: %s", recorder.Body.String())
 	}
-	var last []string
-	for _, group := range api.groups {
-		last = group.Emails
+}
+
+// Adding, revoking and restoring people is acornd's business and never reaches Cloudflare: there is no Access
+// group to reconcile and no boot or write-time reconciler.
+func TestPeopleWritesDoNotCallCloudflare(t *testing.T) {
+	api := newCloudflare()
+	var tokens []string
+	handler, _, dir := screenWith(t, api, screenOptions{tokenSeen: &tokens})
+	saveLegacyTunnelFile(t, dir)
+	for _, request := range []struct {
+		path string
+		body string
+	}{
+		{"/api/people", `{"email":"ana@example.com","name":"Ana"}`},
+		{"/api/people/ana@example.com/revoke", `{}`},
+		{"/api/people/ana@example.com/restore", `{}`},
+	} {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, request.path, strings.NewReader(request.body))
+		req.Header.Set("content-type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", request.path, recorder.Code, recorder.Body.String())
+		}
 	}
-	if slices.Contains(last, "ana@example.com") {
-		t.Errorf("the revoked address is back in the group: %v", last)
-	}
-	if !slices.Contains(last, "ben@example.com") {
-		t.Errorf("the group does not name ben, who never left: %v", last)
+	if len(tokens) != 0 || len(api.deletedIn) != 0 || len(api.createdIn) != 0 {
+		t.Errorf("a people write called Cloudflare: tokens=%v deleted=%v created=%v", tokens, api.deletedIn, api.createdIn)
 	}
 }
 
 // The check answers from what the install recorded, and it needs no API token: an install whose token was deleted
-// can still ask whether the door opens.
+// can still ask whether the public hostname reaches this acornd.
 func TestTheDoorCheckNeedsNoApiToken(t *testing.T) {
 	t.Setenv("ACORND_CLOUDFLARE_TOKEN", "")
-	t.Setenv("ACORND_IDENTITY_ISSUER", "")
 	api := newCloudflare()
 	handler, _, dir := screen(t, api)
-	if err := remote.Save(dir, remote.Setup{Desired: remote.Desired{Hostname: "127.0.0.1:1", ZoneID: "z", AccountID: "a"}}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
+	saveRemote(t, dir, remote.Setup{Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"}})
+	asked := make(chan string, 1)
+	previous := doorCheck
+	doorCheck = func(_ context.Context, _ *http.Client, hostname string) remote.DoorReport {
+		asked <- hostname
+		return remote.DoorReport{OK: true, Status: http.StatusOK, Detail: "the hostname answers as this acornd"}
 	}
+	t.Cleanup(func() { doorCheck = previous })
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/remote/check", nil))
 	if recorder.Code != http.StatusOK {
@@ -517,16 +554,22 @@ func TestTheDoorCheckNeedsNoApiToken(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &report); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if report.Guarded {
-		t.Errorf("a hostname that answers nothing reported guarded: %+v", report)
+	if !report.OK || report.Status != http.StatusOK || report.Detail == "" {
+		t.Errorf("the report says %+v", report)
 	}
-	if report.Detail == "" {
-		t.Error("the report carries no sentence")
+	select {
+	case got := <-asked:
+		if got != "console.example.com" {
+			t.Errorf("the check asked %q, want the recorded hostname", got)
+		}
+	default:
+		t.Fatal("the check never ran")
 	}
 }
 
-// An install with no door has nothing to check, and says so rather than reporting a failure of a door it never made.
-func TestTheDoorCheckRefusesAnInstallWithNoDoor(t *testing.T) {
+// An install with no tunnel has nothing to check, and says so rather than reporting a failure of a hostname it
+// never configured.
+func TestTheDoorCheckRefusesAnInstallWithNoTunnel(t *testing.T) {
 	api := newCloudflare()
 	handler, _, _ := screen(t, api)
 	recorder := httptest.NewRecorder()
@@ -536,25 +579,16 @@ func TestTheDoorCheckRefusesAnInstallWithNoDoor(t *testing.T) {
 	}
 }
 
-// The screen's first press is a question and not a write: the token is asked what it can see, and the answer is the
-// zones it may write a record in, the account each lives in, and the login domain the door will be checked against.
-// The token stays where it was pasted — storing it is the apply's job (ADR 0033 §4, ADR 0036 §6).
+// The screen's first press is a question and not a write: the token is asked what zones it can see, neither the
+// token nor the answer's team domain is stored, and it never asks Cloudflare for Access settings.
 func TestThePreviewAnswersWhatTheTokenCanSee(t *testing.T) {
-	server, sent := accountAt(t,
-		`[{"id":"z1","name":"acornd.app","account":{"id":"acc-1"}},{"id":"z2","name":"example.com","account":{"id":"acc-1"}}]`,
-		"acornd.cloudflareaccess.com")
-	handler, _, dir := screen(t, newCloudflare())
-	cloudflareAt(t, server.URL)
-	saveDoorFile(t, dir, "aud", "acornd.cloudflareaccess.com")
-	before, err := remote.Load(dir)
-	if err != nil {
-		t.Fatalf("load: %v", err)
+	api := newCloudflare()
+	api.zones = map[string]remote.Zone{
+		"acornd.app":  {ID: "z1", Name: "acornd.app", Account: "acc-1"},
+		"example.com": {ID: "z2", Name: "example.com", Account: "acc-1"},
 	}
-	before.APIToken = "stored-token"
-	if err := remote.Save(dir, before, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-
+	var tokens []string
+	handler, _, dir := screenWith(t, api, screenOptions{tokenSeen: &tokens})
 	request := httptest.NewRequest(http.MethodPost, "/api/remote/preview", strings.NewReader(`{"token":"pasted-token"}`))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
@@ -571,21 +605,14 @@ func TestThePreviewAnswersWhatTheTokenCanSee(t *testing.T) {
 	if answer.Zones[0].Name != "acornd.app" || answer.Zones[0].ID != "z1" || answer.Zones[0].AccountID != "acc-1" {
 		t.Errorf("the first zone is %+v, want its name, its id and its account", answer.Zones[0])
 	}
-	if answer.TeamDomain != "acornd.cloudflareaccess.com" {
-		t.Errorf("teamDomain = %q, want the account's login domain", answer.TeamDomain)
+	if !slices.Equal(tokens, []string{"pasted-token"}) {
+		t.Errorf("preview used tokens %v, want the pasted one", tokens)
 	}
-	if !strings.Contains(recorder.Body.String(), `"teamDomain"`) {
-		t.Errorf("the answer does not name the field the screen reads: %s", recorder.Body.String())
+	if strings.Contains(recorder.Body.String(), "teamDomain") || strings.Contains(recorder.Body.String(), "pasted-token") {
+		t.Errorf("the answer carries something it should not: %s", recorder.Body.String())
 	}
-	if len(*sent) == 0 || (*sent)[0] != "Bearer pasted-token" {
-		t.Errorf("the calls carried %v, want the token that was pasted", *sent)
-	}
-	after, err := remote.Load(dir)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if after.APIToken != "stored-token" {
-		t.Error("the preview stored the token it was given, which only an apply may do")
+	if _, err := os.Stat(layout.Remote(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the preview wrote remote.json (err=%v)", err)
 	}
 }
 
@@ -608,58 +635,8 @@ func TestThePreviewNamesTheScopeTheTokenIsMissing(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), "Zone · DNS · Edit") {
 		t.Errorf("the refusal does not name the missing scope: %s", recorder.Body.String())
 	}
-}
-
-// An account whose Access has never been used answers with no login domain, and that is not a failure: the zones are
-// still the answer, and the apply fills the team domain in when a door is made (ADR 0036 §6).
-func TestAnAccountWithNoAccessShowsItsZonesAndNoTeamDomain(t *testing.T) {
-	server, _ := accountAt(t, `[{"id":"z1","name":"acornd.app","account":{"id":"acc-1"}}]`, "")
-	handler, _, _ := screen(t, newCloudflare())
-	cloudflareAt(t, server.URL)
-	request := httptest.NewRequest(http.MethodPost, "/api/remote/preview", strings.NewReader(`{"token":"pasted-token"}`))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-	}
-	var answer previewAnswer
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(answer.Zones) != 1 || answer.Zones[0].Name != "acornd.app" {
-		t.Errorf("the zones are %+v, want the one the token can see", answer.Zones)
-	}
-	if answer.TeamDomain != "" {
-		t.Errorf("teamDomain = %q, want none recorded", answer.TeamDomain)
-	}
-}
-
-// A token that may see zones but not organizations still answers the question it was asked: the team domain is a
-// display value, and the scope it would need is named by the apply that needs it.
-func TestATeamDomainTheTokenCannotReadIsNotAFailure(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/zones" {
-			_, _ = w.Write([]byte(`{"success":true,"result":[{"id":"z1","name":"acornd.app","account":{"id":"acc-1"}}]}`))
-			return
-		}
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":9109,"message":"Unauthorized"}]}`))
-	}))
-	defer server.Close()
-	handler, _, _ := screen(t, newCloudflare())
-	cloudflareAt(t, server.URL)
-	request := httptest.NewRequest(http.MethodPost, "/api/remote/preview", strings.NewReader(`{"token":"pasted-token"}`))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-	}
-	var answer previewAnswer
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(answer.Zones) != 1 || answer.TeamDomain != "" {
-		t.Errorf("the answer is %+v, want the zone and no team domain", answer)
+	if strings.Contains(recorder.Body.String(), "Access") {
+		t.Errorf("the refusal still names an Access scope: %s", recorder.Body.String())
 	}
 }
 
@@ -728,70 +705,88 @@ func TestTheApplyCompletesALabelWithItsZone(t *testing.T) {
 	}
 }
 
-// A door in the file and no door in this process is the one fact the screen turns into Turn on: the apply wrote the
-// file after the boot that is serving. A boot that built the door says false however the file reads, because a
-// restart would change nothing (ADR 0036 §6).
-func TestTheStatusSaysWhetherARestartIsWhatIsMissing(t *testing.T) {
+// Whether a restart is needed follows the tunnel this boot started, not the old Access door: an apply after boot
+// or a different tunnel says yes; a boot already serving the same tunnel says no.
+func TestTheStatusSaysWhetherARestartIsNeeded(t *testing.T) {
 	cases := []struct {
-		name                string
-		configured          bool
-		audience            string
-		publisher, expected bool
+		name          string
+		configured    bool
+		remoteActive  bool
+		bootTunnel    string
+		fileTunnel    string
+		restartNeeded bool
 	}{
-		{name: "a recorded door this boot has not built", configured: true, audience: "aud-1", expected: true},
-		{name: "a door this boot built", configured: true, audience: "aud-1", publisher: true, expected: false},
-		{name: "a half-finished apply", configured: true, expected: false},
-		{name: "no door at all", expected: false},
+		{name: "no tunnel at all", configured: false, restartNeeded: false},
+		{name: "a tunnel this boot did not start", configured: true, fileTunnel: "t", restartNeeded: true},
+		{name: "the same tunnel this boot started", configured: true, remoteActive: true, bootTunnel: "t", fileTunnel: "t", restartNeeded: false},
+		{name: "a different tunnel than this boot started", configured: true, remoteActive: true, bootTunnel: "old", fileTunnel: "t", restartNeeded: true},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if test.configured {
-				saveDoorFile(t, dir, test.audience, "team.cloudflareaccess.com")
+				saveRemote(t, dir, remote.Setup{
+					Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+					State:   remote.State{TunnelID: test.fileTunnel, TunnelToken: "token"},
+				})
 			}
-			gate := Gate{Dir: dir, Publisher: test.publisher, Door: stubDoor{caller: identity.Caller{Admin: true}}, People: claimed(t)}
+			gate := Gate{
+				Dir:            dir,
+				RemoteActive:   test.remoteActive,
+				RemoteTunnelID: test.bootTunnel,
+				Door:           stubDoor{caller: identity.Caller{Admin: true}},
+				People:         claimed(t),
+			}
 			recorder := httptest.NewRecorder()
 			admitted(t, gate).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/remote", nil))
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", recorder.Code)
 			}
-			var answer remoteState
-			if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			if answer.RestartRequired != test.expected {
-				t.Errorf("restartRequired = %v, want %v", answer.RestartRequired, test.expected)
+			answer := remoteStateOf(t, recorder)
+			if answer.RestartRequired != test.restartNeeded {
+				t.Errorf("restartRequired = %v, want %v", answer.RestartRequired, test.restartNeeded)
 			}
 		})
 	}
 }
 
 // The apply's answer carries the same fact, so the screen can draw Turn on without asking the status again.
-func TestTheApplyAnswerSaysWhetherARestartIsMissing(t *testing.T) {
+func TestTheApplyAnswerSaysWhetherARestartIsNeeded(t *testing.T) {
 	cases := []struct {
-		name                string
-		publisher, expected bool
+		name          string
+		remoteActive  bool
+		bootTunnel    string
+		priorFile     bool
+		restartNeeded bool
 	}{
-		{name: "this boot has no door", expected: true},
-		{name: "this boot built it", publisher: true, expected: false},
+		{name: "this boot started no tunnel", restartNeeded: true},
+		{name: "this boot already runs the tunnel", remoteActive: true, bootTunnel: "t-existing", priorFile: true, restartNeeded: false},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			api := newCloudflare()
 			api.zones = map[string]remote.Zone{"example.com": {ID: "zone-1", Account: "acc-1"}}
-			handler, _, _ := screenWith(t, api, test.publisher, "")
+			if test.priorFile {
+				api.tunnels = []remote.Tunnel{{ID: test.bootTunnel, Name: "acornd-console"}}
+				api.ingress = remote.Route{Hostname: "console.example.com", Service: remote.DefaultLocal}
+				api.records = []remote.DNSRecord{{ID: "r", Name: "console.example.com", Type: "CNAME", Content: test.bootTunnel + ".cfargotunnel.com"}}
+			}
+			handler, _, dir := screenWith(t, api, screenOptions{remoteActive: test.remoteActive, remoteTunnelID: test.bootTunnel})
+			if test.priorFile {
+				saveRemote(t, dir, remote.Setup{
+					Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "zone-1", AccountID: "acc-1"},
+					State:   remote.State{TunnelID: test.bootTunnel, TunnelToken: "token", DNSRecordID: "r"},
+				})
+			}
 			body := strings.NewReader(`{"hostname":"console","zone":"example.com","token":"api-token"}`)
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/remote/apply", body))
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 			}
-			var answer remoteState
-			if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			if answer.RestartRequired != test.expected {
-				t.Errorf("restartRequired = %v, want %v", answer.RestartRequired, test.expected)
+			answer := remoteStateOf(t, recorder)
+			if answer.RestartRequired != test.restartNeeded {
+				t.Errorf("restartRequired = %v, want %v", answer.RestartRequired, test.restartNeeded)
 			}
 		})
 	}
@@ -799,15 +794,16 @@ func TestTheApplyAnswerSaysWhetherARestartIsMissing(t *testing.T) {
 
 // enableScreen is the console itself, for the tests that press Turn on: a claimed book, the admin's proof, an update tier
 // to restart through, and a restart that is a function — a test must not become the console.
-func enableScreen(t *testing.T, publisher bool, runHost string) (*Server, string, chan struct{}) {
+func enableScreen(t *testing.T, options screenOptions) (*Server, string, chan struct{}) {
 	t.Helper()
 	dir := t.TempDir()
 	gate := Gate{
-		Dir:       dir,
-		Publisher: publisher,
-		RunHost:   runHost,
-		Door:      stubDoor{caller: identity.Caller{Admin: true}},
-		People:    claimed(t),
+		Dir:            dir,
+		RemoteActive:   options.remoteActive,
+		RemoteTunnelID: options.remoteTunnelID,
+		RunHost:        options.runHost,
+		Door:           stubDoor{caller: identity.Caller{Admin: true}},
+		People:         claimed(t),
 	}
 	static := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}
 	server := New(nil, static, update.New(dir, ""), gate)
@@ -833,25 +829,27 @@ func enabled(t *testing.T, server *Server) (int, map[string]any, string) {
 	return recorder.Code, answer, recorder.Body.String()
 }
 
-// A file that does not record a door is nothing to turn on, and the refusal names the piece an apply would write
-// next: a restart here would look like the button did something (ADR 0036 §6).
-func TestTheEnableRefusesAHalfFinishedDoor(t *testing.T) {
+// A file that does not record a tunnel is nothing to turn on, and the refusal names the piece an apply would write
+// next: a restart here would look like the button did something.
+func TestTheEnableRefusesAHalfFinishedTunnel(t *testing.T) {
 	cases := []struct {
 		name      string
-		write     bool
-		audience  string
-		team      string
+		write     func(t *testing.T, dir string)
 		refusalIs string
 	}{
 		{name: "no file", refusalIs: "nothing to turn on"},
-		{name: "no audience", write: true, team: "team.cloudflareaccess.com", refusalIs: "no audience"},
-		{name: "no team domain", write: true, audience: "aud-1", refusalIs: "no team domain"},
+		{name: "no tunnel token", write: func(t *testing.T, dir string) {
+			saveRemote(t, dir, remote.Setup{
+				Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+				State:   remote.State{TunnelID: "t"},
+			})
+		}, refusalIs: "no tunnel token"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			server, dir, restarts := enableScreen(t, false, "")
-			if test.write {
-				saveDoorFile(t, dir, test.audience, test.team)
+			server, dir, restarts := enableScreen(t, screenOptions{})
+			if test.write != nil {
+				test.write(t, dir)
 			}
 			code, _, body := enabled(t, server)
 			if code != http.StatusConflict {
@@ -869,11 +867,11 @@ func TestTheEnableRefusesAHalfFinishedDoor(t *testing.T) {
 	}
 }
 
-// A door this boot already built is nothing to do, and saying so is the answer: a restart with no reason is a console
-// that disappears for a moment for a button that did nothing (ADR 0036 §6).
+// A tunnel this boot already started is nothing to do, and saying so is the answer: a restart with no reason is a
+// console that disappears for a moment for a button that did nothing.
 func TestTheEnableSaysWhenThereIsNothingToDo(t *testing.T) {
-	server, dir, restarts := enableScreen(t, true, "")
-	saveDoorFile(t, dir, "aud-1", "team.cloudflareaccess.com")
+	server, dir, restarts := enableScreen(t, screenOptions{remoteActive: true, remoteTunnelID: "t"})
+	saveTunnelFile(t, dir)
 	code, answer, body := enabled(t, server)
 	if code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", code, body)
@@ -883,16 +881,16 @@ func TestTheEnableSaysWhenThereIsNothingToDo(t *testing.T) {
 	}
 	select {
 	case <-restarts:
-		t.Error("a door that is already on restarted the console")
+		t.Error("a tunnel that is already on restarted the console")
 	default:
 	}
 }
 
-// One press turns it on: the answer leaves, and the process becomes one that reads remote.json as the door — the same
-// exec the update screen finishes with, once and once only (ADR 0036 §6).
+// One press turns it on: the answer leaves, and the process becomes one that starts the tunnel — the same exec
+// the update screen finishes with, once and once only (ADR 0036 §6).
 func TestTheEnableRestartsTheConsoleOnce(t *testing.T) {
-	server, dir, restarts := enableScreen(t, false, "127.0.0.1")
-	saveDoorFile(t, dir, "aud-1", "team.cloudflareaccess.com")
+	server, dir, restarts := enableScreen(t, screenOptions{runHost: "127.0.0.1"})
+	saveTunnelFile(t, dir)
 	code, answer, body := enabled(t, server)
 	if code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", code, body)
@@ -912,11 +910,11 @@ func TestTheEnableRestartsTheConsoleOnce(t *testing.T) {
 	}
 }
 
-// A restart keeps the arguments the process already has, so a console started on every interface cannot become a door
-// install by pressing the button: the sentence says to start it again without --host (ADR 0036 §5–§6).
+// A restart keeps the arguments the process already has, so a console started on every interface cannot become a
+// loopback tunnel install by pressing the button: the sentence says to start it again without --host.
 func TestTheEnableRefusesARunStartedOnEveryInterface(t *testing.T) {
-	server, dir, restarts := enableScreen(t, false, "0.0.0.0")
-	saveDoorFile(t, dir, "aud-1", "team.cloudflareaccess.com")
+	server, dir, restarts := enableScreen(t, screenOptions{runHost: "0.0.0.0"})
+	saveTunnelFile(t, dir)
 	code, _, body := enabled(t, server)
 	if code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409: %s", code, body)
@@ -928,7 +926,7 @@ func TestTheEnableRefusesARunStartedOnEveryInterface(t *testing.T) {
 	}
 	select {
 	case <-restarts:
-		t.Error("a run that cannot become a door restarted anyway")
+		t.Error("a run that cannot become a tunnel install restarted anyway")
 	default:
 	}
 }
@@ -936,7 +934,7 @@ func TestTheEnableRefusesARunStartedOnEveryInterface(t *testing.T) {
 // A build with no update tier cannot replace itself, and names the command that does it instead of pretending.
 func TestTheEnableNeedsAnUpdateTier(t *testing.T) {
 	dir := t.TempDir()
-	saveDoorFile(t, dir, "aud-1", "team.cloudflareaccess.com")
+	saveTunnelFile(t, dir)
 	gate := Gate{Dir: dir, Door: stubDoor{caller: identity.Caller{Admin: true}}, People: claimed(t)}
 	server := New(nil, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, gate)
 	code, _, body := enabled(t, server)
@@ -949,7 +947,7 @@ func TestTheEnableNeedsAnUpdateTier(t *testing.T) {
 }
 
 // Which listen addresses are this machine only, in the terms the run uses: a name, or an address the IP parser knows
-// to be loopback. A door on one address and a hole on the others is the failure this list prevents (ADR 0032 §8).
+// to be loopback.
 func TestWhichAddressesAreThisMachineOnly(t *testing.T) {
 	cases := map[string]bool{
 		"127.0.0.1":   true,
@@ -968,66 +966,12 @@ func TestWhichAddressesAreThisMachineOnly(t *testing.T) {
 	}
 }
 
-// The check judges the redirect and the keys from the issuer the door is built from. A file-only install sets no
-// variable, so the issuer comes from the team domain an apply wrote down — and the environment, when it set one, is
-// the override it always was (ADR 0036 §5, ADR 0033 §8).
-func TestTheDoorCheckUsesTheIssuerTheDoorUses(t *testing.T) {
-	cases := []struct {
-		name        string
-		environment string
-		want        string
-	}{
-		{name: "the file", want: "https://team.cloudflareaccess.com"},
-		{name: "the environment", environment: "https://env.cloudflareaccess.com", want: "https://env.cloudflareaccess.com"},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			asked := make(chan string, 1)
-			previous := doorCheck
-			doorCheck = func(_ context.Context, _ *http.Client, _, issuer string) remote.DoorReport {
-				asked <- issuer
-				return remote.DoorReport{Detail: "a test's answer"}
-			}
-			t.Cleanup(func() { doorCheck = previous })
-			t.Setenv("ACORND_IDENTITY_ISSUER", test.environment)
-			handler, _, dir := screen(t, newCloudflare())
-			saveDoorFile(t, dir, "aud-1", "team.cloudflareaccess.com")
-			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/remote/check", nil))
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
-			}
-			select {
-			case got := <-asked:
-				if got != test.want {
-					t.Errorf("the check was given the issuer %q, want %q", got, test.want)
-				}
-			default:
-				t.Fatal("the check never ran")
-			}
-		})
-	}
-}
-
-// groupWritten is the hook every group write goes through, and the count a test reads to see how many applies ran.
-func (f *fakeCloudflare) groupWritten(include []string) {
-	f.groupWrites++
-	if f.onGroupWrite != nil {
-		f.onGroupWrite(include)
-	}
-}
-
-// The connector's state travels with the remote status: Cloudflare Access answers before the tunnel does, so the
-// hostname cannot tell the screen whether the thing that carries traffic is running (ADR 0033 §5).
+// The connector's state travels with the remote status: the hostname cannot tell the screen whether the thing that
+// carries traffic is running (ADR 0033 §5).
 func TestTheRemoteStatusCarriesTheTunnelState(t *testing.T) {
 	api := newCloudflare()
 	_, opened, dir := screen(t, api)
-	if err := remote.Save(dir, remote.Setup{
-		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
-		State:   remote.State{TunnelID: "t", Audience: "aud-1", TeamDomain: "team.cloudflareaccess.com"},
-	}, time.Now()); err != nil {
-		t.Fatalf("save: %v", err)
-	}
+	saveTunnelFile(t, dir)
 	gate := Gate{People: opened, Dir: dir, Tunnel: func() (string, string) { return "connected", "" }}
 	handler := New(nil, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, gate).Handler()
 	recorder := httptest.NewRecorder()

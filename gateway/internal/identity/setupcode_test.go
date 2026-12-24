@@ -10,11 +10,11 @@ import (
 )
 
 // A code is read off a terminal and typed into a browser, often on another device, so its shape is a
-// promise to the person typing: four and four, and not one character they have to squint at.
-func TestASetupCodeIsTwoHalvesOfUnambiguousCharacters(t *testing.T) {
+// promise to the person typing: four groups of four, and not one character they have to squint at.
+func TestASetupCodeIsFourGroupsOfUnambiguousCharacters(t *testing.T) {
 	// The alphabet is Crockford's base32 without I, L, O, U, 0 and 1 — the pairs a person confuses when
 	// they read a code and retype it.
-	shape := regexp.MustCompile(`^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}$`)
+	shape := regexp.MustCompile(`^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}(-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{4}){3}$`)
 	for range 50 {
 		code, err := RotateSetupCode(t.TempDir())
 		if err != nil {
@@ -23,6 +23,35 @@ func TestASetupCodeIsTwoHalvesOfUnambiguousCharacters(t *testing.T) {
 		if !shape.MatchString(code) {
 			t.Fatalf("%q is not the shape a person is asked to read", code)
 		}
+		if got := NormalizeLinkToken(code); len(got) != 16 {
+			t.Errorf("normalized code %q has %d characters, want 16", got, len(got))
+		}
+	}
+}
+
+// An install that minted an eight-character code before this change still accepts that file: the code
+// stays valid until claimed or rotated, and matching forgives the separators and case people type.
+func TestAnOldEightCharacterSetupCodeFileStillWorks(t *testing.T) {
+	for _, old := range []string{"ABCD-EFGH\n", "abcdefgh\n"} {
+		t.Run(strings.TrimSpace(old), func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, SetupCodeFile), []byte(old), 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			code, minted, err := EnsureSetupCode(dir)
+			if err != nil || minted {
+				t.Fatalf("ensure old: code=%q minted=%v err=%v", code, minted, err)
+			}
+			for _, given := range []string{"ABCD-EFGH", "abcd efgh", "ABCDEFGH"} {
+				matched, err := MatchSetupCode(dir, given)
+				if err != nil || !matched {
+					t.Errorf("old code did not match %q: %v, %v", given, matched, err)
+				}
+			}
+			if matched, err := MatchSetupCode(dir, "ABCD-EFGJ"); err != nil || matched {
+				t.Errorf("a changed old code matched: %v, %v", matched, err)
+			}
+		})
 	}
 }
 

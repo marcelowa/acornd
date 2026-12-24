@@ -26,14 +26,9 @@ async function ready(page: Page): Promise<void> {
 
 type EntryMode = "claim" | "sign-in";
 
-async function enterCompact(
-	page: Page,
-	base: string,
-	code: string,
-	token: string,
-): Promise<EntryMode> {
+async function enterCompact(page: Page, base: string, code: string): Promise<EntryMode> {
 	await page.setViewportSize(compact);
-	await page.goto(`${base}/?code=${code}`);
+	await page.goto(`${base}/setup#${code}`);
 	await ready(page);
 	await expect(page.getByTestId("web-session-gate")).toBeVisible({ timeout: 10_000 });
 	await expect(page.getByLabel(/address/i)).toHaveCount(0);
@@ -43,9 +38,14 @@ async function enterCompact(
 		await expect(page.getByTestId("web-claim-code")).toHaveValue(code);
 		await page.getByTestId("web-claim-email").fill(journeyEmail);
 		await page.getByTestId("web-claim-name").fill(journeyName);
+		await page.getByTestId("web-claim-password").fill("journey password");
 		await page.getByTestId("web-claim-submit").click();
+		await expect(page.getByTestId("web-session-gate")).toHaveCount(0, { timeout: 20_000 });
+		await page.goto(`${base}/`);
+		await ready(page);
 	} else {
-		await page.getByTestId("web-sign-in-secret").fill(token);
+		await page.getByTestId("web-sign-in-email").fill(journeyEmail);
+		await page.getByTestId("web-sign-in-password").fill("journey password");
 		await page.getByTestId("web-sign-in-submit").click();
 	}
 	await expect(page.getByTestId("composer-input")).toBeVisible({ timeout: 20_000 });
@@ -88,7 +88,7 @@ test.describe("compact web host against a real gateway", () => {
 		const code = readFileSync(join(dir, "setup-code"), "utf8").trim();
 		await allowFaux(base, token);
 
-		await enterCompact(page, base, code, token);
+		await enterCompact(page, base, code);
 
 		await sendIdle(page, "hello from the compact journey");
 		await expect(page.getByTestId("transcript")).toContainText(
@@ -221,7 +221,7 @@ test.describe("compact web host against a real gateway", () => {
 		const token = readFileSync(join(dir, "token"), "utf8").trim();
 		const code = readFileSync(join(dir, "setup-code"), "utf8").trim();
 		await allowFaux(base, token);
-		await enterCompact(page, base, code, token);
+		await enterCompact(page, base, code);
 
 		await page.goto(`${base}/workspaces`);
 		await ready(page);
@@ -281,8 +281,9 @@ test.describe("compact web host against a real gateway", () => {
 		});
 
 		await page.getByTestId("web-sign-out").click();
-		await expect(page.getByTestId("web-sign-in-secret")).toBeVisible({ timeout: 10_000 });
-		await page.getByTestId("web-sign-in-secret").fill(token);
+		await expect(page.getByTestId("web-sign-in-email")).toBeVisible({ timeout: 10_000 });
+		await page.getByTestId("web-sign-in-email").fill(journeyEmail);
+		await page.getByTestId("web-sign-in-password").fill("journey password");
 		await page.getByTestId("web-sign-in-submit").click();
 		await expect(page.getByTestId("settings")).toBeVisible({ timeout: 15_000 });
 

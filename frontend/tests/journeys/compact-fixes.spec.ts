@@ -681,7 +681,6 @@ test("wide web settings closes back to the same conversation by button, Escape, 
 		session: {
 			signedIn: true,
 			setup: false,
-			owner: "marcelo@waisman.dev",
 			email: "marcelo@waisman.dev",
 		},
 		workspaceStates: { personal: workspaceState([first]) },

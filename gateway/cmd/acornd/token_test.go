@@ -6,66 +6,57 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
+	"github.com/marcelowa/acornd/gateway/internal/remote"
 )
 
-// The console is closed from the first minute: with no publisher named the door is still there, and it is
-// the install token plus the owner's cookie. ADR 0036 §3–§4 replaced ADR 0020's console that answered
+// The console is closed from the first minute: the door is proven by the install token or the edge's session
+// cookie, and a request with neither is refused. ADR 0036 §3–§4 replaced ADR 0020's console that answered
 // whoever reached the port.
-func TestTheDoorExistsEvenWithNoPublisherNamed(t *testing.T) {
+func TestTheDoorExistsWithNoRemoteAccess(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "")
-	door, _, err := identityDoor(dir, "127.0.0.1")
+	gate, err := openGate(dir, "127.0.0.1")
 	if err != nil {
-		t.Fatalf("err = %v", err)
+		t.Fatalf("open gate: %v", err)
 	}
-	if door == nil {
+	if gate.Door == nil {
 		t.Fatal("no door was built for an install that is closed by default")
 	}
-	if _, err := door.Prove(httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)); err == nil {
+	if gate.Sessions == nil {
+		t.Fatal("open gate did not open the session store")
+	}
+	if _, err := gate.Door.Prove(httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)); err == nil {
 		t.Fatal("a request with no proof was admitted")
 	}
-
 	token, err := identity.ReadToken(dir)
 	if err != nil {
 		t.Fatalf("the install has no token: %v", err)
 	}
 	commandLine := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
 	commandLine.Header.Set("Authorization", "Bearer "+token)
-	if caller, err := door.Prove(commandLine); err != nil || !caller.Admin {
+	if caller, err := gate.Door.Prove(commandLine); err != nil || !caller.Admin {
 		t.Fatalf("the command line was refused: %+v, %v", caller, err)
 	}
+}
 
-	cookie, err := (identity.Session{Dir: dir}).Mint("", true)
-	if err != nil {
-		t.Fatalf("mint: %v", err)
-	}
-	browser := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
-	browser.AddCookie(cookie)
-	if caller, err := door.Prove(browser); err != nil || !caller.Admin {
-		t.Fatalf("the session cookie was refused: %+v, %v", caller, err)
+// Without remote access nothing sits in front of the console, so the default bind stays 0.0.0.0: a headless
+// machine has to be reachable on the LAN to be configured at all, and the setup code is what makes that safe
+// (ADR 0036 §5).
+func TestAnInstallWithNoTunnelMayListenEverywhere(t *testing.T) {
+	gate, err := openGate(t.TempDir(), "0.0.0.0")
+	if err != nil || gate.Door == nil {
+		t.Fatalf("gate = %+v, err = %v; want the local door on every interface", gate, err)
 	}
 }
 
-// Without a publisher nothing sits in front of the console, so the default bind stays 0.0.0.0: a
-// headless machine has to be reachable on the LAN to be configured at all, and the setup code is what
-// makes that safe (ADR 0036 §5).
-func TestAnInstallWithNoPublisherMayListenEverywhere(t *testing.T) {
-	t.Setenv("ACORND_IDENTITY", "")
-	door, _, err := identityDoor(t.TempDir(), "0.0.0.0")
-	if err != nil || door == nil {
-		t.Fatalf("door = %v, err = %v; want the local door on every interface", door, err)
-	}
-}
-
-// A fresh install opens its book and generates the code it is claimed with: that is what `start` has to
-// print, and what makes the console closed before it has an owner (ADR 0036 §3).
+// A fresh install opens its book and generates the code it is claimed with: that is what `start` has to print,
+// and what makes the console closed before it has an owner (ADR 0036 §3).
 func TestOpenGatePreparesAFreshInstall(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "")
 	gate, err := openGate(dir, "127.0.0.1")
 	if err != nil {
 		t.Fatalf("open gate: %v", err)
@@ -85,7 +76,6 @@ func TestOpenGatePreparesAFreshInstall(t *testing.T) {
 // nothing accepts is one more file to wonder about (ADR 0036 §3).
 func TestOpenGateLeavesAClaimedInstallNoCode(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "")
 	book, err := people.Open(layout.People(dir))
 	if err != nil {
 		t.Fatalf("open book: %v", err)
@@ -105,7 +95,6 @@ func TestOpenGateLeavesAClaimedInstallNoCode(t *testing.T) {
 // URL the person was just given out of the install.
 func TestOpenGateKeepsTheCodeItAlreadyHas(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "")
 	if _, err := openGate(dir, "127.0.0.1"); err != nil {
 		t.Fatalf("first open: %v", err)
 	}
@@ -122,53 +111,40 @@ func TestOpenGateKeepsTheCodeItAlreadyHas(t *testing.T) {
 	}
 }
 
-// A console with a door listens on loopback only: the door is reached through a proxy on this machine,
-// and a listener on every interface is reachable without one (ADR 0033).
-func TestAConsoledWithADoorListensOnLoopbackOnly(t *testing.T) {
-	t.Setenv("ACORND_IDENTITY", "token")
-	_, _, err := identityDoor(t.TempDir(), "0.0.0.0")
+// A configured tunnel listens on loopback only: the tunnel forwards to 127.0.0.1, and a listener on every
+// interface would answer without it (ADR 0032 §8, ADR 0036 §5).
+func TestAConfiguredTunnelListensOnLoopbackOnly(t *testing.T) {
+	dir := t.TempDir()
+	if err := remote.Save(dir, remote.Setup{
+		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+		State:   remote.State{TunnelID: "t", TunnelToken: "tunnel-token"},
+	}, time.Now()); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	_, err := openGate(dir, "0.0.0.0")
 	if err == nil {
-		t.Fatal("a door was built for a listener on every interface")
+		t.Fatal("a configured tunnel was built for a listener on every interface")
 	}
 	if !strings.Contains(err.Error(), "loopback only") {
 		t.Errorf("err = %q, want it to say where the console may listen", err)
 	}
-}
-
-// An assertion door with no audience accepts an assertion minted for anything else at the same edge.
-// The refusal comes at boot, naming every missing value, rather than at the first browser.
-func TestTheAccessDoorNeedsItsThreeValues(t *testing.T) {
-	t.Setenv("ACORND_IDENTITY", "access")
-	t.Setenv("ACORND_IDENTITY_AUDIENCE", "")
-	t.Setenv("ACORND_IDENTITY_ISSUER", "")
-	t.Setenv("ACORND_IDENTITY_KEYS", "")
-	_, _, err := identityDoor(t.TempDir(), "127.0.0.1")
-	if err == nil {
-		t.Fatal("an assertion door was built with nothing to check against")
-	}
-	for _, name := range []string{
-		"ACORND_IDENTITY_AUDIENCE",
-		"ACORND_IDENTITY_ISSUER",
-		"ACORND_IDENTITY_KEYS",
-	} {
-		if !strings.Contains(err.Error(), name) {
-			t.Errorf("the refusal does not name %s: %v", name, err)
-		}
+	if _, err := openGate(dir, "127.0.0.1"); err != nil {
+		t.Errorf("loopback was refused: %v", err)
 	}
 }
 
-// A configured door mints the install's token, because a console with people is one the command line
-// has to prove itself to. Idempotence is the identity package's test; this one is that the wiring asks
-// for it at all.
-func TestAConfiguredDoorMintsTheInstallToken(t *testing.T) {
+// A remote install mints the install's token, because the command line proves itself with it.
+func TestAConfiguredTunnelMintsTheInstallToken(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "token")
-	door, _, err := identityDoor(dir, "127.0.0.1")
+	if err := remote.Save(dir, remote.Setup{Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"}}, time.Now()); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	gate, err := openGate(dir, "127.0.0.1")
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if door == nil {
-		t.Fatal("no door was built for a run that asked for one")
+	if gate.Door == nil {
+		t.Fatal("no door was built for a run with a tunnel")
 	}
 	token, err := identity.ReadToken(dir)
 	if err != nil {
@@ -179,13 +155,79 @@ func TestAConfiguredDoorMintsTheInstallToken(t *testing.T) {
 	}
 }
 
-// A name this build does not have is a typo, and a typo that silently built the local door would be a
-// console that looks locked and is not.
-func TestADoorThisBuildDoesNotHaveIsRefused(t *testing.T) {
+// The old Access environment variables are ignored: `ACORND_IDENTITY=access` no longer builds a publisher,
+// an invalid value no longer fails a boot, and the assertion header is not a proof (plan D1).
+func TestOldIdentityEnvironmentVariablesAreIgnored(t *testing.T) {
+	t.Setenv("ACORND_IDENTITY", "access")
+	t.Setenv("ACORND_IDENTITY_AUDIENCE", "aud-env")
+	t.Setenv("ACORND_IDENTITY_ISSUER", "https://env.cloudflareaccess.com")
+	t.Setenv("ACORND_IDENTITY_KEYS", "https://env.cloudflareaccess.com/cdn-cgi/access/certs")
+	dir := t.TempDir()
+	gate, err := openGate(dir, "0.0.0.0")
+	if err != nil {
+		t.Fatalf("the old environment variables still affected the gate: %v", err)
+	}
+	assertion := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
+	assertion.Header.Set("Cf-Access-Jwt-Assertion", "anything")
+	if _, err := gate.Door.Prove(assertion); err == nil {
+		t.Fatal("an assertion header proved a caller with no token")
+	}
+	token, err := identity.ReadToken(dir)
+	if err != nil {
+		t.Fatalf("the install has no token: %v", err)
+	}
+	commandLine := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
+	commandLine.Header.Set("Authorization", "Bearer "+token)
+	if _, err := gate.Door.Prove(commandLine); err != nil {
+		t.Errorf("the install token was refused: %v", err)
+	}
 	t.Setenv("ACORND_IDENTITY", "okta")
-	_, _, err := identityDoor(t.TempDir(), "127.0.0.1")
-	if err == nil || !strings.Contains(err.Error(), "okta") {
-		t.Fatalf("err = %v, want a refusal naming the value", err)
+	if _, err := openGate(dir, "127.0.0.1"); err != nil {
+		t.Errorf("an unknown old identity value still failed the boot: %v", err)
+	}
+}
+
+// Whether this boot started the tunnel and bound loopback is a fact the remote screen cannot read from the file
+// alone, alongside the --host the run was started with, which an exec keeps.
+func TestTheGateCarriesWhatARestartWouldChange(t *testing.T) {
+	dir := t.TempDir()
+	if err := remote.Save(dir, remote.Setup{
+		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+		State:   remote.State{TunnelID: "t", TunnelToken: "tunnel-token"},
+	}, time.Now()); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := writeRunRecord(dir, runRecord{PID: 1, Args: []string{"start", "--host", "0.0.0.0"}, Address: "0.0.0.0:7777"}); err != nil {
+		t.Fatalf("record the run: %v", err)
+	}
+	gate, err := openGate(dir, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("open gate: %v", err)
+	}
+	if !gate.RemoteActive || gate.RemoteTunnelID != "t" {
+		t.Errorf("RemoteActive=%v RemoteTunnelID=%q, want this boot's tunnel recorded", gate.RemoteActive, gate.RemoteTunnelID)
+	}
+	if gate.RunHost != "0.0.0.0" {
+		t.Errorf("RunHost = %q, want the --host the record names", gate.RunHost)
+	}
+}
+
+// A configuration without a tunnel token has not started a connector yet, so a restart is still needed after
+// the apply adds the token.
+func TestAConfiguredTunnelWithoutATokenIsNotActive(t *testing.T) {
+	dir := t.TempDir()
+	if err := remote.Save(dir, remote.Setup{
+		Desired: remote.Desired{Hostname: "console.example.com", ZoneID: "z", AccountID: "a"},
+		State:   remote.State{TunnelID: "t"},
+	}, time.Now()); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	gate, err := openGate(dir, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("open gate: %v", err)
+	}
+	if gate.RemoteActive {
+		t.Error("a tunnel with no token reported this boot active")
 	}
 }
 
@@ -233,33 +275,6 @@ func TestTheTokenCommandRotates(t *testing.T) {
 	}
 	if !strings.Contains(notes.String(), "previous token no longer works") {
 		t.Errorf("rotation did not say the old token stopped: %q", notes.String())
-	}
-}
-
-// A run that names Access gets both doors: the assertion door for the browser, and the token door for
-// the command line that has to get in when the proxy is what broke.
-func TestARunThatNamesAccessGetsBothDoors(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("ACORND_IDENTITY", "access")
-	t.Setenv("ACORND_IDENTITY_AUDIENCE", "aud-tag")
-	t.Setenv("ACORND_IDENTITY_ISSUER", "https://team.cloudflareaccess.com")
-	t.Setenv("ACORND_IDENTITY_KEYS", "https://team.cloudflareaccess.com/cdn-cgi/access/certs")
-	door, _, err := identityDoor(dir, "127.0.0.1")
-	if err != nil {
-		t.Fatalf("err = %v", err)
-	}
-	browser := httptest.NewRequest(http.MethodGet, "http://console.example.com/api/state", nil)
-	if _, err := door.Prove(browser); err == nil || !strings.Contains(err.Error(), "identity assertion") {
-		t.Errorf("a browser with no assertion was not sent to the edge: %v", err)
-	}
-	token, err := identity.ReadToken(dir)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	commandLine := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7777/api/state", nil)
-	commandLine.Header.Set("Authorization", "Bearer "+token)
-	if _, err := door.Prove(commandLine); err != nil {
-		t.Errorf("the command line could not get in: %v", err)
 	}
 }
 

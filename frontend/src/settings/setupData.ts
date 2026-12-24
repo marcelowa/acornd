@@ -39,7 +39,7 @@ export function setupSteps(input: SetupInput): SetupStep[] {
 		{
 			id: "remote",
 			title: "Reach it from outside",
-			why: "A tunnel and a sign-in that need no VPN; everybody you invite gets in with a code sent to their email.",
+			why: "A Cloudflare Tunnel carries a browser to this console without a VPN; people sign in with acornd itself.",
 			action: input.remoteRestartRequired ? "Turn it on" : "Set it up",
 			pane: "remote",
 			done: remoteOn,
@@ -49,7 +49,7 @@ export function setupSteps(input: SetupInput): SetupStep[] {
 		steps.push({
 			id: "people",
 			title: "Invite somebody",
-			why: "Add their address, then send them the link. They sign in with a code, and nothing else gets in.",
+			why: "Add their address, then send them the link. They set a password and sign in, and nothing else gets in.",
 			action: "Add a person",
 			pane: "people",
 			done: input.memberCount > 1,

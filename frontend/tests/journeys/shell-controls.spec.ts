@@ -109,7 +109,6 @@ async function openWebWide(page: Page, options: Parameters<typeof installFakeGat
 		session: {
 			signedIn: true,
 			setup: false,
-			owner: "marcelo@waisman.dev",
 			email: "marcelo@waisman.dev",
 		},
 		workspaceStates: { personal: workspaceState([first]) },

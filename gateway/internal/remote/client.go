@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-// Client talks to the Cloudflare API with an admin's token (ADR 0033 §2).
+// Client talks to the Cloudflare API with the token an admin pastes for one apply. The token is used for the
+// call and dropped; only the tunnel's own token is stored (ADR 0033 §4).
 type Client struct {
-	// Token is the API token. It is used here and at reconcile time, and is offered for deletion afterwards:
-	// what the running process holds is the tunnel's own token.
+	// Token is the API token for this apply and the old-Access cleanup that follows it.
 	Token string
 	// Base is the API root; empty means the real one, which is what a test overrides.
 	Base string
@@ -50,8 +50,6 @@ type scope string
 const (
 	scopeTunnel scope = "Account · Cloudflare Tunnel · Edit"
 	scopeDNS    scope = "Zone · DNS · Edit"
-	scopeApps   scope = "Account · Access: Apps and Policies · Edit"
-	scopeGroups scope = "Account · Access: Organizations, Identity Providers and Groups · Edit"
 )
 
 // zonePayload is a zone as the API carries it: its id, its name, and the account it lives in. The account is why
@@ -172,8 +170,8 @@ func (c *Client) SetTunnelIngress(ctx context.Context, account, tunnel, hostname
 	return c.call(ctx, scopeTunnel, http.MethodPut, "/accounts/"+account+"/cfd_tunnel/"+tunnel+"/configurations", body, nil)
 }
 
-// UpdateCNAME points a record at a tunnel, keeping its proxied flag: a record that stops being proxied stops
-// being Access's, and the door vanishes with it.
+// UpdateCNAME points a record at a tunnel, keeping its proxied flag: a record that stops being proxied skips
+// the proxied edge the tunnel's hostname is served through.
 func (c *Client) UpdateCNAME(ctx context.Context, zone string, record DNSRecord, target string) (DNSRecord, error) {
 	body := map[string]any{"type": "CNAME", "name": record.Name, "content": target, "proxied": true}
 	var out struct {
@@ -213,8 +211,8 @@ func (c *Client) CreateCNAME(ctx context.Context, zone, hostname, target string)
 		Type    string `json:"type"`
 		Content string `json:"content"`
 	}
-	// Proxied, always: a record that is not proxied points at the tunnel's address in public DNS and skips
-	// Access entirely, which would make the door a decoration.
+	// Proxied, always: a record that is not proxied points at the tunnel's address in public DNS and skips the
+	// edge through which the tunnel hostname is served.
 	body := map[string]any{"type": "CNAME", "name": hostname, "content": target, "proxied": true, "ttl": 1}
 	if err := c.call(ctx, scopeDNS, http.MethodPost, "/zones/"+zone+"/dns_records", body, &created); err != nil {
 		return DNSRecord{}, err
@@ -222,190 +220,36 @@ func (c *Client) CreateCNAME(ctx context.Context, zone, hostname, target string)
 	return DNSRecord{ID: created.ID, Name: created.Name, Type: created.Type, Content: created.Content}, nil
 }
 
-func (c *Client) IdentityProviders(ctx context.Context, account string) ([]IdentityProvider, error) {
-	var providers []struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-	}
-	if err := c.call(ctx, scopeGroups, http.MethodGet, "/accounts/"+account+"/access/identity_providers", nil, &providers); err != nil {
-		return nil, err
-	}
-	out := make([]IdentityProvider, 0, len(providers))
-	for _, provider := range providers {
-		out = append(out, IdentityProvider{ID: provider.ID, Type: provider.Type})
-	}
-	return out, nil
+// DeleteAccessPolicy removes one old Access policy as part of the migration away from Access. It uses no
+// provisioning scope: the apply token may lack Access permissions, in which case the apply reports the manual
+// dashboard step instead of failing.
+func (c *Client) DeleteAccessPolicy(ctx context.Context, account, app, policy string) error {
+	return c.delete(ctx, "/accounts/"+account+"/access/apps/"+app+"/policies/"+policy)
 }
 
-func (c *Client) CreateOneTimePIN(ctx context.Context, account string) (IdentityProvider, error) {
-	var created struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-	}
-	body := map[string]any{"name": "One-time PIN", "type": "onetimepin", "config": map[string]any{}}
-	if err := c.call(ctx, scopeGroups, http.MethodPost, "/accounts/"+account+"/access/identity_providers", body, &created); err != nil {
-		return IdentityProvider{}, err
-	}
-	return IdentityProvider{ID: created.ID, Type: created.Type}, nil
+// DeleteAccessApp removes one old Access application as part of the migration away from Access.
+func (c *Client) DeleteAccessApp(ctx context.Context, account, app string) error {
+	return c.delete(ctx, "/accounts/"+account+"/access/apps/"+app)
 }
 
-// AccessOrganization answers the account's team domain, which is the host every assertion from this edge is
-// issued by and the one the keys live under. It needs the Access scope that already covers organizations: the
-// same permission the group and the provider use, because it is the same setting (ADR 0036 §5).
-func (c *Client) AccessOrganization(ctx context.Context, account string) (string, error) {
-	var organization struct {
-		AuthDomain string `json:"auth_domain"`
-	}
-	if err := c.call(ctx, scopeGroups, http.MethodGet, "/accounts/"+account+"/access/organizations", nil, &organization); err != nil {
-		return "", err
-	}
-	return organization.AuthDomain, nil
+// DeleteAccessGroup removes one old Access group as part of the migration away from Access.
+func (c *Client) DeleteAccessGroup(ctx context.Context, account, group string) error {
+	return c.delete(ctx, "/accounts/"+account+"/access/groups/"+group)
 }
 
-func (c *Client) AccessGroups(ctx context.Context, account string) ([]Group, error) {
-	var groups []groupPayload
-	if err := c.call(ctx, scopeGroups, http.MethodGet, "/accounts/"+account+"/access/groups", nil, &groups); err != nil {
-		return nil, err
+// delete treats an already absent resource as removed, so a migration that is partly done can finish.
+func (c *Client) delete(ctx context.Context, path string) error {
+	raw, status, err := c.send(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return err
 	}
-	out := make([]Group, 0, len(groups))
-	for _, group := range groups {
-		out = append(out, group.group())
+	if status == http.StatusNotFound {
+		return nil
 	}
-	return out, nil
-}
-
-func (c *Client) CreateAccessGroup(ctx context.Context, account, name string, emails []string) (Group, error) {
-	var created groupPayload
-	if err := c.call(ctx, scopeGroups, http.MethodPost, "/accounts/"+account+"/access/groups", groupBody(name, emails), &created); err != nil {
-		return Group{}, err
+	if status >= 200 && status < 300 && len(bytes.TrimSpace(raw)) == 0 {
+		return nil
 	}
-	return created.group(), nil
-}
-
-func (c *Client) UpdateAccessGroup(ctx context.Context, account, id, name string, emails []string) (Group, error) {
-	var updated groupPayload
-	if err := c.call(ctx, scopeGroups, http.MethodPut, "/accounts/"+account+"/access/groups/"+id, groupBody(name, emails), &updated); err != nil {
-		return Group{}, err
-	}
-	return updated.group(), nil
-}
-
-// groupPayload is an Access group as the API carries it: a list of include rules, one per address.
-type groupPayload struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Include []struct {
-		Email struct {
-			Email string `json:"email"`
-		} `json:"email"`
-	} `json:"include"`
-}
-
-func (g groupPayload) group() Group {
-	emails := make([]string, 0, len(g.Include))
-	for _, include := range g.Include {
-		if include.Email.Email != "" {
-			emails = append(emails, include.Email.Email)
-		}
-	}
-	return Group{ID: g.ID, Name: g.Name, Emails: emails}
-}
-
-func groupBody(name string, emails []string) map[string]any {
-	include := make([]any, 0, len(emails))
-	for _, email := range emails {
-		include = append(include, map[string]any{"email": map[string]any{"email": email}})
-	}
-	return map[string]any{"name": name, "include": include}
-}
-
-func (c *Client) AccessApps(ctx context.Context, account string) ([]App, error) {
-	var apps []struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Domain   string `json:"domain"`
-		Audience string `json:"aud"`
-	}
-	if err := c.call(ctx, scopeApps, http.MethodGet, "/accounts/"+account+"/access/apps", nil, &apps); err != nil {
-		return nil, err
-	}
-	out := make([]App, 0, len(apps))
-	for _, app := range apps {
-		out = append(out, App{ID: app.ID, Name: app.Name, Domain: app.Domain, Audience: app.Audience})
-	}
-	return out, nil
-}
-
-func (c *Client) CreateAccessApp(ctx context.Context, account, name, hostname, idp string) (App, error) {
-	var created struct {
-		ID       string `json:"id"`
-		Name     string `json:"name"`
-		Domain   string `json:"domain"`
-		Audience string `json:"aud"`
-	}
-	body := map[string]any{
-		"name":   name,
-		"domain": hostname,
-		"type":   "self_hosted",
-		// A month is Access's ceiling: both the application and the account cap a session there, so a year is
-		// not a value the platform accepts and the family re-enters an emailed code monthly (ADR 0036 §6).
-		// Written as hours because that is the only shape the API takes ("24h", "10h45m"); it refused "1mo".
-		"session_duration": "720h",
-		// The one-time PIN is the only identity provider on this application, so the page asks for an address
-		// rather than offering a picker in which the other entries admit nobody.
-		"auto_redirect_to_identity": true,
-		"allowed_idps":              []string{idp},
-		// A browser that is not on a policy is refused by default: the policy below is the only way in.
-	}
-	if err := c.call(ctx, scopeApps, http.MethodPost, "/accounts/"+account+"/access/apps", body, &created); err != nil {
-		return App{}, err
-	}
-	return App{ID: created.ID, Name: created.Name, Domain: created.Domain, Audience: created.Audience}, nil
-}
-
-func (c *Client) AccessPolicies(ctx context.Context, account, app string) ([]Policy, error) {
-	var policies []policyPayload
-	if err := c.call(ctx, scopeApps, http.MethodGet, "/accounts/"+account+"/access/apps/"+app+"/policies", nil, &policies); err != nil {
-		return nil, err
-	}
-	out := make([]Policy, 0, len(policies))
-	for _, policy := range policies {
-		out = append(out, policy.policy())
-	}
-	return out, nil
-}
-
-func (c *Client) CreateAccessPolicy(ctx context.Context, account, app, group string) (Policy, error) {
-	var created policyPayload
-	body := map[string]any{
-		"name":     "the install's people",
-		"decision": "allow",
-		"include":  []any{map[string]any{"group": map[string]any{"id": group}}},
-	}
-	if err := c.call(ctx, scopeApps, http.MethodPost, "/accounts/"+account+"/access/apps/"+app+"/policies", body, &created); err != nil {
-		return Policy{}, err
-	}
-	return created.policy(), nil
-}
-
-type policyPayload struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Include []struct {
-		Group struct {
-			ID string `json:"id"`
-		} `json:"group"`
-	} `json:"include"`
-}
-
-func (p policyPayload) policy() Policy {
-	policy := Policy{ID: p.ID, Name: p.Name}
-	for _, include := range p.Include {
-		if include.Group.ID != "" {
-			policy.Group = include.Group.ID
-		}
-	}
-	return policy
+	return answer(http.MethodDelete, path, status, "", raw, nil)
 }
 
 // call is every request: one envelope, one refusal, and the scope named when the token is what is wrong.
@@ -457,15 +301,13 @@ func (c *Client) send(ctx context.Context, method, path string, body any) ([]byt
 func answer(method, path string, status int, needs scope, raw []byte, out any) error {
 	var envelope response
 	decodeErr := json.Unmarshal(raw, &envelope)
-	switch {
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		// 403 here is almost always the token rather than the account: name the permission the call needed,
-		// because "Authentication error" is what Cloudflare says either way.
-		return fmt.Errorf("the call %s %s was refused: it needs a token with %q, and this one does not have it%s",
-			method, path, needs, reason(envelope))
-	case status >= 300 || (decodeErr == nil && !envelope.Success):
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return refusedCall(method, path, needs, envelope)
+	}
+	if status >= 300 || (decodeErr == nil && !envelope.Success) {
 		return fmt.Errorf("%s %s answered %d%s", method, path, status, reason(envelope))
-	case decodeErr != nil:
+	}
+	if decodeErr != nil {
 		return fmt.Errorf("%s %s: %w", method, path, decodeErr)
 	}
 	if out == nil || len(envelope.Result) == 0 {
@@ -477,6 +319,16 @@ func answer(method, path string, status int, needs scope, raw []byte, out any) e
 	return nil
 }
 
+// refusedCall is the 401/403 sentence: name the permission the call needed when it has one, because
+// "Authentication error" is what Cloudflare says whether a permission is missing or the token is dead.
+func refusedCall(method, path string, needs scope, envelope response) error {
+	if needs == "" {
+		return fmt.Errorf("the call %s %s was refused%s", method, path, reason(envelope))
+	}
+	return fmt.Errorf("the call %s %s was refused: it needs a token with %q, and this one does not have it%s",
+		method, path, needs, reason(envelope))
+}
+
 // reason is Cloudflare's own words, when it had any.
 func reason(envelope response) string {
 	if len(envelope.Errors) == 0 {
@@ -486,13 +338,7 @@ func reason(envelope response) string {
 	for _, e := range envelope.Errors {
 		parts = append(parts, fmt.Sprintf("%s (%d)", e.Message, e.Code))
 	}
-	return ": " + join(parts, "; ")
-}
-
-func join(parts []string, sep string) string {
-	// strings.Join, not a builder of our own: the standard library's version does the same thing with one
-	// allocation, and a hand-written one here was only ever a slower spelling of it.
-	return strings.Join(parts, sep)
+	return ": " + strings.Join(parts, "; ")
 }
 
 // ErrNoToken is a run that has nowhere to get a token from.

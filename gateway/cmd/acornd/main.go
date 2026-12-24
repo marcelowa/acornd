@@ -133,7 +133,7 @@ func usage(w io.Writer) {
   provider   list, add, and remove model provider keys
   model      list or choose the default model
   people     who may use this install, and what they may do
-  remote     the tunnel a browser comes through, and who it admits
+  remote     the tunnel a browser comes through
   token      print the token that proves you own this install
   update     check for a release, and install it
   version    print the running version
@@ -212,8 +212,8 @@ func serve(argv []string) error {
 	if err != nil {
 		return err
 	}
-	// The Remote screen asks this process what its connector is doing: the public hostname cannot answer for it,
-	// because Cloudflare Access replies before the tunnel ever sees the request (ADR 0033 §5).
+	// The Remote screen asks this process what its connector is doing: the public hostname cannot answer for it
+	// when the connector is down (ADR 0033 §5).
 	tunnel := &tunnelReport{}
 	gate.Tunnel = tunnel.get
 	workspaces := newWorkspaces(dir, userHome, *workspacesDir, command, worker, updates, secrets, sandboxed, ownerEmail(gate.People))
@@ -229,12 +229,12 @@ func serve(argv []string) error {
 	return serveConsole(ctx, install.host, *port, dir, workspaces, updates, gate, *cloudflaredPath, tunnel)
 }
 
-// listenHost is where a run binds, now that the default follows the door rather than a flag (ADR 0036 §5). Its
-// answer is resolved once and then used by the gate, the listener, the setup URL and the run record, so all four
-// name the same address.
+// listenHost is where a run binds, now that the default follows remote access rather than a flag (ADR 0036 §5).
+// Its answer is resolved once and then used by the gate, the listener, the setup URL and the run record, so all
+// four name the same address.
 //
-// An explicit --host wins, and an explicit one that is not loopback is refused later, by the door. Otherwise an
-// install with remote access configured listens on loopback and is reached through Cloudflare, and an install
+// An explicit --host wins, and an explicit one that is not loopback is refused later, by the gate. Otherwise an
+// install with remote access configured listens on loopback and is reached through the tunnel, and an install
 // without it listens on every interface, because a headless machine has to be reachable on the LAN to be
 // configured at all.
 func listenHost(explicit, dir string) (string, error) {
@@ -251,12 +251,9 @@ func listenHost(explicit, dir string) (string, error) {
 	return "0.0.0.0", nil
 }
 
-// serveConsole starts what runs beside the listener and then serves. The account is made to match
-// what this install recorded before the connector dials out, so a tunnel that was replaced or a
-// record that was deleted is fixed first; both run under the same context and neither blocks the
-// door.
+// serveConsole starts what runs beside the listener and then serves. The tunnel starts from what remote.json
+// records and runs under the same context; it never blocks the console.
 func serveConsole(ctx context.Context, host string, port int, dir string, workspaces *control.Workspaces, updates *update.Manager, gate httpapi.Gate, cloudflaredPath string, tunnel *tunnelReport) error {
-	go reconcileRemote(ctx, dir)
 	startTunnel(ctx, dir, cloudflaredPath, tunnel)
 	return listen(ctx, host, port, httpapi.New(workspaces, web.Files, updates, gate).Handler(), dir)
 }

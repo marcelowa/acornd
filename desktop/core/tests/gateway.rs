@@ -1,7 +1,5 @@
 mod support;
 
-use std::net::TcpListener;
-
 use acornd_core::gateway::{Client, GatewayError, SessionInfo, StreamItem, STREAM_LAZY_QUERY};
 use support::{FakeGateway, Reply};
 
@@ -16,7 +14,7 @@ fn session_sends_the_bearer_token_and_reads_fields() {
         ),
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let session = client.session().expect("session");
     assert_eq!(
@@ -26,6 +24,7 @@ fn session_sends_the_bearer_token_and_reads_fields() {
             owner: "marcelo@example.com".to_string(),
             email: String::new(),
             signed_in: true,
+            verified: false,
         }
     );
 
@@ -33,8 +32,8 @@ fn session_sends_the_bearer_token_and_reads_fields() {
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].target(), "/api/session");
     assert_eq!(
-        requests[0].header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        requests[0].header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
 }
 
@@ -55,9 +54,10 @@ fn sign_out_sends_delete_session_with_bearer_or_cookie_auth() {
         owner: "owner@example.com".to_string(),
         email: String::new(),
         signed_in: false,
+        verified: false,
     };
 
-    let token_client = Client::new(&gateway.address, TOKEN);
+    let token_client = Client::with_cookie(&gateway.address, TOKEN);
     assert_eq!(token_client.sign_out().expect("token sign out"), expected);
     let cookie_client = Client::with_cookie(&gateway.address, "cookie-secret");
     assert_eq!(cookie_client.sign_out().expect("cookie sign out"), expected);
@@ -70,10 +70,10 @@ fn sign_out_sends_delete_session_with_bearer_or_cookie_auth() {
         assert_eq!(request.body(), "");
     }
     assert_eq!(
-        requests[0].header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        requests[0].header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
-    assert_eq!(requests[0].header("cookie"), None);
+    assert_eq!(requests[0].header("authorization"), None);
     assert_eq!(
         requests[1].header("cookie").as_deref(),
         Some("acornd_session=cookie-secret")
@@ -93,7 +93,7 @@ fn workspaces_and_state_use_authenticated_gets() {
         }
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let workspaces = client.workspaces().expect("workspaces");
     assert_eq!(workspaces["workspacesDir"], "/srv/ws");
@@ -106,8 +106,8 @@ fn workspaces_and_state_use_authenticated_gets() {
     assert_eq!(requests[1].target(), "/api/workspaces/personal/state");
     for request in &requests {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
 }
@@ -125,7 +125,7 @@ fn workspaces_list_and_workspace_status_preserve_json() {
         ),
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let workspaces = client.workspaces().expect("workspaces");
     assert_eq!(
@@ -155,8 +155,8 @@ fn workspaces_list_and_workspace_status_preserve_json() {
     );
     for request in &requests {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
 }
@@ -166,7 +166,7 @@ fn workspaces_list_and_status_refusal_preserve_sentence() {
     let sentence =
         "this console needs to know who is calling: no install token in the Authorization header";
     let gateway = FakeGateway::start(|_request| Reply::text("401 Unauthorized", sentence));
-    let client = Client::new(&gateway.address, "wrong-token");
+    let client = Client::with_cookie(&gateway.address, "wrong-token");
 
     for result in [client.workspaces(), client.workspace_status("team")] {
         match result {
@@ -186,8 +186,8 @@ fn workspaces_list_and_status_refusal_preserve_sentence() {
     );
     for request in &requests {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer wrong-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=wrong-token")
         );
     }
 }
@@ -200,7 +200,7 @@ fn entries_reads_one_page_with_before_and_limit() {
             r#"{"entries":[{"id":42}],"next":"41","hasMore":true}"#,
         )
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let older = client
         .entries("personal", "7", Some("41"), 50)
@@ -224,8 +224,8 @@ fn entries_reads_one_page_with_before_and_limit() {
     );
     for request in &requests {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
     }
 }
@@ -234,7 +234,7 @@ fn entries_reads_one_page_with_before_and_limit() {
 fn refusal_preserves_the_gateway_status_and_sentence() {
     let sentence = "that is not this install's token: read it again with `acornd token`";
     let gateway = FakeGateway::start(|_request| Reply::text("401 Unauthorized", sentence));
-    let client = Client::new(&gateway.address, "wrong-token");
+    let client = Client::with_cookie(&gateway.address, "wrong-token");
 
     match client.workspace_state("personal") {
         Err(GatewayError::Status(error)) => {
@@ -247,23 +247,21 @@ fn refusal_preserves_the_gateway_status_and_sentence() {
     let requests = gateway.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(
-        requests[0].header("authorization").as_deref(),
-        Some("Bearer wrong-token")
+        requests[0].header("cookie").as_deref(),
+        Some("acornd_session=wrong-token")
     );
 }
 
 #[test]
 fn connect_without_token_refuses_before_a_request() {
-    let client = Client::new("http://127.0.0.1:1", "");
+    let client = Client::with_cookie("http://127.0.0.1:1", "");
     assert!(matches!(client.session(), Err(GatewayError::NoToken)));
 }
 
 #[test]
 fn transport_errors_are_reported() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
-    let client = Client::new(&address, TOKEN);
+    let address = "http://127.0.0.1:1".to_string();
+    let client = Client::with_cookie(&address, TOKEN);
 
     match client.session() {
         Err(GatewayError::Transport(error)) => {
@@ -288,7 +286,7 @@ event: state\ndata: {\"workerUp\":true}\n\n\
 event: frame\ndata: {\"type\":\"view\",\"conversationId\":\"7\",\"seq\":1,\"value\":{\"entries\":[]}}\n\n\
 event: ping\ndata: {\"at\":123}\n\n";
     let gateway = FakeGateway::start(move |_request| Reply::sse(body));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let mut events = Vec::new();
     client
@@ -311,8 +309,8 @@ event: ping\ndata: {\"at\":123}\n\n";
         format!("/api/workspaces/personal/stream?conversation=7&{STREAM_LAZY_QUERY}")
     );
     assert_eq!(
-        requests[0].header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        requests[0].header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
 }
 
@@ -320,7 +318,7 @@ event: ping\ndata: {\"at\":123}\n\n";
 fn subscribe_without_lazy_keeps_the_legacy_stream() {
     let gateway =
         FakeGateway::start(|_request| Reply::sse("event: state\ndata: {\"workerUp\":false}\n\n"));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let mut events = Vec::new();
     client
@@ -342,7 +340,7 @@ fn open_stream_delivers_items_then_closed_and_can_stop() {
     let gateway = FakeGateway::start(|_request| {
         Reply::sse("event: frame\ndata: {\"type\":\"view\"}\n\nevent: ping\ndata: {\"at\":1}\n\n")
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let handle = client
         .open_stream("personal", "7", true)
@@ -395,7 +393,7 @@ fn assert_status_error<T: std::fmt::Debug>(result: Result<T, GatewayError>, sent
 fn provider_admin_routes_send_bearer_json_and_preserve_responses() {
     let response = r#"{"ok":true,"echo":"gateway"}"#;
     let gateway = FakeGateway::start(move |_request| Reply::json("200 OK", response));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let models = vec!["gpt-4o".to_string(), "gpt-4o-mini".to_string()];
     let expected: serde_json::Value = serde_json::from_str(response).expect("response json");
@@ -467,8 +465,8 @@ fn provider_admin_routes_send_bearer_json_and_preserve_responses() {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         match body {
             Some(body) => {
@@ -494,7 +492,7 @@ fn provider_workspace_auth_routes_encode_workspace_and_send_bodies() {
             Reply::json("200 OK", response)
         }
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
     let expected: serde_json::Value = serde_json::from_str(response).expect("response json");
 
     assert_eq!(
@@ -584,8 +582,8 @@ fn provider_workspace_auth_routes_encode_workspace_and_send_bodies() {
         assert_eq!(request.method(), "POST", "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         let parsed: serde_json::Value =
             serde_json::from_str(request.body()).expect("request body json");
@@ -600,7 +598,7 @@ fn provider_workspace_auth_routes_encode_workspace_and_send_bodies() {
 fn start_provider_login_without_auth_id_fails_with_a_sentence() {
     let gateway =
         FakeGateway::start(|_request| Reply::json("202 Accepted", r#"{"status":"started"}"#));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let error = client
         .start_provider_login("personal", "openai", "oauth")
@@ -616,7 +614,7 @@ fn start_provider_login_without_auth_id_fails_with_a_sentence() {
 fn provider_and_default_routes_preserve_refusal_sentence() {
     let sentence = "that is not this install's token: read it again with `acornd token`";
     let gateway = FakeGateway::start(|_request| Reply::text("401 Unauthorized", sentence));
-    let client = Client::new(&gateway.address, "wrong-token");
+    let client = Client::with_cookie(&gateway.address, "wrong-token");
 
     assert_status_error(client.provider_catalog("personal"), sentence);
     assert_status_error(client.provider_allowlist(), sentence);
@@ -645,8 +643,8 @@ fn provider_and_default_routes_preserve_refusal_sentence() {
     assert_eq!(requests.len(), 11);
     for request in &requests {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer wrong-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=wrong-token")
         );
     }
 }
@@ -664,7 +662,7 @@ fn conversation_routes_send_expected_paths_bodies_and_preserve_json() {
         target if target.ends_with("/abort") => Reply::json("200 OK", r#"{"status":"aborted"}"#),
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     let created = client
         .create_conversation("team room")
@@ -715,8 +713,8 @@ fn conversation_routes_send_expected_paths_bodies_and_preserve_json() {
         assert_eq!(request.method(), "POST", "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         let parsed: serde_json::Value =
             serde_json::from_str(request.body()).expect("request body json");
@@ -731,7 +729,7 @@ fn conversation_routes_send_expected_paths_bodies_and_preserve_json() {
 fn conversation_routes_preserve_refusal_sentence() {
     let sentence = "that is not this install's token: read it again with `acornd token`";
     let gateway = FakeGateway::start(|_request| Reply::text("401 Unauthorized", sentence));
-    let client = Client::new(&gateway.address, "wrong-token");
+    let client = Client::with_cookie(&gateway.address, "wrong-token");
 
     assert_status_error(client.create_conversation("personal"), sentence);
     assert_status_error(client.select_conversation("personal", "c1"), sentence);
@@ -745,8 +743,8 @@ fn conversation_routes_preserve_refusal_sentence() {
     for request in &requests {
         assert_eq!(request.method(), "POST");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer wrong-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=wrong-token")
         );
     }
 }
@@ -754,7 +752,7 @@ fn conversation_routes_preserve_refusal_sentence() {
 #[test]
 fn send_message_preserves_a_400_sentence() {
     let gateway = FakeGateway::start(|_request| Reply::text("400 Bad Request", "empty message"));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     match client.send_message("personal", "c1", "   ", None, &[]) {
         Err(GatewayError::Status(error)) => {
@@ -821,9 +819,7 @@ fn probe_session_reports_transport_and_status_errors() {
         other => panic!("expected status error, got {other:?}"),
     }
 
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let address = "http://127.0.0.1:1".to_string();
     match acornd_core::gateway::probe_session(&address) {
         Err(GatewayError::Transport(error)) => {
             assert!(error.to_string().contains("error") || !error.to_string().is_empty());
@@ -855,6 +851,7 @@ fn claim_gateway_posts_anonymous_json_captures_cookie_and_person() {
         "ABCD-EFGH",
         "owner@example.com",
         "Owner Name",
+        "a long enough password",
     )
     .expect("claim");
     assert_eq!(claimed.cookie, "cookie-value.abc.def");
@@ -879,7 +876,10 @@ fn claim_gateway_posts_anonymous_json_captures_cookie_and_person() {
         serde_json::json!({
             "code": "ABCD-EFGH",
             "email": "owner@example.com",
-            "name": "Owner Name"
+            "name": "Owner Name",
+            "password": "a long enough password",
+            "client": "desktop",
+            "label": "127.0.0.1"
         })
     );
     assert!(requests[0]
@@ -908,6 +908,7 @@ fn claim_gateway_falls_back_to_the_input_email_when_person_omits_it() {
         "CODE",
         "fallback@example.com",
         "Owner",
+        "a long enough password",
     )
     .expect("claim");
     assert_eq!(claimed.cookie, "cookie-1");
@@ -938,6 +939,7 @@ fn claim_gateway_preserves_refusal_status_and_sentence() {
             "CODE",
             "owner@example.com",
             "Owner",
+            "a long enough password",
         ) {
             Err(GatewayError::Status(error)) => {
                 let code = status
@@ -976,6 +978,7 @@ fn claim_gateway_rejects_missing_or_empty_session_cookie() {
             "CODE",
             "owner@example.com",
             "Owner",
+            "a long enough password",
         )
         .expect_err("missing cookie");
         assert!(
@@ -1028,7 +1031,7 @@ fn cookie_client_sends_cookie_header_not_authorization() {
 
 #[test]
 fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
-    let response = r#"{"configured":true,"tokenStored":true}"#;
+    let response = r#"{"configured":true}"#;
     let expected: serde_json::Value = serde_json::from_str(response).expect("response json");
     let gateway = FakeGateway::start(move |request| match request.target() {
         "/api/remote" if request.method() == "GET" => Reply::json("200 OK", response),
@@ -1036,10 +1039,9 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
         "/api/remote/apply" if request.method() == "POST" => Reply::json("200 OK", response),
         "/api/remote/enable" if request.method() == "POST" => Reply::json("200 OK", response),
         "/api/remote/check" if request.method() == "POST" => Reply::json("200 OK", response),
-        "/api/remote/forget-token" if request.method() == "POST" => Reply::json("200 OK", response),
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     assert_eq!(client.remote_status().expect("status"), expected);
     assert_eq!(
@@ -1054,10 +1056,6 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
     );
     assert_eq!(client.remote_enable().expect("enable"), expected);
     assert_eq!(client.remote_check().expect("check"), expected);
-    assert_eq!(
-        client.remote_forget_token().expect("forget token"),
-        expected
-    );
 
     let requests = gateway.requests();
     let cases: Vec<(&str, &str, Option<serde_json::Value>)> = vec![
@@ -1078,19 +1076,14 @@ fn remote_routes_send_expected_methods_paths_bodies_and_auth() {
         ),
         ("POST", "/api/remote/enable", Some(serde_json::json!({}))),
         ("POST", "/api/remote/check", Some(serde_json::json!({}))),
-        (
-            "POST",
-            "/api/remote/forget-token",
-            Some(serde_json::json!({})),
-        ),
     ];
     assert_eq!(requests.len(), cases.len());
     for (request, (method, target, body)) in requests.iter().zip(cases) {
         assert_eq!(request.method(), method, "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         match body {
             Some(body) => {
@@ -1128,16 +1121,15 @@ fn remote_routes_use_cookie_auth_and_preserve_refusal_sentences() {
     );
     assert_eq!(requests[0].header("authorization"), None);
 
-    let sentence = "there is no door to check yet: make it first";
+    let sentence = "there is no tunnel to check yet: make it first";
     let refusal = FakeGateway::start(move |_request| Reply::text("409 Conflict", sentence));
-    let wrong = Client::new(&refusal.address, "wrong-token");
+    let wrong = Client::with_cookie(&refusal.address, "wrong-token");
     let results = [
         wrong.remote_status(),
         wrong.remote_preview("token"),
         wrong.remote_apply("console.example.com", "example.com", "token"),
         wrong.remote_enable(),
         wrong.remote_check(),
-        wrong.remote_forget_token(),
     ];
     for result in results {
         match result {
@@ -1149,11 +1141,11 @@ fn remote_routes_use_cookie_auth_and_preserve_refusal_sentences() {
             other => panic!("expected refusal, got {other:?}"),
         }
     }
-    assert_eq!(refusal.requests().len(), 6);
+    assert_eq!(refusal.requests().len(), 5);
     for request in refusal.requests() {
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer wrong-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=wrong-token")
         );
     }
 }
@@ -1178,7 +1170,7 @@ fn session_action_routes_send_expected_paths_bodies_and_preserve_json() {
     let response = r#"{"active":"new","conversations":[{"id":"conv/7","hidden":false}],"draft":{"text":"half","attachments":[{"id":"a1"}],"updatedAt":1765800012345},"meta":{"count":2,"empty":null}}"#;
     let expected: serde_json::Value = serde_json::from_str(response).expect("response json");
     let gateway = FakeGateway::start(move |_request| Reply::json("200 OK", response));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
     let attachments = vec![
         serde_json::json!({"id": "a1", "name": "shot.png", "size": 3, "mime": "image/png"}),
         serde_json::json!({"id": "a2", "name": "notes.txt", "size": 12, "mime": "text/plain"}),
@@ -1343,8 +1335,8 @@ fn session_action_routes_send_expected_paths_bodies_and_preserve_json() {
         assert_eq!(request.method(), "POST", "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         let parsed: serde_json::Value =
             serde_json::from_str(request.body()).expect("request body json");
@@ -1467,7 +1459,7 @@ fn session_action_routes_preserve_401_400_and_409_sentences() {
             Reply::text("404 Not Found", "no route")
         }
     });
-    let client = Client::new(&gateway.address, "wrong-token");
+    let client = Client::with_cookie(&gateway.address, "wrong-token");
 
     assert_http_error(
         client.rename_conversation("personal", "c1", "Title"),
@@ -1506,8 +1498,8 @@ fn session_action_routes_preserve_401_400_and_409_sentences() {
     for request in &requests {
         assert_eq!(request.method(), "POST");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer wrong-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=wrong-token")
         );
     }
 }
@@ -1520,7 +1512,7 @@ fn send_message_sends_when_busy_and_attachment_ids() {
         }
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
     let attachments = vec!["a1".to_string(), "a/2".to_string()];
     let accepted = serde_json::json!({"status": "accepted"});
 
@@ -1567,8 +1559,8 @@ fn send_message_sends_when_busy_and_attachment_ids() {
         assert_eq!(request.method(), "POST", "request {request:?}");
         assert_eq!(request.target(), target, "request {request:?}");
         assert_eq!(
-            request.header("authorization").as_deref(),
-            Some("Bearer secret-token")
+            request.header("cookie").as_deref(),
+            Some("acornd_session=secret-token")
         );
         let parsed: serde_json::Value =
             serde_json::from_str(request.body()).expect("request body json");
@@ -1584,7 +1576,7 @@ fn upload_attachment_posts_multipart_with_name_mime_bytes_and_auth() {
         "/api/workspaces/team%20room/attachments" => Reply::json("201 Created", response),
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
     let uploaded = client
         .upload_attachment("team room", "shot.png", "image/png", b"hello bytes")
         .expect("upload");
@@ -1596,8 +1588,8 @@ fn upload_attachment_posts_multipart_with_name_mime_bytes_and_auth() {
     assert_eq!(request.method(), "POST");
     assert_eq!(request.target(), "/api/workspaces/team%20room/attachments");
     assert_eq!(
-        request.header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        request.header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
     let content_type = request.header("content-type").expect("content type");
     let boundary = content_type
@@ -1617,7 +1609,7 @@ fn upload_attachment_posts_multipart_with_name_mime_bytes_and_auth() {
 #[test]
 fn upload_attachment_defaults_to_octet_stream_when_mime_is_empty() {
     let gateway = FakeGateway::start(|_request| Reply::json("201 Created", r#"{"id":"a1"}"#));
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     assert_eq!(
         client
@@ -1688,7 +1680,7 @@ fn withdraw_submission_posts_encoded_path_and_empty_json_and_preserves_response(
         }
         _ => Reply::text("404 Not Found", "no route"),
     });
-    let client = Client::new(&gateway.address, TOKEN);
+    let client = Client::with_cookie(&gateway.address, TOKEN);
 
     assert_eq!(
         client
@@ -1705,8 +1697,8 @@ fn withdraw_submission_posts_encoded_path_and_empty_json_and_preserves_response(
         "/api/workspaces/team%20room/conversations/conv%2F7/inbox/sub%2F3/withdraw"
     );
     assert_eq!(
-        request.header("authorization").as_deref(),
-        Some("Bearer secret-token")
+        request.header("cookie").as_deref(),
+        Some("acornd_session=secret-token")
     );
     assert!(request
         .header("content-type")
