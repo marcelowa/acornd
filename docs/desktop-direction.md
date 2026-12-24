@@ -400,7 +400,7 @@ Layers, cheap to slow:
    - pixel compare with a small tolerance; CI keeps baseline PNGs and uploads diff images on
      failure
 6. **Native smoke** on macOS: real Tauri window opens, the three menus fire, tray icon appears,
-   notification shows, token stored. Manual or a small script; not pixel-compared.
+   notification shows, session stored. Manual or a small script; not pixel-compared.
 
 CI:
 

@@ -1,9 +1,10 @@
 # ADR 0033 — A browser reaches the machine through a tunnel we configure
 
-Status: accepted (2026-10-30), built; the API token is stored (amended 2026-10-31); the door comes from
+Status: accepted (2026-10-30), built; the API token was stored (amended 2026-10-31); the door comes from
 `remote.json` and the environment is its override (amended by
-[ADR 0036](0036-a-console-that-sets-itself-up.md) §5); exposure-only and no Cloudflare Access (amended 2026-12-23;
-recorded in [ADR 0044](0044-own-login-and-sessions.md) 2026-12-24)
+[ADR 0036](0036-a-console-that-sets-itself-up.md) §5); exposure-only, no Cloudflare Access and no
+stored API token or reconciler (amended 2026-12-23; recorded in
+[ADR 0044](0044-own-login-and-sessions.md) 2026-12-24)
 Date: 2026-10-30
 
 ## Context

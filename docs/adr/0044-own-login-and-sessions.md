@@ -429,7 +429,7 @@ Access on the whole account would be a standing credential with no use.
 ## Verification
 
 The row-by-row inventory and tests are in `docs/features.md` (P69–P88 and updated P1/P3/P4/P14/
-P17/P18/P20/P21/P54, U2/U5/U9). The main suites:
+P17/P18/P20/P21/P54, U2/U4/U5/U9). The main suites:
 
 - Passwords and link tokens: `identity.TestPasswordHashRoundTripAndWrongPassword`,
   `TestPasswordPolicyCountsCharactersAndKeepsBytes`, `TestEveryBundledCommonPasswordIsRefused`,
@@ -535,10 +535,57 @@ P17/P18/P20/P21/P54, U2/U5/U9). The main suites:
   `desktop/core/src/credentials.rs` (`session_secret_key_uses_the_fresh_namespace`),
   `frontend/src/tests/webSessionGate.test.tsx`, `stepUp.test.tsx`, `webauthn.test.ts`,
   `settingsPeople.test.tsx`, `settingsAccountDevices.test.tsx`, `settingsNavigation.test.tsx`,
-  `bridgeWeb.test.ts`, `bridgeTauri.test.ts`, `bridgeMobile.test.ts`, and the journeys
-  `web-gateway.spec.ts`, `web-gateway-compact.spec.ts`, `web-bridge.spec.ts`,
+  `bridgeWeb.test.ts`, `bridgeTauri.test.ts`, `bridgeMobile.test.ts`,
+  `fakeGatewayConfig.test.ts` (`simulates stale step-up, wrong sign-in, common password refusals
+  and normalized claim codes`), and the journeys `web-gateway.spec.ts` and
+  `web-gateway-compact.spec.ts` (claim through `/setup#<code>` and onboarding),
+  `web-bridge.spec.ts` (`web bridge signs in with a passkey through browser credential glue`,
+  `mobile webview gate uses compact layout and posts the mobile client label`),
+  `own-login-gates.spec.ts` (`applies the light theme choice on the sign-in gate`,
+  `signs in with email and password after a wrong password refusal`,
+  `signs in with the install token as the fallback`,
+  `claims a fresh install from a fragment link and lands on onboarding`,
+  `accepts an invite from a fragment link with a password`,
+  `resets a password from a typed code and enters the app`,
+  `shows a refused invite link and keeps the form`,
+  `shows a refused reset link and keeps the form`, `signs in with a passkey`,
+  `claims an install with a passkey only and omits the password`,
+  `accepts an invite with a password and a passkey`, `resets with a passkey only`,
+  `shows the session-ended state and keeps the sign-in form working`,
+  `hides passkey controls when the host cannot run WebAuthn`,
+  `hides the claim passkey option when WebAuthn is unavailable`,
+  `hides the invite passkey option when WebAuthn is unavailable`,
+  `hides the reset passkey option when WebAuthn is unavailable`,
+  `wide touch gate uses touch targets with wide layout`,
+  `compact pointer gate keeps compact layout without touch targets`,
+  `compact mobile touch gate uses touch targets and keeps passkey entry`),
+  `own-login-settings.spec.ts` (`People marks a credentialless person and shows a one-time link
+  with copy buttons`, `People creates invite and reset links, ends sessions, revokes and restores`,
+  `People shows the empty install state`, `People shows link and end-session refusals and keeps
+  the row`, `compact People shows the credentialless marker and opens the link sheet`,
+  `Account validates the password, saves a passphrase and shows the server refusal`,
+  `Account lists, adds, renames and removes passkeys without key material`,
+  `Account shows an empty passkey list and can add a first passkey`,
+  `Account shows the passkey removal refusal and keeps the row`,
+  `Account hides every passkey control when the desktop host cannot run WebAuthn`,
+  `Devices lists fields and current marker and confirms signing out another device`,
+  `Devices shows a revoke refusal and keeps the device row`,
+  `Devices signs out the current device and returns to the sign-in gate`,
+  `Devices signs out all devices after confirmation and returns to the sign-in gate`,
+  `step-up intercepts a sensitive People action and retries after a wrong and right password`,
+  `step-up closes on cancel and Escape without retrying the action`,
+  `step-up offers passkey verification and retries the action after it succeeds`,
+  `step-up intercepts a sensitive Account passkey action and retries it`),
+  `own-login-axes.spec.ts` (`wide touch settings uses touch targets for People, Account and
+  Devices`, `compact pointer settings keeps compact layout without touch classes`,
+  `compact touch settings uses touch sizing for People, Account, Devices and step-up`,
+  `wide mobile host with mouse input still renders wide settings without touch targets`),
   `slice5.spec.ts`, `slice8-settings.spec.ts`, `parity-settings2.spec.ts`, `compact.spec.ts`,
-  `mobile-bootstrap.spec.ts`.
+  `mobile-bootstrap.spec.ts`, and the visual specs `own-login-visual.spec.ts`
+  (14 wide/compact own-login screens — sign-in gate, step-up dialog/sheet, People link, People
+  empty, People credentialless, Account passkey card, Devices — each in dark and light, 28
+  snapshots) and `parity2-visual.spec.ts` (refreshed compact settings-list and settings
+  baselines).
 
 ## Not in this ADR
 

@@ -169,13 +169,13 @@ People, Remote access, Updates) landed in slice 8.
 
 ## Slice 2: saved gateways and switching
 
-Tauri stores multiple gateways in `gateways.json` with one Keychain token per gateway id. The
-switcher and Gateways window use real commands: `gateways_state`, `connect_gateway`,
+Tauri stores multiple gateways in `gateways.json` with one Keychain device-session token per
+gateway id. The switcher and Gateways window use real commands: `gateways_state`, `connect_gateway`,
 `restore_gateway`, `switch_gateway`, `check_gateway`, `update_gateway`, `replace_token`,
 `forget_gateway`. The shell emits `gateways-changed` with the full store view; switching cancels the
 old stream and verifies the target; failures keep the saved list and show offline/unauthorized.
-Name/address edits commit on blur/Enter; token replacement verifies before saving. Browser preview
-still keeps the seeded mock gateways.
+Name/address edits commit on blur/Enter; session-token replacement verifies before saving. Browser
+preview still keeps the seeded mock gateways.
 
 ## Slice 1: real gateway connection
 
