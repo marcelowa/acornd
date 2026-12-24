@@ -7,9 +7,18 @@ import type {
 	GatewayPatch,
 	GatewayState,
 	GatewayStore,
+	PasskeyHandoffRequest,
 } from "./bridge";
 
-export type { ConnectInput, ConnectResult, Gateway, GatewayPatch, GatewayState, GatewayStore };
+export type {
+	ConnectInput,
+	ConnectResult,
+	Gateway,
+	GatewayPatch,
+	GatewayState,
+	GatewayStore,
+	PasskeyHandoffRequest,
+};
 
 export function readGatewayStore(): GatewayStore {
 	return desktopBridge().gateways.read();
@@ -49,7 +58,7 @@ export function addGateway(input: ConnectInput): Promise<ConnectResult> {
 	return desktopBridge().gateways.add(input);
 }
 
-export type ConnectMethod = "password" | "token";
+export type ConnectMethod = "password" | "token" | "passkey";
 
 export function connectInput(fields: {
 	name: string;
@@ -83,6 +92,18 @@ export function connectInput(fields: {
 	const token = fields.token.trim();
 	if (token === "") return { ok: false, error: "Token or setup code is required" };
 	return { ok: true, input: { name: fields.name, address, token } };
+}
+
+export function passkeyConnectInput(fields: {
+	name: string;
+	address: string;
+}): { ok: true; input: PasskeyHandoffRequest } | { ok: false; error: string } {
+	const address = fields.address.trim();
+	if (address === "") return { ok: false, error: "Address is required" };
+	return {
+		ok: true,
+		input: { name: fields.name.trim(), address },
+	};
 }
 
 export function updateGateway(id: string, patch: GatewayPatch): Promise<void> {

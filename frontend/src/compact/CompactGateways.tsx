@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { desktopBridge, errorSentence } from "../bridge";
+import { errorSentence } from "../bridge";
 import { Dot, Tag } from "../components/primitives";
 import {
 	activeGateway,
 	addGateway,
 	checkGateway,
 	connectInput,
+	passkeyConnectInput,
 	clearNewGatewayRequest,
 	forgetGateway,
 	gatewayStateLabel,
@@ -15,7 +16,7 @@ import {
 	useGatewayStore,
 } from "../gateways";
 import { BottomSheet } from "./BottomSheet";
-import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
+import { usePasskeyHandoff } from "../usePasskeyHandoff";
 
 function toneOf(state: string): string {
 	if (state === "connected") return "ok";
@@ -38,11 +39,10 @@ export function CompactGateways({
 	const [connectOpen, setConnectOpen] = useState(() => hasNewGatewayRequest());
 	const [name, setName] = useState("");
 	const [address, setAddress] = useState("");
-	const [method, setMethod] = useState<"password" | "token">("password");
+	const [method, setMethod] = useState<"password" | "token" | "passkey">("password");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [token, setToken] = useState("");
-	const passkeyAvailability = usePasskeyAvailability();
 	const [connectError, setConnectError] = useState<string | null>(null);
 	const [connecting, setConnecting] = useState(false);
 	const [checking, setChecking] = useState(false);
@@ -53,6 +53,14 @@ export function CompactGateways({
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [forgetting, setForgetting] = useState(false);
 	const requestRef = useRef(0);
+	const passkey = usePasskeyHandoff((id) => {
+		setName("");
+		setAddress("");
+		setSelectedId(id);
+		setConnectOpen(false);
+	});
+	const formBusy = connecting || passkey.busy;
+	const shownError = connectError ?? passkey.error;
 
 	useEffect(() => {
 		clearNewGatewayRequest();
@@ -78,7 +86,18 @@ export function CompactGateways({
 
 	const submitConnect = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
-		if (connecting) return;
+		if (formBusy) return;
+		if (method === "passkey") {
+			const prepared = passkeyConnectInput({ name, address });
+			if (!prepared.ok) {
+				setConnectError(prepared.error);
+				return;
+			}
+			setConnectError(null);
+			passkey.clearError();
+			await passkey.start(prepared.input);
+			return;
+		}
 		const prepared = connectInput({
 			name,
 			address,
@@ -354,6 +373,7 @@ export function CompactGateways({
 						onClick={() => {
 							setConnectOpen(true);
 							setConnectError(null);
+							passkey.clearError();
 						}}
 						data-testid="connect-gateway"
 					>
@@ -366,6 +386,7 @@ export function CompactGateways({
 					testId="gateway-connect-sheet"
 					title="Connect gateway"
 					onClose={() => {
+						void passkey.cancel();
 						setConnectOpen(false);
 						setConnectError(null);
 					}}
@@ -383,7 +404,10 @@ export function CompactGateways({
 								className="msheet-input"
 								aria-label="Gateway name"
 								value={name}
-								onChange={(event) => setName(event.target.value)}
+								onChange={(event) => {
+									setName(event.target.value);
+									passkey.clearError();
+								}}
 								autoComplete="off"
 							/>
 						</div>
@@ -395,7 +419,11 @@ export function CompactGateways({
 								aria-label="Gateway address"
 								dir="ltr"
 								value={address}
-								onChange={(event) => setAddress(event.target.value)}
+								onChange={(event) => {
+									setAddress(event.target.value);
+									setConnectError(null);
+									passkey.clearError();
+								}}
 								autoComplete="off"
 								spellCheck={false}
 							/>
@@ -414,9 +442,11 @@ export function CompactGateways({
 											type="button"
 											className={`mbtn small${method === "password" ? " primary" : ""}`}
 											aria-pressed={method === "password"}
+											disabled={formBusy}
 											onClick={() => {
 												setMethod("password");
 												setConnectError(null);
+												passkey.clearError();
 											}}
 											data-testid="gateway-connect-method-password"
 										>
@@ -426,17 +456,38 @@ export function CompactGateways({
 											type="button"
 											className={`mbtn small${method === "token" ? " primary" : ""}`}
 											aria-pressed={method === "token"}
+											disabled={formBusy}
 											onClick={() => {
 												setMethod("token");
 												setConnectError(null);
+												passkey.clearError();
 											}}
 											data-testid="gateway-connect-method-token"
 										>
 											Install token or setup code
 										</button>
+										<button
+											type="button"
+											className={`mbtn small${method === "passkey" ? " primary" : ""}`}
+											aria-pressed={method === "passkey"}
+											disabled={formBusy}
+											onClick={() => {
+												setMethod("passkey");
+												setConnectError(null);
+												passkey.clearError();
+											}}
+											data-testid="gateway-connect-method-passkey"
+										>
+											Passkey in browser
+										</button>
 									</div>
 								</div>
-								{method === "password" ? (
+								{method === "passkey" ? (
+									<div className="dim" data-testid="gateway-passkey-note">
+										Opens this gateway in your browser to sign in with a
+										passkey. Password also works there.
+									</div>
+								) : method === "password" ? (
 									<>
 										<div className="msheet-field">
 											<label htmlFor="gateway-email">Email</label>
@@ -492,19 +543,26 @@ export function CompactGateways({
 										/>
 									</div>
 								)}
-								{passkeyAvailability === "unavailable" ? (
-									<div className="dim" data-testid="gateway-passkey-unavailable">
-										{passkeyUnavailableSentence(
-											desktopBridge().kind === "tauri",
-											"sign-in",
-										)}
-									</div>
-								) : null}
 							</>
 						)}
-						{connectError !== null ? (
+						{passkey.waiting ? (
+							<div className="rowline" data-testid="gateway-passkey-waiting">
+								<span className="dim" style={{ fontSize: 12.5 }}>
+									Waiting for approval in your browser…
+								</span>
+								<button
+									type="button"
+									className="mbtn small"
+									onClick={() => void passkey.cancel()}
+									data-testid="gateway-passkey-cancel"
+								>
+									Cancel browser sign-in
+								</button>
+							</div>
+						) : null}
+						{shownError !== null ? (
 							<div className="merr" role="alert" data-testid="gateway-connect-error">
-								{connectError}
+								{shownError}
 							</div>
 						) : null}
 						<div className="msheet-actions" style={{ padding: "8px 0 0" }}>
@@ -513,6 +571,7 @@ export function CompactGateways({
 								type="button"
 								className="mbtn small"
 								onClick={() => {
+									void passkey.cancel();
 									setConnectOpen(false);
 									setConnectError(null);
 								}}
@@ -522,14 +581,20 @@ export function CompactGateways({
 							<button
 								type="submit"
 								className="mbtn small primary"
-								disabled={connecting}
+								disabled={formBusy}
 								data-testid="gateway-connect-submit"
 							>
-								{connecting
-									? "Connecting…"
-									: !addressOnly && method === "password"
-										? "Sign in"
-										: "Connect"}
+								{method === "passkey"
+									? passkey.waiting
+										? "Waiting for browser…"
+										: passkey.busy
+											? "Opening browser…"
+											: "Continue in browser"
+									: formBusy
+										? "Connecting…"
+										: !addressOnly && method === "password"
+											? "Sign in"
+											: "Connect"}
 							</button>
 						</div>
 					</form>

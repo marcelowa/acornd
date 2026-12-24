@@ -1217,6 +1217,71 @@ const passkeyAssertionCredential = {
 	clientExtensionResults: {},
 };
 
+describe("desktop handoff browser routes", () => {
+	it("posts approval info and decision with cookies and parses the answers", async () => {
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/desktop/handoff/info" && method === "POST") {
+				return jsonResponse({
+					label: "Studio Mac",
+					status: "pending",
+					expires_at: "2026-12-23T12:05:00Z",
+				});
+			}
+			if (url === "/api/desktop/handoff/decision" && method === "POST") {
+				return jsonResponse({ status: "approved" });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge("mobile");
+		await expect(bridge.desktopHandoffInfo("request-one")).resolves.toEqual({
+			label: "Studio Mac",
+			status: "pending",
+			expiresAt: "2026-12-23T12:05:00Z",
+		});
+		await expect(bridge.desktopHandoffDecision("request-one", "approve")).resolves.toEqual({
+			status: "approved",
+		});
+		expect(calls.map((call) => `${call.init?.method} ${call.url}`)).toEqual([
+			"POST /api/desktop/handoff/info",
+			"POST /api/desktop/handoff/decision",
+		]);
+		expect(bodyOf(calls[0])).toEqual({ request_id: "request-one" });
+		expect(bodyOf(calls[1])).toEqual({
+			request_id: "request-one",
+			decision: "approve",
+		});
+		for (const call of calls) expect(call.init?.credentials).toBe("include");
+	});
+
+	it("keeps a desktop handoff refusal and rejects malformed answers", async () => {
+		installFetch((url) => {
+			if (url === "/api/desktop/handoff/info") {
+				return textResponse(
+					"this desktop sign-in expired or was cancelled: start again from the desktop app",
+					410,
+				);
+			}
+			if (url === "/api/desktop/handoff/decision") {
+				return jsonResponse({ status: "approved" });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.desktopHandoffInfo("request-one")).rejects.toThrow(
+			"expired or was cancelled",
+		);
+		installFetch(() => jsonResponse({ label: "Studio", status: "strange", expires_at: "x" }));
+		await expect(createWebBridge().desktopHandoffInfo("request-one")).rejects.toThrow(
+			"invalid desktop sign-in response",
+		);
+		const web = createWebBridge();
+		await expect(web.gateways.passkeyBegin({ name: "", address: "" })).rejects.toThrow(
+			"desktop app",
+		);
+	});
+});
+
 describe("passkey ceremony routes", () => {
 	it("runs login, verify, claim, link and account ceremonies with the right bodies", async () => {
 		const { create, get } = installPasskeyBrowser();

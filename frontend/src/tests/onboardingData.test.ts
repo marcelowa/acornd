@@ -4,7 +4,11 @@ import {
 	allowedChoicesFromSelection,
 	completeHostname,
 	defaultModelKey,
+	desktopHandoffRequestFromFragment,
 	linkTokenFromLocation,
+	parseDesktopHandoffDecision,
+	parseDesktopHandoffInfo,
+	parseDesktopHandoffStart,
 	nextStep,
 	parseAccountPasskeysAnswer,
 	parseDoorReport,
@@ -25,6 +29,72 @@ describe("onboarding flow helpers", () => {
 		expect(linkTokenFromLocation("", "#ABCD%2DEFGH")).toBe("ABCD-EFGH");
 		expect(linkTokenFromLocation("", "#%E0%A4%A")).toBe("%E0%A4%A");
 		expect(linkTokenFromLocation("?other=1", "  ")).toBe("");
+	});
+
+	it("reads desktop handoff request ids from the fragment and parses handoff answers", () => {
+		expect(desktopHandoffRequestFromFragment("#request-123")).toBe("request-123");
+		expect(desktopHandoffRequestFromFragment("#request=request-456")).toBe("request-456");
+		expect(desktopHandoffRequestFromFragment("#request%2D789")).toBe("request-789");
+		expect(desktopHandoffRequestFromFragment("#%E0%A4%A")).toBe("%E0%A4%A");
+		expect(desktopHandoffRequestFromFragment("#")).toBeNull();
+		expect(desktopHandoffRequestFromFragment("#request=")).toBeNull();
+		expect(
+			parseDesktopHandoffStart({
+				id: "request-1",
+				url: "https://lab.example.ts.net/desktop/connect#request-1",
+				expiresAt: "2026-12-23T12:05:00Z",
+			}),
+		).toEqual({
+			id: "request-1",
+			url: "https://lab.example.ts.net/desktop/connect#request-1",
+			expiresAt: "2026-12-23T12:05:00Z",
+		});
+		expect(
+			parseDesktopHandoffStart({
+				id: "request-1",
+				url: "http://127.0.0.1:7777/desktop/connect#request-1",
+				expires_at: "2026-12-23T12:05:00Z",
+			}).expiresAt,
+		).toBe("2026-12-23T12:05:00Z");
+		for (const bad of [
+			null,
+			{ id: "", url: "https://lab/desktop/connect#x", expiresAt: "x" },
+			{ id: "x", url: "ftp://lab/desktop/connect#x", expiresAt: "x" },
+			{ id: "x", url: "https://lab/other#x", expiresAt: "x" },
+			{ id: "x", url: "https://lab/desktop/connect#x", expiresAt: "" },
+		]) {
+			expect(() => parseDesktopHandoffStart(bad)).toThrow("invalid desktop sign-in response");
+		}
+		expect(
+			parseDesktopHandoffInfo({
+				label: "Studio Mac",
+				status: "pending",
+				expires_at: "2026-12-23T12:05:00Z",
+			}),
+		).toEqual({
+			label: "Studio Mac",
+			status: "pending",
+			expiresAt: "2026-12-23T12:05:00Z",
+		});
+		for (const bad of [
+			null,
+			{ label: "", status: "pending", expiresAt: "x" },
+			{ label: "Studio", status: "strange", expiresAt: "x" },
+			{ label: "Studio", status: "pending", expiresAt: "" },
+		]) {
+			expect(() => parseDesktopHandoffInfo(bad)).toThrow("invalid desktop sign-in response");
+		}
+		expect(parseDesktopHandoffDecision({ status: "approved" })).toEqual({
+			status: "approved",
+		});
+		expect(parseDesktopHandoffDecision({ status: "cancelled" })).toEqual({
+			status: "cancelled",
+		});
+		for (const bad of [null, { status: "pending" }, { status: "extra" }]) {
+			expect(() => parseDesktopHandoffDecision(bad)).toThrow(
+				"invalid desktop sign-in response",
+			);
+		}
 	});
 
 	it("completes a hostname label with the zone and keeps a whole name", () => {

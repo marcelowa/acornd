@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import { WindowFrame } from "../components/WindowFrame";
 import { Button, Dot, Tag } from "../components/primitives";
-import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
+import { usePasskeyHandoff } from "../usePasskeyHandoff";
 import {
 	activeGateway,
 	addGateway,
 	checkGateway,
 	connectInput,
+	passkeyConnectInput,
 	clearNewGatewayRequest,
 	forgetGateway,
 	gatewayStateLabel,
@@ -102,7 +103,6 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 	const store = useGatewayStore();
 	const [multiGateway, setMultiGateway] = useState(true);
 	const [addressOnly, setAddressOnly] = useState(false);
-	const passkeyAvailability = usePasskeyAvailability();
 
 	useEffect(() => {
 		let alive = true;
@@ -135,12 +135,20 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 
 	const [name, setName] = useState("");
 	const [address, setAddress] = useState("");
-	const [method, setMethod] = useState<"password" | "token">("password");
+	const [method, setMethod] = useState<"password" | "token" | "passkey">("password");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [token, setToken] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const passkey = usePasskeyHandoff((id) => {
+		setName("");
+		setAddress("");
+		setSelection(id);
+	});
+	const formBusy = busy || passkey.busy;
+	const shownError = error ?? passkey.error;
+	const cancelPasskey = passkey.cancel;
 
 	const [checking, setChecking] = useState(false);
 	const [replacingToken, setReplacingToken] = useState(false);
@@ -164,6 +172,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 	const currentAddress = current?.address;
 
 	useEffect(() => {
+		void cancelPasskey();
 		setChecking(false);
 		setReplacingToken(false);
 		setNewToken("");
@@ -171,7 +180,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 		setTokenError(null);
 		setFieldError(null);
 		setForgetting(false);
-	}, [selection]);
+	}, [selection, cancelPasskey]);
 
 	useEffect(() => {
 		if (selection === "new") return;
@@ -187,7 +196,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 
 	const connect = async (event: FormEvent) => {
 		event.preventDefault();
-		if (busy) return;
+		if (formBusy) return;
 		const prepared = connectInput({
 			name,
 			address,
@@ -221,6 +230,19 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 			setError(errorSentence(caught));
 			setBusy(false);
 		}
+	};
+
+	const submitPasskey = async (event: FormEvent): Promise<void> => {
+		event.preventDefault();
+		if (formBusy) return;
+		const prepared = passkeyConnectInput({ name, address });
+		if (!prepared.ok) {
+			setError(prepared.error);
+			return;
+		}
+		setError(null);
+		passkey.clearError();
+		await passkey.start(prepared.input);
 	};
 
 	const runCheck = async () => {
@@ -406,6 +428,10 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 								<form
 									className="gw-form"
 									onSubmit={(event) => {
+										if (method === "passkey") {
+											void submitPasskey(event);
+											return;
+										}
 										void connect(event);
 									}}
 									data-testid="gateway-form"
@@ -415,7 +441,10 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 										<input
 											value={name}
 											placeholder="home"
-											onChange={(event) => setName(event.target.value)}
+											onChange={(event) => {
+												setName(event.target.value);
+												passkey.clearError();
+											}}
 											aria-label="Gateway name"
 										/>
 									</label>
@@ -429,6 +458,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 											onChange={(event) => {
 												setAddress(event.target.value);
 												setError(null);
+												passkey.clearError();
 											}}
 											aria-label="Gateway address"
 										/>
@@ -451,9 +481,11 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 																: "default"
 														}
 														aria-pressed={method === "password"}
+														disabled={formBusy}
 														onClick={() => {
 															setMethod("password");
 															setError(null);
+															passkey.clearError();
 														}}
 														data-testid="gateway-connect-method-password"
 													>
@@ -467,17 +499,46 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 																: "default"
 														}
 														aria-pressed={method === "token"}
+														disabled={formBusy}
 														onClick={() => {
 															setMethod("token");
 															setError(null);
+															passkey.clearError();
 														}}
 														data-testid="gateway-connect-method-token"
 													>
 														Install token or setup code
 													</Button>
+													<Button
+														className="btn-sm"
+														variant={
+															method === "passkey"
+																? "primary"
+																: "default"
+														}
+														aria-pressed={method === "passkey"}
+														disabled={formBusy}
+														onClick={() => {
+															setMethod("passkey");
+															setError(null);
+															passkey.clearError();
+														}}
+														data-testid="gateway-connect-method-passkey"
+													>
+														Passkey in browser
+													</Button>
 												</div>
 											</div>
-											{method === "password" ? (
+											{method === "passkey" ? (
+												<div
+													className="dim"
+													style={{ fontSize: 12.5 }}
+													data-testid="gateway-passkey-note"
+												>
+													Opens this gateway in your browser to sign in
+													with a passkey. Password also works there.
+												</div>
+											) : method === "password" ? (
 												<>
 													<label className="gw-field">
 														<span className="field-label">Email</span>
@@ -534,41 +595,53 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 													/>
 												</label>
 											)}
-											{passkeyAvailability === "unavailable" ? (
-												<div
-													className="dim"
-													style={{ fontSize: 12.5 }}
-													data-testid="gateway-passkey-unavailable"
-												>
-													{passkeyUnavailableSentence(
-														desktopBridge().kind === "tauri",
-														"sign-in",
-													)}
-												</div>
-											) : null}
 										</>
 									)}
-									{error !== null ? (
+									{passkey.waiting ? (
+										<div
+											className="row"
+											style={{ gap: 6 }}
+											data-testid="gateway-passkey-waiting"
+										>
+											<span className="dim" style={{ fontSize: 12.5 }}>
+												Waiting for approval in your browser…
+											</span>
+											<Button
+												className="btn-sm"
+												onClick={() => void passkey.cancel()}
+												data-testid="gateway-passkey-cancel"
+											>
+												Cancel
+											</Button>
+										</div>
+									) : null}
+									{shownError !== null ? (
 										<span
 											className="gw-error"
 											role="alert"
 											data-testid="gateway-connect-error"
 										>
-											{error}
+											{shownError}
 										</span>
 									) : null}
 									<div className="row" style={{ marginTop: 2 }}>
 										<Button
 											variant="primary"
 											type="submit"
-											disabled={busy}
+											disabled={formBusy}
 											data-testid="gateway-connect-submit"
 										>
-											{busy
-												? "Connecting…"
-												: !addressOnly && method === "password"
-													? "Sign in"
-													: "Connect"}
+											{method === "passkey"
+												? passkey.waiting
+													? "Waiting for browser…"
+													: passkey.busy
+														? "Opening browser…"
+														: "Continue in browser"
+												: formBusy
+													? "Connecting…"
+													: !addressOnly && method === "password"
+														? "Sign in"
+														: "Connect"}
 										</Button>
 									</div>
 								</form>

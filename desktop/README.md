@@ -59,41 +59,33 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
 
 ## Own login and sessions (2026-12-24, ADR 0044)
 
-- **Login.** The onboarding and Gateways connect forms sign in with email and password, or with an
-  install token/setup code as break-glass (a setup code opens Claim). `connect_gateway_password`
-  sends `client: "desktop"` with the saved label, verifies the device cookie, updates any saved
-  gateway at the same address, and stores the cookie in the fresh keychain slot. A refused
-  password saves nothing and keeps the gateway's sentence. Claim asks for the setup code, name,
-  email and password. Invite and reset links redeem on the gateway-served web/mobile pages; the
-  desktop core still exposes `redeem_link`. It never stores or sends the install token as the
-  normal credential.
+- **Login.** The onboarding and Gateways connect forms sign in with email and password, with an
+  install token/setup code as break-glass (a setup code opens Claim), or with **Passkey in
+  browser** (ADR 0045). The passkey option opens the gateway's real HTTPS/localhost origin in the
+  system browser; the person signs in there with a passkey or password, approves the desktop
+  request, and the desktop polls with its verifier, redeems the one-time code once for a device
+  cookie, verifies it, updates any saved gateway at the same address and stores the cookie in the
+  fresh keychain slot. Cancelled, expired or refused handoffs show a local sentence and save
+  nothing. `connect_gateway_password` sends `client: "desktop"` with the saved label and stores
+  the returned cookie the same way. Claim asks for the setup code, name, email and password.
+  Invite and reset links redeem on the gateway-served web/mobile pages; the desktop core still
+  exposes `redeem_link`. It never stores or sends the install token as the normal credential.
 - **Fresh keychain slot.** The core keys per-gateway tokens as `session:<gateway id>` and the
   Tauri shell uses service `dev.acornd.console.session`. Old unsigned builds stored install
   tokens in `dev.acornd.console` under `gateway:<id>`; those items are never read or deleted, so
   one sign-in is needed after upgrading (also avoids a macOS keychain prompt).
-- **Passkeys unavailable.** The Tauri origin and Rust HTTP path cannot complete WebAuthn, so
-  `passkeysAvailable()` is false and passkey commands reject with a plain sentence. Password and
-  install-token login remain first-class; passkey controls hide in the view and the connect forms
-  and Account pane show where to add one in a browser.
-  - **Exact blocker.** WebAuthn binds credentials to the page's secure origin (`https://` or
-    `http://localhost` hostname) and the browser runs the ceremony. Tauri serves the bundled view
-    from its own custom-protocol origin (for example `tauri://localhost` on macOS), not the
-    gateway's origin, and the desktop client talks to the gateway through Rust `reqwest`, which
-    has no `navigator.credentials` and sends no browser `Origin` header. The gateway requires an
-    `http`/`https` `Origin` whose host equals `Host`, rejects IP literals, and derives the RP ID
-    from that origin. macOS `WKWebView` also does not expose platform passkeys to arbitrary web
-    pages without app entitlements and associated domains, and this project has no Apple
-    Developer Program account. Loading the gateway in an embedded webview or system browser would
-    be a different session/origin architecture, not a patch to the current bridge.
-  - **Concrete options** (each needs its own ADR/security review): (1) open the gateway in the
-    default system browser on its HTTPS/localhost origin, complete the passkey there, and hand the
-    resulting session back to desktop with a short-lived one-time device code or custom-URL
-    callback; (2) embed/serve the gateway view itself from its HTTPS origin (for example a local
-    loopback proxy with a trusted certificate and matching hostname) so the webview has the right
-    origin; or (3) adopt native platform passkey APIs (AuthenticationServices on macOS) with an
-    associated-domain/RP-ID binding, an app-to-gateway passkey verification exchange, and an Apple
-    Developer account for macOS associated domains. Until one lands, desktop keeps password and
-    install-token login and passkeys remain on HTTPS/localhost in the browser and mobile webview.
+- **Passkeys unavailable in the Tauri origin.** A WebAuthn ceremony must run in the page's own
+  secure origin with an HTTPS or `localhost` hostname, while the Tauri view runs from its own
+  custom-protocol origin and talks to the gateway through Rust `reqwest`, which has no
+  `navigator.credentials` and sends no browser `Origin` header. `passkeysAvailable()` stays false
+  and Account passkey management remains on the gateway-served browser page; desktop connect
+  forms use the browser handoff instead of in-app WebAuthn.
+  - **Browser handoff.** `passkey_handoff_begin` sends only a verifier hash and label, returns
+    the fixed `/desktop/connect#<id>` path and opens it with `open_url`; the view polls
+    `passkey_handoff_poll` and stops with `passkey_handoff_cancel`. Approval issues a one-time
+    code bound to the verifier, redeemed via `/api/desktop/handoff/redeem` for a normal desktop
+    session cookie. See ADR 0045 for the protocol and threat model. Native platform passkey APIs
+    or an embedded gateway origin remain separate decisions.
 - **Settings.** Account changes the password and manages passkeys; Devices lists sessions and
   revokes one or signs out all; People creates one-time invite/reset links and ends a person's
   sessions. Sensitive routes return `403 step_up_required` and the shared dialog verifies and
@@ -105,10 +97,14 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
 - Tests: `desktop/core/tests/own_login.rs` (desktop login metadata and cookie capture, legacy
   keychain items untouched, password/token/link login storing the new slot, password connect
   updating the same address and refusing without saving, account/device/people cookie commands),
-  `frontend/src/tests/bridgeTauri.test.ts`, `frontend/src/tests/bridgePreview.test.ts`,
-  `frontend/src/tests/settingsAccountDevices.test.tsx`, and
-  `frontend/tests/journeys/own-login-desktop.spec.ts` (onboarding and Gateways connect password
-  login, fresh-install Claim, token option, compact sheet, wide-touch sizing, passkey note).
+  `desktop/core/tests/desktop_handoff.rs` (verifier hash/URL validation, begin/poll/redeem/cancel
+  protocol, shell handoff save/cancel/expiry/refusal), `frontend/src/tests/bridgeTauri.test.ts`,
+  `frontend/src/tests/bridgePreview.test.ts`, `frontend/src/tests/settingsAccountDevices.test.tsx`,
+  `frontend/src/tests/webSessionGate.test.tsx`, `frontend/tests/journeys/own-login-desktop.spec.ts`
+  (onboarding and Gateways password/browser-passkey connect, waiting/cancel/refusal, fresh-install
+  Claim, token option, compact sheet, wide-touch sizing), and
+  `frontend/tests/journeys/desktop-handoff.spec.ts` (browser passkey/password approval, cancel,
+  step-up, missing/expired requests).
 
 ## Slice 8: real Workspaces, Settings and Runs windows
 

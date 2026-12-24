@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
-import type { InputCapabilities, LayoutMode, SessionInfo } from "../bridge";
+import type {
+	DesktopHandoffInfo,
+	DesktopHandoffStatus,
+	InputCapabilities,
+	LayoutMode,
+	SessionInfo,
+} from "../bridge";
 import { defaultInputCapabilities } from "../capabilities";
-import { linkTokenFromLocation } from "../onboardingData";
+import { desktopHandoffRequestFromFragment, linkTokenFromLocation } from "../onboardingData";
 import { usePasskeysAvailable } from "../usePasskeysAvailable";
 import { Button } from "../components/primitives";
 
 type GateState = "busy" | "setup" | "signin" | "app";
 type LinkPage = "invite" | "reset";
-type GatePage = "setup" | LinkPage | "console";
+type GatePage = "setup" | LinkPage | "desktop" | "console";
 
 function gateStateOf(session: SessionInfo | undefined): GateState {
 	if (session === undefined) return "busy";
@@ -22,6 +28,7 @@ function gatePageOf(pathname: string): GatePage {
 	if (path === "/setup" || path.startsWith("/setup/")) return "setup";
 	if (path === "/invite" || path.startsWith("/invite/")) return "invite";
 	if (path === "/reset" || path.startsWith("/reset/")) return "reset";
+	if (path === "/desktop/connect" || path.startsWith("/desktop/connect/")) return "desktop";
 	return "console";
 }
 
@@ -130,8 +137,136 @@ function PasskeySetupFields({
 	);
 }
 
+function DesktopHandoffPanel({ requestId, email }: { requestId: string | null; email: string }) {
+	const [info, setInfo] = useState<DesktopHandoffInfo | undefined>(undefined);
+	const [outcome, setOutcome] = useState<DesktopHandoffStatus | undefined>(undefined);
+	const [failure, setFailure] = useState<string | undefined>(undefined);
+	const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
+
+	useEffect(() => {
+		if (requestId === null) {
+			setFailure(
+				"This desktop sign-in link is missing its request. Start again from the desktop app.",
+			);
+			return;
+		}
+		let alive = true;
+		void desktopBridge()
+			.desktopHandoffInfo(requestId)
+			.then(
+				(next) => {
+					if (!alive) return;
+					setInfo(next);
+					if (next.status !== "pending") setOutcome(next.status);
+				},
+				(caught: unknown) => {
+					if (alive) setFailure(errorSentence(caught));
+				},
+			);
+		return () => {
+			alive = false;
+		};
+	}, [requestId]);
+
+	const decide = async (decision: "approve" | "cancel"): Promise<void> => {
+		if (busy !== null || requestId === null) return;
+		setBusy(decision);
+		setFailure(undefined);
+		try {
+			const result = await desktopBridge().desktopHandoffDecision(requestId, decision);
+			setOutcome(result.status);
+			window.history.replaceState(
+				{},
+				"",
+				`${window.location.pathname}${window.location.search}`,
+			);
+		} catch (caught) {
+			setFailure(errorSentence(caught));
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	return (
+		<div className="ob">
+			<Brand />
+			<h1>Connect desktop app</h1>
+			{outcome === "approved" ? (
+				<div className="ob-meta" role="status" data-testid="desktop-handoff-result">
+					Approved. Return to the desktop app to finish signing in. You can close this
+					tab.
+				</div>
+			) : outcome === "cancelled" ? (
+				<div className="ob-meta" role="status" data-testid="desktop-handoff-result">
+					Cancelled. No desktop session was created.
+				</div>
+			) : (
+				<>
+					{failure !== undefined ? (
+						<div
+							className="ob-err"
+							role="alert"
+							data-testid="desktop-handoff-error"
+							dir="auto"
+						>
+							{failure}
+						</div>
+					) : null}
+					{info !== undefined ? (
+						<>
+							<div className="ob-meta">
+								Gateway{" "}
+								<span className="mono" data-testid="desktop-handoff-gateway">
+									{window.location.host}
+								</span>
+							</div>
+							<div className="ob-meta">
+								Desktop app{" "}
+								<strong data-testid="desktop-handoff-device">{info.label}</strong>
+							</div>
+							<div className="ob-meta">
+								Signed in as{" "}
+								<span data-testid="desktop-handoff-account">{email}</span>.
+							</div>
+							<div className="ob-meta">
+								Approve only if you started this sign-in from that desktop app. The
+								request expires in a few minutes.
+							</div>
+							<div className="ob-foot" style={{ marginTop: 0 }}>
+								<Button
+									type="button"
+									onClick={() => void decide("cancel")}
+									disabled={busy !== null}
+									data-testid="desktop-handoff-cancel"
+								>
+									{busy === "cancel" ? "Cancelling…" : "Cancel"}
+								</Button>
+								<span className="spacer" />
+								<Button
+									variant="primary"
+									type="button"
+									onClick={() => void decide("approve")}
+									disabled={busy !== null}
+									data-testid="desktop-handoff-approve"
+								>
+									{busy === "approve" ? "Approving…" : "Approve"}
+								</Button>
+							</div>
+						</>
+					) : failure === undefined ? (
+						<div className="ob-meta">Checking this sign-in request…</div>
+					) : null}
+				</>
+			)}
+		</div>
+	);
+}
+
 export function WebSessionGate({ children }: { children: ReactNode }): ReactNode {
 	const page = gatePageOf(window.location.pathname);
+	const [desktopRequestId] = useState<string | null>(() =>
+		page === "desktop" ? desktopHandoffRequestFromFragment(window.location.hash) : null,
+	);
 	const [session, setSession] = useState<SessionInfo | undefined>(undefined);
 	const [failure, setFailure] = useState<string | undefined>(undefined);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -466,7 +601,19 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 
 	const state = gateStateOf(session);
 
-	if (state === "app") return children;
+	if (state === "app") {
+		if (page === "desktop") {
+			return (
+				<GateFrame layout={layout} touch={touch} testId="desktop-handoff">
+					<DesktopHandoffPanel
+						requestId={desktopRequestId}
+						email={session?.email ?? ""}
+					/>
+				</GateFrame>
+			);
+		}
+		return children;
+	}
 	if (state === "busy") {
 		return (
 			<GateFrame layout={layout} touch={touch} testId="web-session-loading">
@@ -610,8 +757,12 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 		<GateFrame layout={layout} touch={touch} testId="web-session-gate">
 			<div className="ob">
 				<Brand />
-				<h1>Sign in</h1>
-				<div className="ob-meta">Sign in with your email and password.</div>
+				<h1>{page === "desktop" ? "Sign in to connect your desktop" : "Sign in"}</h1>
+				<div className="ob-meta">
+					{page === "desktop"
+						? "Sign in with a passkey or password to approve the desktop app."
+						: "Sign in with your email and password."}
+				</div>
 				{failure !== undefined ? (
 					<div className="ob-err" role="alert" data-testid="web-session-error" dir="auto">
 						{failure}

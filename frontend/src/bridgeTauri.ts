@@ -7,6 +7,10 @@ import type {
 	ConnectResult,
 	ConversationAgentChange,
 	DefaultsState,
+	DesktopHandoffAction,
+	DesktopHandoffDecision,
+	DesktopHandoffInfo,
+	DesktopHandoffStart,
 	DraftAttachment,
 	DoorReport,
 	EntryPage,
@@ -24,6 +28,8 @@ import type {
 	LifecycleEvent,
 	PeopleAnswer,
 	PasskeyCredentialOptions,
+	PasskeyHandoffPoll,
+	PasskeyHandoffRequest,
 	PersonLinkAnswer,
 	RunFinishedNotice,
 	ProviderAuthPayload,
@@ -60,6 +66,7 @@ import {
 	notifyNativeRunFinished,
 } from "./tauriNative";
 import {
+	parseDesktopHandoffStart,
 	parseDoorReport,
 	parseRemoteEnable,
 	parseRemotePreview,
@@ -191,6 +198,22 @@ function normalizeGatewayInfo(raw: unknown): GatewayInfo | null {
 		email,
 		setup: raw.setup === true,
 	};
+}
+
+function normalizePasskeyHandoffPoll(raw: unknown): PasskeyHandoffPoll {
+	if (!isRecord(raw)) throw new Error("gateway: invalid desktop sign-in response");
+	if (raw.status === "pending") {
+		const expiresAt = typeof raw.expiresAt === "string" ? raw.expiresAt : "";
+		if (expiresAt === "") throw new Error("gateway: invalid desktop sign-in response");
+		return { status: "pending", expiresAt };
+	}
+	if (raw.status === "cancelled") return { status: "cancelled" };
+	if (raw.status === "connected") {
+		const gateway = normalizeGatewayInfo(raw.gateway);
+		if (gateway === null) throw new Error("gateway: invalid desktop sign-in response");
+		return { status: "connected", gateway };
+	}
+	throw new Error("gateway: invalid desktop sign-in response");
 }
 
 function normalizeEntryPage(raw: unknown): EntryPage {
@@ -341,6 +364,74 @@ export function createTauriBridge(): AppBridge {
 		}
 	}
 
+	function applyConnectedGateway(info: GatewayInfo): void {
+		const gateways: Gateway[] = store.gateways.map((gateway) =>
+			gateway.id === info.id
+				? {
+						...gateway,
+						name: info.name,
+						address: info.address,
+						state: "connected" as const,
+						...(info.email === "" ? {} : { email: info.email }),
+					}
+				: gateway,
+		);
+		if (!gateways.some((gateway) => gateway.id === info.id)) {
+			gateways.push({
+				id: info.id,
+				name: info.name,
+				address: info.address,
+				state: "connected",
+				...(info.email === "" ? {} : { email: info.email }),
+			});
+		}
+		applyStore({ gateways, activeId: info.id });
+	}
+
+	async function passkeyBegin(input: PasskeyHandoffRequest): Promise<DesktopHandoffStart> {
+		const address = input.address.trim();
+		const name = input.name.trim();
+		try {
+			const raw = await tauriInvoke<unknown>("passkey_handoff_begin", {
+				address,
+				label: name === "" ? null : name,
+			});
+			const start = parseDesktopHandoffStart(raw);
+			try {
+				await tauriInvoke<unknown>("open_url", { url: start.url });
+			} catch (error) {
+				try {
+					await tauriInvoke<unknown>("passkey_handoff_cancel", { id: start.id });
+				} catch {
+					// The server request expires on its own if cancellation cannot be sent.
+				}
+				throw error;
+			}
+			return start;
+		} catch (error) {
+			throw new Error(errorText(error));
+		}
+	}
+
+	async function passkeyPoll(id: string): Promise<PasskeyHandoffPoll> {
+		try {
+			const raw = await tauriInvoke<unknown>("passkey_handoff_poll", { id });
+			const poll = normalizePasskeyHandoffPoll(raw);
+			if (poll.status === "connected") applyConnectedGateway(poll.gateway);
+			return poll;
+		} catch (error) {
+			throw new Error(errorText(error));
+		}
+	}
+
+	async function passkeyCancel(id: string): Promise<void> {
+		try {
+			await tauriInvoke<unknown>("passkey_handoff_cancel", { id });
+		} catch (error) {
+			throw new Error(errorText(error));
+		}
+	}
+
 	async function addGateway(input: ConnectInput): Promise<ConnectResult> {
 		if (isTauriMobileAssetSetup()) {
 			const parsed = normalizeGatewayOrigin(input.address);
@@ -386,27 +477,7 @@ export function createTauriBridge(): AppBridge {
 			);
 			const info = normalizeGatewayInfo(raw);
 			if (info === null) return { ok: false, error: "gateway: invalid response" };
-			const gateways: Gateway[] = store.gateways.map((gateway) =>
-				gateway.id === info.id
-					? {
-							...gateway,
-							name: info.name,
-							address: info.address,
-							state: "connected" as const,
-							...(info.email === "" ? {} : { email: info.email }),
-						}
-					: gateway,
-			);
-			if (!gateways.some((gateway) => gateway.id === info.id)) {
-				gateways.push({
-					id: info.id,
-					name: info.name,
-					address: info.address,
-					state: "connected",
-					...(info.email === "" ? {} : { email: info.email }),
-				});
-			}
-			applyStore({ gateways, activeId: info.id });
+			applyConnectedGateway(info);
 			return { ok: true, id: info.id };
 		} catch (error) {
 			return { ok: false, error: errorText(error) };
@@ -648,6 +719,19 @@ export function createTauriBridge(): AppBridge {
 		},
 		async passkeysAvailable(): Promise<boolean> {
 			return false;
+		},
+		async desktopHandoffInfo(_requestId: string): Promise<DesktopHandoffInfo> {
+			throw new Error(
+				"desktop handoff approval runs in the gateway browser page, not the desktop app",
+			);
+		},
+		async desktopHandoffDecision(
+			_requestId: string,
+			_decision: DesktopHandoffAction,
+		): Promise<DesktopHandoffDecision> {
+			throw new Error(
+				"desktop handoff approval runs in the gateway browser page, not the desktop app",
+			);
 		},
 		async claimGatewayPasskey(
 			_address: string,
@@ -1269,6 +1353,9 @@ export function createTauriBridge(): AppBridge {
 			check: checkGateway,
 			add: addGateway,
 			replaceToken,
+			passkeyBegin,
+			passkeyPoll,
+			passkeyCancel,
 			update: updateGateway,
 			forget: forgetGateway,
 			requestNew(): void {

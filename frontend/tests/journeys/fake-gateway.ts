@@ -10,6 +10,11 @@ import type {
 	ConnectInput,
 	ConnectResult,
 	DefaultsState,
+	DesktopHandoffAction,
+	DesktopHandoffDecision,
+	DesktopHandoffInfo,
+	DesktopHandoffStart,
+	DesktopHandoffStatus,
 	DoorReport,
 	EntryPage,
 	Gateway,
@@ -27,6 +32,8 @@ import type {
 	Person,
 	PeopleAnswer,
 	PasskeyCredentialOptions,
+	PasskeyHandoffPoll,
+	PasskeyHandoffRequest,
 	PersonLinkAnswer,
 	ProviderAuthEvent,
 	ProviderAuthPayload,
@@ -255,6 +262,18 @@ export interface FakeSlice8Config {
 	delayMs?: Partial<Record<string, number>> | undefined;
 }
 
+export interface FakeHandoffConfig {
+	mode?: "connected" | "cancelled" | "error";
+	pendingPolls?: number;
+	error?: string;
+	beginError?: string;
+	label?: string;
+	expiresAt?: string;
+	infoError?: string;
+	decisionError?: string;
+	infoStatus?: DesktopHandoffStatus;
+}
+
 export interface FakeGatewayConfig {
 	kind: "preview" | "tauri" | "web";
 	capabilities: HostCapabilities;
@@ -312,6 +331,7 @@ export interface FakeGatewayConfig {
 	claimErrors: FakeClaimErrors;
 	remote: FakeRemoteConfig;
 	slice8?: FakeSlice8Config;
+	handoff: FakeHandoffConfig;
 }
 
 interface FakeGatewayControl {
@@ -383,6 +403,7 @@ export interface FakeGatewayOptions {
 	claimErrors?: Partial<FakeClaimErrors>;
 	remote?: FakeRemoteConfig;
 	slice8?: FakeSlice8Config;
+	handoff?: FakeHandoffConfig;
 }
 
 export const defaultSlice8WorkspacesDir = "/home/marcelo/acornd/workspaces";
@@ -1017,6 +1038,10 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		],
 	);
 	const passkeysAvailable = config.session.passkeysAvailable ?? config.kind !== "tauri";
+	const handoffConfig = config.handoff ?? {};
+	let pendingHandoff: { id: string; request: PasskeyHandoffRequest } | null = null;
+	let handoffPolls = 0;
+	let browserHandoffStatus: DesktopHandoffStatus = handoffConfig.infoStatus ?? "pending";
 
 	function requireFakePasskeys(): void {
 		if (!passkeysAvailable) throw new Error("passkeys are not available on this host");
@@ -2399,6 +2424,39 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		async passkeysAvailable(): Promise<boolean> {
 			record("passkeys_available");
 			return passkeysAvailable;
+		},
+		async desktopHandoffInfo(requestId: string): Promise<DesktopHandoffInfo> {
+			record("desktop_handoff_info", { request_id: requestId });
+			if (!sessionSignedIn) throw new Error("sign in to approve this desktop sign-in");
+			if (handoffConfig.infoError !== undefined) throw new Error(handoffConfig.infoError);
+			const id = requestId.trim();
+			if (id === "") throw new Error("a desktop sign-in request is required");
+			return {
+				label: handoffConfig.label ?? "Desktop app",
+				status: browserHandoffStatus,
+				expiresAt: handoffConfig.expiresAt ?? "2026-12-23T12:05:00Z",
+			};
+		},
+		async desktopHandoffDecision(
+			requestId: string,
+			decision: DesktopHandoffAction,
+		): Promise<DesktopHandoffDecision> {
+			record("desktop_handoff_decision", { request_id: requestId, decision });
+			if (!sessionSignedIn) throw new Error("sign in to approve this desktop sign-in");
+			requireRecent();
+			if (handoffConfig.decisionError !== undefined) {
+				throw new Error(handoffConfig.decisionError);
+			}
+			if (requestId.trim() === "") {
+				throw new Error("a desktop sign-in request is required");
+			}
+			if (browserHandoffStatus !== "pending") {
+				throw new Error(
+					"this desktop sign-in expired or was cancelled: start again from the desktop app",
+				);
+			}
+			browserHandoffStatus = decision === "approve" ? "approved" : "cancelled";
+			return { status: browserHandoffStatus };
 		},
 		async claimGateway(
 			address: string,
@@ -4131,6 +4189,101 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				switchLocal(newId);
 				return { ok: true, id: newId };
 			},
+			async passkeyBegin(input: PasskeyHandoffRequest): Promise<DesktopHandoffStart> {
+				if (config.kind !== "tauri") {
+					throw new Error("desktop passkey sign-in is started from the desktop app");
+				}
+				const address = input.address.trim();
+				const label = input.name.trim();
+				record("passkey_handoff_begin", {
+					address,
+					...(label === "" ? {} : { label }),
+				});
+				await new Promise<void>((resolve) => {
+					window.setTimeout(resolve, config.addDelayMs);
+				});
+				if (address === "") throw new Error(config.connectErrors.addressRequired);
+				if (address.includes("unreachable")) {
+					throw new Error(config.connectErrors.unreachable);
+				}
+				if (handoffConfig.beginError !== undefined) {
+					throw new Error(handoffConfig.beginError);
+				}
+				const base = /^https?:\/\//i.test(address)
+					? address.replace(/\/+$/, "")
+					: `http://${address.replace(/\/+$/, "")}`;
+				const id = "handoff-1";
+				const url = `${base}/desktop/connect#${id}`;
+				const expiresAt = handoffConfig.expiresAt ?? "2026-12-23T12:05:00Z";
+				pendingHandoff = { id, request: { name: label, address } };
+				handoffPolls = 0;
+				record("open_url", { url });
+				return { id, url, expiresAt };
+			},
+			async passkeyPoll(id: string): Promise<PasskeyHandoffPoll> {
+				if (config.kind !== "tauri") {
+					throw new Error("desktop passkey sign-in is started from the desktop app");
+				}
+				record("passkey_handoff_poll", { id });
+				if (pendingHandoff === null || pendingHandoff.id !== id) {
+					throw new Error("gateway: no desktop sign-in is waiting");
+				}
+				await new Promise<void>((resolve) => {
+					window.setTimeout(resolve, config.addDelayMs);
+				});
+				if (handoffPolls < (handoffConfig.pendingPolls ?? 0)) {
+					handoffPolls += 1;
+					return {
+						status: "pending",
+						expiresAt: handoffConfig.expiresAt ?? "2026-12-23T12:05:00Z",
+					};
+				}
+				const pending = pendingHandoff;
+				pendingHandoff = null;
+				const mode = handoffConfig.mode ?? "connected";
+				if (mode === "error") {
+					throw new Error(
+						handoffConfig.error ??
+							"this desktop sign-in expired or was cancelled: start again from the desktop app",
+					);
+				}
+				if (mode === "cancelled") return { status: "cancelled" };
+				const address = pending.request.address;
+				const existing = store.gateways.find((gateway) => gateway.address === address);
+				const name = pending.request.name || existing?.name || nameFromAddress(address);
+				const gatewayId = existing?.id ?? uniqueId(name);
+				const email = config.session.email || config.email || "marcelo@waisman.dev";
+				const gateway: Gateway = {
+					id: gatewayId,
+					name,
+					address,
+					state: "connected",
+					email,
+				};
+				const gateways: Gateway[] = store.gateways.map((entry) =>
+					entry.id === gatewayId ? gateway : entry,
+				);
+				if (existing === undefined) gateways.push(gateway);
+				applyTauriStore({ gateways, activeId: gatewayId }, true);
+				sessionSetup = false;
+				sessionSignedIn = true;
+				sessionVerified = true;
+				sessionEmail = email;
+				return {
+					status: "connected",
+					gateway: {
+						id: gatewayId,
+						name,
+						address,
+						email,
+						setup: false,
+					},
+				};
+			},
+			async passkeyCancel(id: string): Promise<void> {
+				if (config.kind === "tauri") record("passkey_handoff_cancel", { id });
+				if (pendingHandoff?.id === id) pendingHandoff = null;
+			},
 			async replaceToken(id: string, token: string): Promise<ConnectResult> {
 				const value = token.trim();
 				if (config.kind === "tauri") {
@@ -4503,6 +4656,7 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 		},
 		remote: options.remote ?? {},
 		slice8: resolveSlice8Config(options.slice8),
+		handoff: options.handoff ?? {},
 	};
 	return config;
 }

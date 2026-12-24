@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { DoorReport, ProviderInfo, RemotePreview, RemoteStatus } from "../bridge";
-import { addGateway, connectInput } from "../gateways";
+import { addGateway, connectInput, passkeyConnectInput } from "../gateways";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
 import { WindowFrame } from "../components/WindowFrame";
 import { Button, Tag } from "../components/primitives";
@@ -24,7 +24,7 @@ import {
 	providerStatusText,
 } from "../providerData";
 import { useOnboardingProviderFlow } from "../useOnboardingProviderFlow";
-import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
+import { usePasskeyHandoff } from "../usePasskeyHandoff";
 
 const WORKSPACE = "personal";
 
@@ -213,16 +213,31 @@ function ConnectStep({
 	onClaim: (code: string) => void;
 	onFinish: () => Promise<void>;
 }) {
-	const [method, setMethod] = useState<"password" | "token">("password");
+	const [method, setMethod] = useState<"password" | "token" | "passkey">("password");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [formBusy, setFormBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const passkeyAvailability = usePasskeyAvailability();
+	const passkey = usePasskeyHandoff(() => {
+		void onFinish();
+	});
+	const busy = formBusy || passkey.busy;
+	const shownError = error ?? passkey.error;
 
 	const submit = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
+		if (method === "passkey") {
+			const prepared = passkeyConnectInput({ name: "", address });
+			if (!prepared.ok) {
+				setError(prepared.error);
+				return;
+			}
+			setError(null);
+			passkey.clearError();
+			await passkey.start(prepared.input);
+			return;
+		}
 		const prepared = connectInput({
 			name: "",
 			address,
@@ -236,12 +251,12 @@ function ConnectStep({
 			setError(prepared.error);
 			return;
 		}
-		setBusy(true);
+		setFormBusy(true);
 		setError(null);
 		try {
 			const info = await desktopBridge().probeGateway(prepared.input.address);
 			if (info.setup) {
-				setBusy(false);
+				setFormBusy(false);
 				onClaim(method === "token" ? secret.trim() : "");
 				return;
 			}
@@ -254,7 +269,7 @@ function ConnectStep({
 		} catch (caught) {
 			setError(errorSentence(caught));
 		} finally {
-			setBusy(false);
+			setFormBusy(false);
 		}
 	};
 
@@ -274,6 +289,7 @@ function ConnectStep({
 						onChange={(event) => {
 							onAddress(event.target.value);
 							setError(null);
+							passkey.clearError();
 						}}
 						autoFocus={address === ""}
 						autoComplete="off"
@@ -291,6 +307,7 @@ function ConnectStep({
 						onClick={() => {
 							setMethod("password");
 							setError(null);
+							passkey.clearError();
 						}}
 						data-testid="onboarding-connect-method-password"
 					>
@@ -304,13 +321,33 @@ function ConnectStep({
 						onClick={() => {
 							setMethod("token");
 							setError(null);
+							passkey.clearError();
 						}}
 						data-testid="onboarding-connect-method-token"
 					>
 						Install token or setup code
 					</button>
+					<button
+						type="button"
+						className="ob-toggle"
+						aria-pressed={method === "passkey"}
+						disabled={busy}
+						onClick={() => {
+							setMethod("passkey");
+							setError(null);
+							passkey.clearError();
+						}}
+						data-testid="onboarding-connect-method-passkey"
+					>
+						Passkey in browser
+					</button>
 				</div>
-				{method === "password" ? (
+				{method === "passkey" ? (
+					<div className="ob-meta" data-testid="onboarding-passkey-note">
+						Opens this gateway in your browser to sign in with a passkey. Password also
+						works there.
+					</div>
+				) : method === "password" ? (
 					<>
 						<div className="ob-field">
 							<label htmlFor="onboarding-email">Email</label>
@@ -369,25 +406,48 @@ function ConnectStep({
 						/>
 					</div>
 				)}
-				{passkeyAvailability === "unavailable" ? (
-					<div className="ob-meta" data-testid="onboarding-passkey-unavailable">
-						{passkeyUnavailableSentence(desktopBridge().kind === "tauri", "sign-in")}
+				{passkey.waiting ? (
+					<div className="ob-meta" data-testid="onboarding-passkey-waiting">
+						Waiting for approval in your browser…
 					</div>
 				) : null}
-				{error !== null ? (
+				{shownError !== null ? (
 					<div className="ob-err" role="alert" data-testid="onboarding-connect-error">
-						{error}
+						{shownError}
 					</div>
 				) : null}
-				<Button
-					variant="primary"
-					type="submit"
-					className="ob-btn"
-					disabled={busy}
-					data-testid="onboarding-connect-submit"
-				>
-					{busy ? "Connecting…" : method === "password" ? "Sign in" : "Connect"}
-				</Button>
+				<div className="ob-foot" style={{ marginTop: 0 }}>
+					{passkey.waiting ? (
+						<button
+							type="button"
+							className="ob-toggle"
+							onClick={() => void passkey.cancel()}
+							data-testid="onboarding-passkey-cancel"
+						>
+							Cancel browser sign-in
+						</button>
+					) : null}
+					<span className="spacer" />
+					<Button
+						variant="primary"
+						type="submit"
+						className="ob-btn"
+						disabled={busy}
+						data-testid="onboarding-connect-submit"
+					>
+						{method === "passkey"
+							? passkey.waiting
+								? "Waiting for browser…"
+								: passkey.busy
+									? "Opening browser…"
+									: "Continue in browser"
+							: busy
+								? "Connecting…"
+								: method === "password"
+									? "Sign in"
+									: "Connect"}
+					</Button>
+				</div>
 			</form>
 		</div>
 	);

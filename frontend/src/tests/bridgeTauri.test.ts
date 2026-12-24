@@ -697,3 +697,116 @@ describe("Tauri gateway connect commands", () => {
 		expect(bridge.gateways.read()).toEqual({ activeId: "", gateways: [] });
 	});
 });
+
+describe("Tauri desktop passkey handoff commands", () => {
+	const start = {
+		id: "handoff-1",
+		url: "https://lab.example.ts.net/desktop/connect#handoff-1",
+		expiresAt: "2026-12-23T12:05:00Z",
+	};
+	const gateway = {
+		id: "lab",
+		name: "Lab",
+		address: "https://lab.example.ts.net",
+		email: "ada@example.com",
+		setup: false,
+	};
+
+	it("starts the handoff, opens the system browser, polls and stores the connected gateway", async () => {
+		tauriMocks.invoke
+			.mockResolvedValueOnce(start)
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce({
+				status: "pending",
+				expiresAt: "2026-12-23T12:05:00Z",
+			})
+			.mockResolvedValueOnce({ status: "connected", gateway });
+		const bridge = createTauriBridge();
+		await expect(
+			bridge.gateways.passkeyBegin({
+				name: " Lab ",
+				address: " https://lab.example.ts.net ",
+			}),
+		).resolves.toEqual(start);
+		expect(tauriMocks.invoke).toHaveBeenNthCalledWith(1, "passkey_handoff_begin", {
+			address: "https://lab.example.ts.net",
+			label: "Lab",
+		});
+		expect(tauriMocks.invoke).toHaveBeenNthCalledWith(2, "open_url", { url: start.url });
+
+		await expect(bridge.gateways.passkeyPoll("handoff-1")).resolves.toEqual({
+			status: "pending",
+			expiresAt: "2026-12-23T12:05:00Z",
+		});
+		expect(tauriMocks.invoke).toHaveBeenNthCalledWith(3, "passkey_handoff_poll", {
+			id: "handoff-1",
+		});
+		await expect(bridge.gateways.passkeyPoll("handoff-1")).resolves.toEqual({
+			status: "connected",
+			gateway,
+		});
+		expect(bridge.gateways.read()).toEqual({
+			activeId: "lab",
+			gateways: [
+				{
+					id: "lab",
+					name: "Lab",
+					address: "https://lab.example.ts.net",
+					state: "connected",
+					email: "ada@example.com",
+				},
+			],
+		});
+		await bridge.gateways.passkeyCancel("handoff-1");
+		expect(tauriMocks.invoke).toHaveBeenLastCalledWith("passkey_handoff_cancel", {
+			id: "handoff-1",
+		});
+	});
+
+	it("cancels a started handoff when the browser cannot open and returns poll errors", async () => {
+		tauriMocks.invoke
+			.mockResolvedValueOnce(start)
+			.mockRejectedValueOnce("opening links: no browser")
+			.mockResolvedValueOnce(undefined);
+		const bridge = createTauriBridge();
+		await expect(
+			bridge.gateways.passkeyBegin({ name: "", address: "https://lab.example.ts.net" }),
+		).rejects.toThrow("opening links: no browser");
+		expect(tauriMocks.invoke).toHaveBeenNthCalledWith(2, "open_url", { url: start.url });
+		expect(tauriMocks.invoke).toHaveBeenNthCalledWith(3, "passkey_handoff_cancel", {
+			id: "handoff-1",
+		});
+
+		tauriMocks.invoke.mockReset();
+		tauriMocks.invoke
+			.mockResolvedValueOnce({ status: "cancelled" })
+			.mockRejectedValueOnce(
+				"this desktop sign-in expired or was cancelled: start again from the desktop app",
+			);
+		await expect(bridge.gateways.passkeyPoll("handoff-1")).resolves.toEqual({
+			status: "cancelled",
+		});
+		await expect(bridge.gateways.passkeyPoll("handoff-1")).rejects.toThrow("start again");
+
+		tauriMocks.invoke.mockReset();
+		tauriMocks.invoke.mockResolvedValueOnce({ status: "unknown" });
+		await expect(bridge.gateways.passkeyPoll("handoff-1")).rejects.toThrow(
+			"invalid desktop sign-in response",
+		);
+		tauriMocks.invoke.mockReset();
+		tauriMocks.invoke.mockResolvedValueOnce({ id: "bad", url: "ftp://wrong", expiresAt: "x" });
+		await expect(
+			bridge.gateways.passkeyBegin({ name: "", address: "https://lab.example.ts.net" }),
+		).rejects.toThrow("invalid desktop sign-in response");
+	});
+
+	it("keeps the desktop approval methods for the browser page unavailable in Tauri", async () => {
+		const bridge = createTauriBridge();
+		await expect(bridge.desktopHandoffInfo("request")).rejects.toThrow(
+			"runs in the gateway browser page",
+		);
+		await expect(bridge.desktopHandoffDecision("request", "approve")).rejects.toThrow(
+			"runs in the gateway browser page",
+		);
+	});
+});

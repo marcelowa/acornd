@@ -177,6 +177,18 @@ function installGatewayFetch(phase: SessionPhase): FetchCall[] {
 				phase.mode = "signedin";
 				return json(session());
 			}
+			if (url === "/api/desktop/handoff/info" && method === "POST") {
+				if (phase.mode !== "signedin") return text("no proof", 401);
+				return json({
+					label: "Studio Mac",
+					status: "pending",
+					expires_at: "2026-12-23T12:05:00Z",
+				});
+			}
+			if (url === "/api/desktop/handoff/decision" && method === "POST") {
+				if (phase.mode !== "signedin") return text("no proof", 401);
+				return json({ status: body.decision === "approve" ? "approved" : "cancelled" });
+			}
 			if (url === "/api/session" && method === "DELETE") {
 				phase.mode = "signedout";
 				return json(session());
@@ -758,5 +770,86 @@ describe("web session gate passkeys", () => {
 		expect(gate.closest(".compact.compact-onboarding")).not.toBeNull();
 		expect(gate).toHaveClass("touch-targets");
 		expect(await screen.findByTestId("web-sign-in-passkey")).toBeInTheDocument();
+	});
+});
+
+describe("web session gate desktop handoff", () => {
+	it("shows the gateway and desktop label, approves and clears the fragment", async () => {
+		const phase: SessionPhase = { mode: "signedin" };
+		const calls = installGatewayFetch(phase);
+		window.history.replaceState({}, "", "/desktop/connect#request-123");
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await expect(screen.findByTestId("desktop-handoff-device")).resolves.toHaveTextContent(
+			"Studio Mac",
+		);
+		expect(screen.getByTestId("desktop-handoff-account")).toHaveTextContent("ada@example.com");
+		expect(screen.getByTestId("desktop-handoff-gateway")).toHaveTextContent("localhost");
+		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
+		await user.click(screen.getByTestId("desktop-handoff-approve"));
+		await expect(screen.findByTestId("desktop-handoff-result")).resolves.toHaveTextContent(
+			"Approved",
+		);
+		expect(window.location.hash).toBe("");
+		expect(calls.find((call) => call.url === "/api/desktop/handoff/info")?.body).toEqual({
+			request_id: "request-123",
+		});
+		expect(calls.find((call) => call.url === "/api/desktop/handoff/decision")?.body).toEqual({
+			request_id: "request-123",
+			decision: "approve",
+		});
+	});
+
+	it("shows a cancelled result, a missing request error and a server refusal", async () => {
+		const phase: SessionPhase = { mode: "signedin" };
+		const calls = installGatewayFetch(phase);
+		window.history.replaceState({}, "", "/desktop/connect#request-456");
+		let { Gate } = await freshGate();
+		const user = userEvent.setup();
+		const { unmount } = render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await screen.findByTestId("desktop-handoff-cancel");
+		await user.click(screen.getByTestId("desktop-handoff-cancel"));
+		await expect(screen.findByTestId("desktop-handoff-result")).resolves.toHaveTextContent(
+			"Cancelled",
+		);
+		expect(calls.find((call) => call.url === "/api/desktop/handoff/decision")?.body).toEqual({
+			request_id: "request-456",
+			decision: "cancel",
+		});
+		unmount();
+
+		window.history.replaceState({}, "", "/desktop/connect");
+		({ Gate } = await freshGate());
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await expect(screen.findByTestId("desktop-handoff-error")).resolves.toHaveTextContent(
+			"missing its request",
+		);
+	});
+
+	it("keeps a refused decision on the approval page with the server sentence", async () => {
+		const phase: SessionPhase = { mode: "signedin" };
+		installGatewayFetch(phase);
+		window.history.replaceState({}, "", "/desktop/connect#request-789");
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await screen.findByTestId("desktop-handoff-approve");
+		expect(screen.getByTestId("desktop-handoff-cancel")).toBeInTheDocument();
 	});
 });
