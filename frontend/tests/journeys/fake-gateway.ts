@@ -171,6 +171,7 @@ export interface FakeSessionConfig {
 	devices?: SessionDevice[] | undefined;
 	passkeys?: AccountPasskey[] | undefined;
 	passkeysAvailable?: boolean | undefined;
+	password?: string | undefined;
 	stepUpRequired?: boolean | undefined;
 	errors?: Partial<Record<FakeSessionMethod, string>> | undefined;
 }
@@ -1003,6 +1004,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		],
 	);
 	const setupCode = config.session.setupCode ?? "K7QM-2XPD";
+	const sessionPassword = config.session.password;
 	let fakePasskeys: AccountPasskey[] = clone(
 		config.session.passkeys ?? [
 			{
@@ -2432,6 +2434,9 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			}
 			if (password.length < 12) {
 				throw new Error("password must be at least 12 characters");
+			}
+			if (sessionPassword !== undefined && password !== sessionPassword) {
+				throw new Error("that email address and password do not match");
 			}
 			sessionSetup = false;
 			sessionSignedIn = true;
@@ -4401,11 +4406,20 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 			setupCode: options.session?.setupCode ?? "K7QM-2XPD",
 			claimed: options.session?.claimed ?? false,
 			probeError: options.session?.probeError,
+			...(options.session?.linkEmail === undefined
+				? {}
+				: { linkEmail: options.session.linkEmail }),
+			...(options.session?.linkError === undefined
+				? {}
+				: { linkError: options.session.linkError }),
 			...(options.session?.devices === undefined ? {} : { devices: options.session.devices }),
 			...(options.session?.passkeys === undefined
 				? {}
 				: { passkeys: options.session.passkeys }),
 			passkeysAvailable: options.session?.passkeysAvailable ?? kind !== "tauri",
+			...(options.session?.password === undefined
+				? {}
+				: { password: options.session.password }),
 			...(options.session?.stepUpRequired === undefined
 				? {}
 				: { stepUpRequired: options.session.stepUpRequired }),
