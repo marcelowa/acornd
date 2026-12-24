@@ -295,6 +295,38 @@ func (b *Book) Claim(email, name string) (Person, error) {
 // claim leaves no half-made admin and a successful one is complete before the door reads it. The hash
 // is produced by identity before the lock is taken.
 func (b *Book) ClaimWithPassword(email, name, passwordHash string) (Person, error) {
+	return b.claimWith(email, name, func(_ []Person, claimed *Person) error {
+		claimed.PasswordHash = passwordHash
+		if passwordHash != "" {
+			claimed.Passkeys = nil
+			claimed.Link = nil
+		}
+		return nil
+	})
+}
+
+// ClaimWithCredential names the install's admin with its first password, passkey or both in one
+// write. The hash is produced before the lock is taken; the credential is non-empty and any
+// passkey id already owned by another person is refused, so a failed claim leaves no half-made
+// admin and never writes a partial credential.
+func (b *Book) ClaimWithCredential(email, name string, credential Credential) (Person, error) {
+	if credential.empty() {
+		return Person{}, ErrNoCredential
+	}
+	return b.claimWith(email, name, func(records []Person, claimed *Person) error {
+		if err := ensurePasskeysUnused(records, claimed.Email, credential.Passkeys); err != nil {
+			return err
+		}
+		claimed.PasswordHash = credential.PasswordHash
+		claimed.Passkeys = preparedPasskeys(credential.Passkeys, b.now())
+		claimed.Link = nil
+		return nil
+	})
+}
+
+// claimWith takes the book lock once, promotes the record, applies the credential change and
+// writes the whole document, so a failed claim changes nothing.
+func (b *Book) claimWith(email, name string, apply func([]Person, *Person) error) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -306,22 +338,20 @@ func (b *Book) ClaimWithPassword(email, name, passwordHash string) (Person, erro
 		return Person{}, err
 	}
 	defer release()
-	claimed, kept, err := promote(records, address, strings.TrimSpace(name), b.today())
+	_, kept, err := promote(records, address, strings.TrimSpace(name), b.today())
 	if err != nil {
 		return Person{}, err
 	}
-	claimed.PasswordHash = passwordHash
-	if passwordHash != "" {
-		claimed.Passkeys = nil
-		claimed.Link = nil
-	}
 	// promote appended its return value to kept before we set the credential, so the write uses
 	// the updated copy rather than writing the old one back.
-	kept[len(kept)-1] = claimed
+	target := &kept[len(kept)-1]
+	if err := apply(kept, target); err != nil {
+		return Person{}, err
+	}
 	if err := b.write(kept); err != nil {
 		return Person{}, err
 	}
-	return claimed, nil
+	return *target, nil
 }
 
 // Add names a person. They are invited until they first sign in, so a typo in an address costs nothing

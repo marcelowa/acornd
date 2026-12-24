@@ -260,10 +260,14 @@ func (b *Book) redeem(email string, kind LinkKind, token string, credential Cred
 }
 
 // applyRedemption writes the credential, clears the link and records the visit in one book write.
-// Invite activates; reset leaves email, role and state alone.
+// Invite activates; reset leaves email, role and state alone. A passkey id owned by another person
+// is refused before anything is written.
 func (b *Book) applyRedemption(records []Person, index int, kind LinkKind, credential Credential) error {
+	if err := ensurePasskeysUnused(records, records[index].Email, credential.Passkeys); err != nil {
+		return err
+	}
 	records[index].PasswordHash = credential.PasswordHash
-	records[index].Passkeys = clonePasskeys(credential.Passkeys)
+	records[index].Passkeys = preparedPasskeys(credential.Passkeys, b.now())
 	records[index].Link = nil
 	records[index].LastSeen = b.today()
 	if kind == LinkInvite {

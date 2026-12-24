@@ -623,15 +623,19 @@ func TestPersonViewNeverCarriesSecrets(t *testing.T) {
 		t.Fatalf("marshal view: %v", err)
 	}
 	text := string(raw)
+	wantID := PasskeyID([]byte("credential-id-secret"))
 	for _, secret := range []string{
 		"password-hash-secret", "credential-id-secret", "public-key-secret", "link-hash-secret",
-		"password_hash", `"hash"`, "credential_id", "public_key", "sign_count", "rp_id",
+		"password_hash", `"hash"`, "credential_id", "public_key", "sign_count", "flags",
 	} {
 		if strings.Contains(text, secret) {
 			t.Errorf("the API view carries %q: %s", secret, text)
 		}
 	}
-	for _, present := range []string{`"has_password":true`, `"name":"Laptop"`, `"kind":"reset"`, `"expires":"2026-10-31T12:00:00Z"`} {
+	for _, present := range []string{
+		`"has_password":true`, `"name":"Laptop"`, `"kind":"reset"`, `"expires":"2026-10-31T12:00:00Z"`,
+		`"id":"` + wantID + `"`, `"rp_id":"example.com"`,
+	} {
 		if !strings.Contains(text, present) {
 			t.Errorf("the API view lacks metadata %s: %s", present, text)
 		}
