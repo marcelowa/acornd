@@ -38,6 +38,10 @@ export function createMobileBridge(): AppBridge {
 	const layoutHandlers = new Set<(mode: LayoutMode) => void>();
 	const input: InputCapabilities = defaultInputCapabilities("mobile");
 
+	async function capabilities(): Promise<HostCapabilities> {
+		return normalizeHostCapabilities(await tauriInvoke<unknown>("platform_capabilities"));
+	}
+
 	async function saveOrigin(address: string): Promise<void> {
 		const parsed = normalizeGatewayOrigin(address);
 		if (!parsed.ok) throw new Error(parsed.error);
@@ -69,8 +73,16 @@ export function createMobileBridge(): AppBridge {
 	return {
 		...web,
 		kind: "web",
-		async capabilities(): Promise<HostCapabilities> {
-			return normalizeHostCapabilities(await tauriInvoke<unknown>("platform_capabilities"));
+		capabilities,
+		async passkeysAvailable(): Promise<boolean> {
+			if (!(await web.passkeysAvailable())) return false;
+			try {
+				// iOS WKWebView runs WebAuthn only for the app's associated domains. A self-hosted
+				// gateway host cannot be listed there, so hide passkey controls instead of failing.
+				return (await capabilities()).secureStore !== "keychain";
+			} catch {
+				return false;
+			}
 		},
 		async inputCapabilities(): Promise<InputCapabilities> {
 			return { ...input };

@@ -335,9 +335,11 @@ interface InputCapabilities {
   Cloudflare Tunnel with acornd's own HTTPS login). iOS local network permission may be prompted
   for LAN gateways. On mobile the Tauri webview loads the gateway-served web frontend at the
   gateway origin and uses the existing web bridge (same-origin fetch, cookies, SSE), so acornd's
-  password/passkey login happens in the webview (no Cloudflare Access) and no cookie is copied
-  into Rust. The Rust reqwest gateway client is not used on mobile; native capabilities are Tauri
-  commands (ADR 0043); own login and sessions are ADR 0044.
+  password login and passkey login happen in the webview (no Cloudflare Access) and no cookie is
+  copied into Rust. iOS WKWebView only runs WebAuthn for associated domains, so the mobile bridge
+  reports passkeys unavailable there for self-hosted gateway hosts. The Rust reqwest gateway
+  client is not used on mobile; native capabilities are Tauri commands (ADR 0043); own login and
+  sessions are ADR 0044.
 - Android system back/gesture, notification channels/runtime permission, OEM background limits,
   content URIs; iOS document URLs, app suspension, APNs, back swipe, safe areas.
 - Desktop quirks: Linux Secret Service/tray/Wayland, Windows WebView2 runtime/signing, macOS
