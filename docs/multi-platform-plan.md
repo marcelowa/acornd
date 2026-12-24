@@ -10,8 +10,9 @@ Cloudflare Tunnel is exposure only with no Cloudflare Access, desktop stores its
 cookie in keychain service `dev.acornd.console.session` under `session:<gateway id>`, and mobile
 uses the web bridge with client label `mobile`. P5 mobile foundation is implemented, including ADR 0043, the mobile
 runtime bootstrap (first run shows a local `MobileGatewaySetup` page, saves an https gateway via
-`mobile_gateway_set`, then loads `<origin>/` in the webview; later runs load the saved origin
-directly), mobile capabilities, `SecretStore` adapters, native commands, notifications, share
+`mobile_gateway_set`, then loads `<origin>/` in the webview; later runs read the saved origin
+through `mobile_gateway_get`, show a local opening state, and probe the gateway before loading it
+or showing an error with Retry and Change gateway), mobile capabilities, `SecretStore` adapters, native commands, notifications, share
 sheet and lifecycle; the Android debug APK is built here, while `gen/apple`, iOS build, release
 signing and device smoke remain. P6 lifecycle, deep links and back navigation are implemented; device verification
 is pending. P7 push is skipped by the owner for now: nothing is implemented and there is no stub
@@ -471,7 +472,8 @@ Done and green on this server:
   run shows a local `MobileGatewaySetup` page that validates an https gateway address and saves
   it via `mobile_gateway_set`, then navigates the main webview to `<origin>/` so the web bridge
   (same-origin fetch/cookies/SSE) and acornd login take over (no Cloudflare Access; ADR 0044);
-  later runs load the saved origin directly. Mobile remote uses a mobile bridge (web bridge plus native capability
+  later runs read the saved origin asynchronously, probe the gateway and open it or show an
+  error with Retry and Change gateway. Mobile remote uses a mobile bridge (web bridge plus native capability
   commands); changing gateway accepts an https address without a token. Desktop and web are
   unchanged. New frontend tests: `mobileGateway.test.ts`, `bridgeMobile.test.ts`,
   `mobileBootstrap.test.tsx`, `journeys/mobile-bootstrap.spec.ts`. Android debug APK built at
