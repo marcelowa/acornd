@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
+import type { AccountPasskey } from "../bridge";
 import { Button } from "../components/primitives";
+import { usePasskeysAvailable } from "../usePasskeysAvailable";
 import { SessionSection } from "./SessionSection";
 
 function passwordLength(value: string): number {
@@ -13,6 +15,33 @@ export function RealAccountPane() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [done, setDone] = useState<string | null>(null);
+	const passkeysAvailable = usePasskeysAvailable();
+	const [passkeys, setPasskeys] = useState<AccountPasskey[] | null>(null);
+	const [passkeyBusy, setPasskeyBusy] = useState<string | null>(null);
+	const [passkeyError, setPasskeyError] = useState<string | null>(null);
+	const [passkeyDone, setPasskeyDone] = useState<string | null>(null);
+	const [newPasskeyName, setNewPasskeyName] = useState("");
+	const [renameId, setRenameId] = useState<string | null>(null);
+	const [renameName, setRenameName] = useState("");
+
+	useEffect(() => {
+		if (!passkeysAvailable) return;
+		let alive = true;
+		setPasskeyError(null);
+		void desktopBridge()
+			.listPasskeys()
+			.then(
+				(answer) => {
+					if (alive) setPasskeys(answer.passkeys);
+				},
+				(caught: unknown) => {
+					if (alive) setPasskeyError(errorSentence(caught));
+				},
+			);
+		return () => {
+			alive = false;
+		};
+	}, [passkeysAvailable]);
 
 	const submit = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
@@ -44,6 +73,79 @@ export function RealAccountPane() {
 			setBusy(false);
 		}
 	};
+
+	const runPasskey = async (
+		key: string,
+		action: () => Promise<{ passkeys: AccountPasskey[] }>,
+		doneText: string,
+	): Promise<void> => {
+		if (passkeyBusy !== null) return;
+		setPasskeyBusy(key);
+		setPasskeyError(null);
+		setPasskeyDone(null);
+		try {
+			const answer = await action();
+			setPasskeys(answer.passkeys);
+			setPasskeyDone(doneText);
+		} catch (caught) {
+			setPasskeyError(errorSentence(caught));
+		} finally {
+			setPasskeyBusy(null);
+		}
+	};
+
+	const addPasskey = (event: FormEvent): void => {
+		event.preventDefault();
+		if (passkeyBusy !== null) return;
+		const name = newPasskeyName.trim();
+		void runPasskey(
+			"add",
+			async () => {
+				const answer = await desktopBridge().addPasskey(name === "" ? undefined : name);
+				setNewPasskeyName("");
+				return answer;
+			},
+			"Passkey added.",
+		);
+	};
+
+	const startRename = (passkey: AccountPasskey): void => {
+		setRenameId(passkey.id);
+		setRenameName(passkey.name ?? "");
+		setPasskeyError(null);
+		setPasskeyDone(null);
+	};
+
+	const saveRename = (): void => {
+		if (renameId === null || passkeyBusy !== null) return;
+		const name = renameName.trim();
+		if (name === "") {
+			setPasskeyError("a passkey needs a name");
+			return;
+		}
+		const id = renameId;
+		void runPasskey(
+			`rename:${id}`,
+			async () => {
+				const answer = await desktopBridge().renamePasskey(id, name);
+				setRenameId(null);
+				setRenameName("");
+				return answer;
+			},
+			"Passkey renamed.",
+		);
+	};
+
+	const removePasskey = (passkey: AccountPasskey): void => {
+		if (passkeyBusy !== null) return;
+		void runPasskey(
+			`remove:${passkey.id}`,
+			() => desktopBridge().removePasskey(passkey.id),
+			"Passkey removed.",
+		);
+	};
+
+	const passkeysLoading = passkeys === null && passkeyError === null;
 
 	return (
 		<>
@@ -132,6 +234,226 @@ export function RealAccountPane() {
 							</Button>
 						</div>
 					</form>
+					{passkeysAvailable ? (
+						<div className="card" data-testid="account-passkeys">
+							<h3 className="card-h">Passkeys</h3>
+							<div className="dim">
+								Sign in without a password on this device. Passkeys work only on the
+								address where they were registered.
+							</div>
+							{passkeyError !== null ? (
+								<div
+									role="alert"
+									dir="auto"
+									className="gw-error account-feedback"
+									data-testid="account-passkey-error"
+								>
+									{passkeyError}
+								</div>
+							) : null}
+							{passkeyDone !== null ? (
+								<div
+									className="gw-strip account-feedback"
+									role="status"
+									data-testid="account-passkey-success"
+								>
+									<span>{passkeyDone}</span>
+								</div>
+							) : null}
+							{passkeysLoading ? (
+								<div
+									className="dim account-feedback"
+									data-testid="account-passkeys-loading"
+								>
+									Loading passkeys…
+								</div>
+							) : passkeys === null ? null : passkeys.length === 0 ? (
+								<div
+									className="dim account-feedback"
+									data-testid="account-passkeys-empty"
+								>
+									No passkeys yet.
+								</div>
+							) : (
+								<div
+									className="card table-card"
+									style={{ padding: 0, marginTop: 12 }}
+								>
+									<table
+										className="mtbl account-passkey-table"
+										data-testid="account-passkeys-table"
+									>
+										<thead>
+											<tr>
+												<th>Name</th>
+												<th>Created</th>
+												<th>Address</th>
+												<th />
+											</tr>
+										</thead>
+										<tbody>
+											{passkeys.map((passkey) => {
+												const renaming = renameId === passkey.id;
+												const rowBusy =
+													passkeyBusy === `rename:${passkey.id}` ||
+													passkeyBusy === `remove:${passkey.id}`;
+												return (
+													<tr
+														key={passkey.id}
+														data-testid={`account-passkey-${passkey.id}`}
+													>
+														<td>
+															{renaming ? (
+																<input
+																	className="gw-input"
+																	aria-label="Passkey name"
+																	value={renameName}
+																	onChange={(event) => {
+																		setRenameName(
+																			event.target.value,
+																		);
+																		setPasskeyError(null);
+																	}}
+																	onKeyDown={(event) => {
+																		if (event.key === "Enter") {
+																			event.preventDefault();
+																			saveRename();
+																		} else if (
+																			event.key === "Escape"
+																		) {
+																			event.preventDefault();
+																			setRenameId(null);
+																			setRenameName("");
+																		}
+																	}}
+																	disabled={passkeyBusy !== null}
+																	autoFocus
+																	data-testid={`account-passkey-rename-input-${passkey.id}`}
+																/>
+															) : (
+																<span
+																	data-testid={`account-passkey-name-${passkey.id}`}
+																>
+																	{passkey.name ?? "Passkey"}
+																</span>
+															)}
+														</td>
+														<td className="mono">
+															{passkey.created || "—"}
+														</td>
+														<td className="mono">
+															{passkey.rp_id || "—"}
+														</td>
+														<td>
+															<div className="row passkey-actions">
+																{renaming ? (
+																	<>
+																		<Button
+																			className="btn-sm"
+																			type="button"
+																			disabled={
+																				passkeyBusy !== null
+																			}
+																			aria-label={`Save passkey name for ${passkey.name ?? "passkey"}`}
+																			onClick={saveRename}
+																			data-testid={`account-passkey-rename-save-${passkey.id}`}
+																		>
+																			{rowBusy
+																				? "Saving…"
+																				: "Save"}
+																		</Button>
+																		<Button
+																			className="btn-sm"
+																			type="button"
+																			disabled={
+																				passkeyBusy !== null
+																			}
+																			onClick={() => {
+																				setRenameId(null);
+																				setRenameName("");
+																			}}
+																			data-testid={`account-passkey-rename-cancel-${passkey.id}`}
+																		>
+																			Cancel
+																		</Button>
+																	</>
+																) : (
+																	<>
+																		<Button
+																			className="btn-sm"
+																			type="button"
+																			disabled={
+																				passkeyBusy !== null
+																			}
+																			aria-label={`Rename ${passkey.name ?? "passkey"}`}
+																			onClick={() =>
+																				startRename(passkey)
+																			}
+																			data-testid={`account-passkey-rename-${passkey.id}`}
+																		>
+																			Rename
+																		</Button>
+																		<Button
+																			className="btn-sm"
+																			type="button"
+																			disabled={
+																				passkeyBusy !== null
+																			}
+																			aria-label={`Remove ${passkey.name ?? "passkey"}`}
+																			onClick={() =>
+																				removePasskey(
+																					passkey,
+																				)
+																			}
+																			data-testid={`account-passkey-remove-${passkey.id}`}
+																		>
+																			{passkeyBusy ===
+																			`remove:${passkey.id}`
+																				? "Removing…"
+																				: "Remove"}
+																		</Button>
+																	</>
+																)}
+															</div>
+														</td>
+													</tr>
+												);
+											})}
+										</tbody>
+									</table>
+								</div>
+							)}
+							<form
+								className="row account-passkey-add"
+								onSubmit={addPasskey}
+								noValidate
+								data-testid="account-passkey-form"
+							>
+								<input
+									className="gw-input"
+									aria-label="New passkey name"
+									placeholder="Passkey name (optional)"
+									value={newPasskeyName}
+									onChange={(event) => {
+										setNewPasskeyName(event.target.value);
+										setPasskeyError(null);
+										setPasskeyDone(null);
+									}}
+									disabled={passkeyBusy !== null}
+									data-testid="account-passkey-name-input"
+								/>
+								<Button
+									variant="primary"
+									className="btn-sm"
+									type="submit"
+									disabled={passkeyBusy !== null || passkeysLoading}
+									data-testid="account-passkey-add"
+								>
+									{passkeyBusy === "add" ? "Waiting for passkey…" : "Add passkey"}
+								</Button>
+							</form>
+						</div>
+					) : null}
 				</div>
 			</div>
 		</>

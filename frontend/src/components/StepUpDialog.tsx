@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { desktopBridge } from "../bridge";
-import { cancelStepUp, stepUpSnapshot, submitStepUp, subscribeStepUp } from "../stepUp";
+import { usePasskeysAvailable } from "../usePasskeysAvailable";
+import {
+	cancelStepUp,
+	stepUpSnapshot,
+	submitStepUp,
+	submitStepUpPasskey,
+	subscribeStepUp,
+} from "../stepUp";
 import { Button } from "./primitives";
 
 export function StepUpDialog() {
 	const state = useSyncExternalStore(subscribeStepUp, stepUpSnapshot);
+	const passkeysAvailable = usePasskeysAvailable();
 	const [password, setPassword] = useState("");
 	const [compact, setCompact] = useState(() => desktopBridge().layoutMode() === "compact");
 	const [touch, setTouch] = useState(false);
@@ -45,6 +53,7 @@ export function StepUpDialog() {
 	}, [state.open, state.busy]);
 
 	if (!state.open) return null;
+	const showPasskey = state.passkey && passkeysAvailable;
 
 	const cancel = (): void => {
 		if (state.busy) return;
@@ -62,7 +71,7 @@ export function StepUpDialog() {
 				data-testid="step-up-dialog"
 			>
 				<div className="pdlg-head">
-					<span id="step-up-title">Confirm your password</span>
+					<span id="step-up-title">Confirm it&apos;s you</span>
 				</div>
 				<form
 					onSubmit={(event) => {
@@ -73,7 +82,9 @@ export function StepUpDialog() {
 				>
 					<div className="pdlg-body">
 						<div className="dim">
-							This action needs a recent sign-in. Enter your password to continue.
+							{showPasskey
+								? "This action needs a recent sign-in. Enter your password or use a passkey."
+								: "This action needs a recent sign-in. Enter your password to continue."}
 						</div>
 						<div className="ob-field">
 							<label htmlFor="step-up-password">Password</label>
@@ -89,6 +100,17 @@ export function StepUpDialog() {
 								data-testid="step-up-password"
 							/>
 						</div>
+						{showPasskey ? (
+							<Button
+								type="button"
+								className="stepup-passkey"
+								disabled={state.busy}
+								onClick={() => void submitStepUpPasskey()}
+								data-testid="step-up-passkey"
+							>
+								{state.busy ? "Waiting for passkey…" : "Use a passkey instead"}
+							</Button>
+						) : null}
 						{state.error !== undefined ? (
 							<div
 								className="ob-err"

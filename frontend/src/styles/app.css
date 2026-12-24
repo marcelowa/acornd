@@ -2375,6 +2375,19 @@ button.chip:hover {
 	flex-direction: column;
 	gap: var(--space-2);
 }
+.ob-check {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-size: var(--text-ui);
+	color: var(--fg);
+	cursor: pointer;
+}
+.ob-check input[type="checkbox"] {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--accent);
+}
 .ob-field label,
 .ob-models-field label {
 	font-size: var(--text-meta);
@@ -2470,6 +2483,13 @@ button.chip:hover {
 }
 .ob-page.touch-targets .ob-toggle {
 	min-height: 44px;
+}
+.ob-page.touch-targets .ob-check {
+	min-height: 44px;
+}
+.ob-page.touch-targets .ob-check input[type="checkbox"] {
+	width: 20px;
+	height: 20px;
 }
 .ob-stack {
 	display: flex;
@@ -5066,7 +5086,13 @@ button.chip:hover {
 	min-height: 40px;
 	height: auto;
 }
+.stepup-dlg .stepup-passkey {
+	width: 100%;
+	min-height: 36px;
+	height: auto;
+}
 .stepup-dlg.stepup-touch .gw-input,
+.stepup-dlg.stepup-touch .stepup-passkey,
 .stepup-dlg.stepup-touch .pdlg-foot .btn {
 	min-height: 44px;
 	height: auto;
@@ -6160,6 +6186,25 @@ html.preview-fixture .think-copy {
 }
 .account-actions {
 	margin-top: var(--space-3);
+}
+.passkey-actions {
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.account-passkey-add {
+	margin-top: var(--space-3);
+	gap: var(--space-2);
+	flex-wrap: wrap;
+}
+.account-passkey-add .gw-input {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+.account-passkey-table .gw-input {
+	width: 100%;
+}
+.compact .compact-pane .passkey-actions {
+	justify-content: flex-start;
 }
 .account-feedback {
 	margin-top: var(--space-3);

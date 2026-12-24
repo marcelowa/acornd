@@ -19,6 +19,7 @@ async function freshGate(): Promise<{
 interface SessionPhase {
 	mode: "setup" | "signedout" | "signedin";
 	linkError?: { status: number; message: string } | undefined;
+	passkeyError?: { status: number; message: string } | undefined;
 }
 
 interface FetchCall {
@@ -92,6 +93,85 @@ function installGatewayFetch(phase: SessionPhase): FetchCall[] {
 				phase.mode = "signedin";
 				return json(session());
 			}
+			if (url === "/api/session/passkey/begin" && method === "POST") {
+				return json({
+					ceremony: "login-ceremony",
+					publicKey: { challenge: "AQID", rpId: window.location.hostname },
+				});
+			}
+			if (url === "/api/session/passkey/finish" && method === "POST") {
+				if (phase.passkeyError !== undefined) {
+					return text(phase.passkeyError.message, phase.passkeyError.status);
+				}
+				phase.mode = "signedin";
+				return json(session());
+			}
+			if (url === "/api/setup/claim/passkey/begin" && method === "POST") {
+				return json({
+					publicKey: {
+						challenge: "AQID",
+						rp: { name: "acornd" },
+						user: {
+							id: "AQID",
+							name: typeof body.email === "string" ? body.email : "ada@example.com",
+							displayName: typeof body.name === "string" ? body.name : "Ada",
+						},
+						pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+					},
+				});
+			}
+			if (url === "/api/setup/claim/passkey/finish" && method === "POST") {
+				const normalized = String(body.code ?? "")
+					.toUpperCase()
+					.replace(/[-\s#]/g, "");
+				if (normalized !== "K7QM2XPD") return text("wrong setup code", 401);
+				if (
+					typeof body.password === "string" &&
+					body.password !== "" &&
+					body.password.length < 12
+				) {
+					return text("password must be at least 12 characters", 400);
+				}
+				if (body.password === undefined && body.credential === undefined) {
+					return text("a person needs a password or a passkey", 400);
+				}
+				phase.mode = "signedin";
+				return json({
+					email: typeof body.email === "string" ? body.email : "",
+					name: typeof body.name === "string" ? body.name : "",
+				});
+			}
+			if (url === "/api/links/redeem/passkey/begin" && method === "POST") {
+				return json({
+					publicKey: {
+						challenge: "AQID",
+						rp: { name: "acornd", id: window.location.hostname },
+						user: {
+							id: "AQID",
+							name: "invited@example.com",
+							displayName: "Invited",
+						},
+						pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+					},
+				});
+			}
+			if (url === "/api/links/redeem/passkey/finish" && method === "POST") {
+				if (phase.linkError !== undefined) {
+					return text(phase.linkError.message, phase.linkError.status);
+				}
+				if (body.token === "WRONG-TOKEN-2345" || body.token === "") {
+					return text("this link is not valid: ask the admin for a new one", 401);
+				}
+				if (
+					typeof body.password === "string" &&
+					body.password !== "" &&
+					body.password.length < 12
+				) {
+					return text("password must be at least 12 characters", 400);
+				}
+				phase.mode = "signedin";
+				return json(session());
+			}
 			if (url === "/api/session/token" && method === "POST") {
 				if (body.secret !== "install-token") return text("wrong secret", 401);
 				phase.mode = "signedin";
@@ -122,10 +202,45 @@ beforeEach(() => {
 afterEach(() => {
 	vi.unstubAllGlobals();
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
+	Reflect.deleteProperty(window, "isSecureContext");
+	Reflect.deleteProperty(navigator, "credentials");
 	window.history.replaceState({}, "", "/");
 	Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
 	Reflect.deleteProperty(window, "matchMedia");
 });
+
+function bytes(...values: number[]): ArrayBuffer {
+	return new Uint8Array(values).buffer;
+}
+
+function setPasskeyBrowser(): { create: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn> } {
+	Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+	vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+	const create = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytes(1, 2, 3),
+		type: "public-key",
+		response: { clientDataJSON: bytes(4), attestationObject: bytes(5) },
+		getClientExtensionResults: () => ({}),
+	}));
+	const get = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytes(1, 2, 3),
+		type: "public-key",
+		response: {
+			clientDataJSON: bytes(4),
+			authenticatorData: bytes(5),
+			signature: bytes(6),
+			userHandle: bytes(7),
+		},
+		getClientExtensionResults: () => ({}),
+	}));
+	Object.defineProperty(navigator, "credentials", {
+		configurable: true,
+		value: { create, get },
+	});
+	return { create, get };
+}
 
 describe("web session gate", () => {
 	it("signs in with email and password as the primary form", async () => {
@@ -454,5 +569,194 @@ describe("web session gate", () => {
 		const gate = await screen.findByTestId("web-session-gate");
 		expect(gate.closest(".compact")).toBeNull();
 		expect(gate).not.toHaveClass("touch-targets");
+	});
+});
+
+describe("web session gate passkeys", () => {
+	it("hides every passkey control when WebAuthn is unavailable", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+		expect(screen.queryByTestId("web-sign-in-passkey")).not.toBeInTheDocument();
+		expect(screen.getByTestId("web-sign-in-submit")).toBeInTheDocument();
+	});
+
+	it("signs in with a passkey and shows a cancelled prompt clearly", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		const calls = installGatewayFetch(phase);
+		const { get } = setPasskeyBrowser();
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		const button = await screen.findByTestId("web-sign-in-passkey");
+		expect(screen.getByTestId("web-sign-in-submit")).toBeInTheDocument();
+		get.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+		await user.click(button);
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
+			"that passkey prompt was cancelled or was not allowed",
+		);
+		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
+		await user.click(button);
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+		expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+			"GET /api/session",
+			"POST /api/session/passkey/begin",
+			"POST /api/session/passkey/begin",
+			"POST /api/session/passkey/finish",
+		]);
+		const finish = calls.find((call) => call.url === "/api/session/passkey/finish");
+		expect(finish?.body).toMatchObject({
+			ceremony: "login-ceremony",
+			client: "web",
+			credential: {
+				id: "AQID",
+				rawId: "AQID",
+				type: "public-key",
+			},
+		});
+	});
+
+	it("claims an install with a passkey only and omits password from the finish body", async () => {
+		const phase: SessionPhase = { mode: "setup" };
+		const calls = installGatewayFetch(phase);
+		setPasskeyBrowser();
+		window.history.replaceState({}, "", "/setup#K7QM2XPD");
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await screen.findByTestId("web-claim-passkey");
+		await user.type(screen.getByLabelText("Admin email"), "ada@example.com");
+		await user.type(screen.getByLabelText("Name"), "Ada");
+		await user.click(screen.getByLabelText("Add a passkey"));
+		await user.type(screen.getByLabelText("Passkey name"), "Laptop");
+		await user.click(screen.getByTestId("web-claim-submit"));
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+		expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+			"GET /api/session",
+			"POST /api/setup/claim/passkey/begin",
+			"POST /api/setup/claim/passkey/finish",
+			"GET /api/session",
+		]);
+		const begin = calls.find((call) => call.url === "/api/setup/claim/passkey/begin");
+		expect(begin?.body).toEqual({
+			code: "K7QM2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+		});
+		const finish = calls.find((call) => call.url === "/api/setup/claim/passkey/finish");
+		expect(finish?.body).not.toHaveProperty("password");
+		expect(finish?.body).toMatchObject({
+			code: "K7QM2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+			passkey_name: "Laptop",
+			client: "web",
+			credential: { id: "AQID" },
+		});
+	});
+
+	it("accepts an invite with both a password and a passkey", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		const calls = installGatewayFetch(phase);
+		setPasskeyBrowser();
+		window.history.replaceState({}, "", "/invite#ABCDEFGH23456789");
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await screen.findByTestId("web-invite-passkey");
+		await user.type(screen.getByLabelText("Password"), "a fresh long password");
+		await user.click(screen.getByLabelText("Add a passkey"));
+		await user.click(screen.getByTestId("web-invite-submit"));
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+		const finish = calls.find((call) => call.url === "/api/links/redeem/passkey/finish");
+		expect(finish?.body).toMatchObject({
+			token: "ABCDEFGH23456789",
+			password: "a fresh long password",
+			client: "web",
+			credential: { id: "AQID" },
+		});
+		expect(calls.some((call) => call.url === "/api/links/redeem")).toBe(false);
+	});
+
+	it("resets with a passkey only and keeps a server refusal on the gate", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		const calls = installGatewayFetch(phase);
+		setPasskeyBrowser();
+		window.history.replaceState({}, "", "/reset#JKMNPRSTUVWXYZ23");
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await screen.findByTestId("web-reset-passkey");
+		await user.click(screen.getByLabelText("Add a passkey"));
+		phase.linkError = {
+			status: 400,
+			message: "that passkey could not be verified: try again",
+		};
+		await user.click(screen.getByTestId("web-reset-submit"));
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
+			"that passkey could not be verified: try again",
+		);
+		const finish = calls.find((call) => call.url === "/api/links/redeem/passkey/finish");
+		expect(finish?.body).not.toHaveProperty("password");
+		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
+
+		phase.linkError = undefined;
+		await user.click(screen.getByTestId("web-reset-submit"));
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+	});
+
+	it("shows passkey controls in compact touch layout", async () => {
+		Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: (query: string) => ({
+				matches:
+					query === "(pointer: coarse)" ||
+					query === "(any-pointer: coarse)" ||
+					query === "(hover: none)",
+				media: query,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => true,
+			}),
+		});
+		const phase: SessionPhase = { mode: "signedout" };
+		installGatewayFetch(phase);
+		setPasskeyBrowser();
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		const gate = await screen.findByTestId("web-session-gate");
+		expect(gate.closest(".compact.compact-onboarding")).not.toBeNull();
+		expect(gate).toHaveClass("touch-targets");
+		expect(await screen.findByTestId("web-sign-in-passkey")).toBeInTheDocument();
 	});
 });

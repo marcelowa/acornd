@@ -3,6 +3,7 @@ import { desktopBridge, errorSentence } from "../bridge";
 import type { InputCapabilities, LayoutMode, SessionInfo } from "../bridge";
 import { defaultInputCapabilities } from "../capabilities";
 import { linkTokenFromLocation } from "../onboardingData";
+import { usePasskeysAvailable } from "../usePasskeysAvailable";
 import { Button } from "../components/primitives";
 
 type GateState = "busy" | "setup" | "signin" | "app";
@@ -66,11 +67,78 @@ function GateFrame({
 	return layout === "compact" ? <div className="compact compact-onboarding">{page}</div> : page;
 }
 
+function passkeySetupOptions(
+	password: string,
+	passkeyName: string,
+): { password?: string; passkeyName?: string } {
+	const name = passkeyName.trim();
+	return {
+		...(password === "" ? {} : { password }),
+		...(name === "" ? {} : { passkeyName: name }),
+	};
+}
+
+function PasskeySetupFields({
+	prefix,
+	available,
+	checked,
+	name,
+	disabled,
+	onCheckedChange,
+	onNameChange,
+}: {
+	prefix: string;
+	available: boolean;
+	checked: boolean;
+	name: string;
+	disabled: boolean;
+	onCheckedChange: (checked: boolean) => void;
+	onNameChange: (name: string) => void;
+}): ReactNode {
+	if (!available) return null;
+	return (
+		<>
+			<label className="ob-check">
+				<input
+					type="checkbox"
+					checked={checked}
+					onChange={(event) => onCheckedChange(event.target.checked)}
+					disabled={disabled}
+					data-testid={`${prefix}-passkey`}
+				/>
+				<span>Add a passkey</span>
+			</label>
+			<div className="ob-meta">
+				Use a passkey on this device. It needs HTTPS or localhost.
+			</div>
+			{checked ? (
+				<div className="ob-field">
+					<label htmlFor={`${prefix}-passkey-name`}>Passkey name</label>
+					<input
+						id={`${prefix}-passkey-name`}
+						className="ob-input"
+						value={name}
+						placeholder="This laptop"
+						onChange={(event) => onNameChange(event.target.value)}
+						autoComplete="off"
+						disabled={disabled}
+						data-testid={`${prefix}-passkey-name`}
+					/>
+				</div>
+			) : null}
+		</>
+	);
+}
+
 export function WebSessionGate({ children }: { children: ReactNode }): ReactNode {
 	const page = gatePageOf(window.location.pathname);
 	const [session, setSession] = useState<SessionInfo | undefined>(undefined);
 	const [failure, setFailure] = useState<string | undefined>(undefined);
-	const [busy, setBusy] = useState(false);
+	const [busyAction, setBusyAction] = useState<string | null>(null);
+	const busy = busyAction !== null;
+	const passkeysAvailable = usePasskeysAvailable();
+	const [usePasskey, setUsePasskey] = useState(false);
+	const [passkeyName, setPasskeyName] = useState("");
 	const [claimCode, setClaimCode] = useState(() =>
 		page === "setup" ? linkTokenFromLocation(window.location.search, window.location.hash) : "",
 	);
@@ -152,7 +220,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 		void desktopBridge()
 			.onSessionLost(() => {
 				if (!alive) return;
-				setBusy(false);
+				setBusyAction(null);
 				setSession({
 					setup: false,
 					email: "",
@@ -185,16 +253,26 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 	const claim = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
-		setBusy(true);
+		setBusyAction("claim");
 		setFailure(undefined);
 		try {
-			const info = await desktopBridge().claimGateway(
-				window.location.origin,
-				claimCode.trim(),
-				email.trim(),
-				name.trim(),
-				password,
-			);
+			const bridge = desktopBridge();
+			const info =
+				usePasskey && passkeysAvailable
+					? await bridge.claimGatewayPasskey(
+							window.location.origin,
+							claimCode.trim(),
+							email.trim(),
+							name.trim(),
+							passkeySetupOptions(password, passkeyName),
+						)
+					: await bridge.claimGateway(
+							window.location.origin,
+							claimCode.trim(),
+							email.trim(),
+							name.trim(),
+							password,
+						);
 			clearTokenFromAddress(false);
 			let next: SessionInfo;
 			try {
@@ -211,30 +289,39 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 		} catch (caught) {
 			setFailure(errorSentence(caught));
 		} finally {
-			setBusy(false);
+			setBusyAction(null);
 		}
 	};
 
 	const redeem = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
-		setBusy(true);
+		setBusyAction("redeem");
 		setFailure(undefined);
 		try {
-			const next = await desktopBridge().redeemLink(linkToken.trim(), linkPassword);
+			const bridge = desktopBridge();
+			const next =
+				usePasskey && passkeysAvailable
+					? await bridge.redeemLinkPasskey(linkToken.trim(), {
+							...(linkPassword === "" ? {} : { password: linkPassword }),
+							...(passkeyName.trim() === ""
+								? {}
+								: { passkeyName: passkeyName.trim() }),
+						})
+					: await bridge.redeemLink(linkToken.trim(), linkPassword);
 			clearTokenFromAddress(true);
 			setSession(next);
 		} catch (caught) {
 			setFailure(errorSentence(caught));
 		} finally {
-			setBusy(false);
+			setBusyAction(null);
 		}
 	};
 
 	const signInPassword = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
-		setBusy(true);
+		setBusyAction("password");
 		setFailure(undefined);
 		try {
 			const next = await desktopBridge().signInPassword(email.trim(), password);
@@ -242,14 +329,28 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 		} catch (caught) {
 			setFailure(errorSentence(caught));
 		} finally {
-			setBusy(false);
+			setBusyAction(null);
+		}
+	};
+
+	const signInPasskey = async (): Promise<void> => {
+		if (busy) return;
+		setBusyAction("passkey");
+		setFailure(undefined);
+		try {
+			const next = await desktopBridge().signInPasskey();
+			setSession(next);
+		} catch (caught) {
+			setFailure(errorSentence(caught));
+		} finally {
+			setBusyAction(null);
 		}
 	};
 
 	const signInToken = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
-		setBusy(true);
+		setBusyAction("token");
 		setFailure(undefined);
 		try {
 			const next = await desktopBridge().signInToken(secret.trim());
@@ -257,7 +358,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 		} catch (caught) {
 			setFailure(errorSentence(caught));
 		} finally {
-			setBusy(false);
+			setBusyAction(null);
 		}
 	};
 
@@ -309,7 +410,26 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							data-testid={`web-${page}-password`}
 						/>
 					</div>
-					<div className="ob-meta">12 to 256 characters. A passphrase works.</div>
+					<div className="ob-meta">
+						{usePasskey && passkeysAvailable
+							? "Optional when you add a passkey. 12 to 256 characters when set."
+							: "12 to 256 characters. A passphrase works."}
+					</div>
+					<PasskeySetupFields
+						prefix={`web-${page}`}
+						available={passkeysAvailable}
+						checked={usePasskey}
+						name={passkeyName}
+						disabled={busy}
+						onCheckedChange={(checked) => {
+							setUsePasskey(checked);
+							setFailure(undefined);
+						}}
+						onNameChange={(value) => {
+							setPasskeyName(value);
+							setFailure(undefined);
+						}}
+					/>
 					{failure !== undefined ? (
 						<div
 							className="ob-err"
@@ -331,9 +451,13 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							? inviting
 								? "Joining…"
 								: "Resetting…"
-							: inviting
-								? "Join"
-								: "Reset password"}
+							: usePasskey && passkeysAvailable
+								? inviting
+									? "Join with passkey"
+									: "Reset with passkey"
+								: inviting
+									? "Join"
+									: "Reset password"}
 					</Button>
 				</form>
 			</GateFrame>
@@ -431,7 +555,26 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							data-testid="web-claim-password"
 						/>
 					</div>
-					<div className="ob-meta">12 to 256 characters. A passphrase works.</div>
+					<div className="ob-meta">
+						{usePasskey && passkeysAvailable
+							? "Optional when you add a passkey. 12 to 256 characters when set."
+							: "12 to 256 characters. A passphrase works."}
+					</div>
+					<PasskeySetupFields
+						prefix="web-claim"
+						available={passkeysAvailable}
+						checked={usePasskey}
+						name={passkeyName}
+						disabled={busy}
+						onCheckedChange={(checked) => {
+							setUsePasskey(checked);
+							setFailure(undefined);
+						}}
+						onNameChange={(value) => {
+							setPasskeyName(value);
+							setFailure(undefined);
+						}}
+					/>
 					<div className="ob-meta">
 						<code>acornd start</code> prints the setup code;{" "}
 						<code>acornd setup-code</code> prints it again.
@@ -453,7 +596,11 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 						disabled={busy}
 						data-testid="web-claim-submit"
 					>
-						{busy ? "Claiming…" : "Claim"}
+						{busy
+							? "Claiming…"
+							: usePasskey && passkeysAvailable
+								? "Claim with passkey"
+								: "Claim"}
 					</Button>
 				</form>
 			</GateFrame>
@@ -517,9 +664,20 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 						disabled={busy}
 						data-testid="web-sign-in-submit"
 					>
-						{busy ? "Signing in…" : "Sign in"}
+						{busyAction === "password" ? "Signing in…" : "Sign in"}
 					</Button>
 				</form>
+				{passkeysAvailable ? (
+					<Button
+						type="button"
+						className="ob-btn"
+						disabled={busy}
+						onClick={() => void signInPasskey()}
+						data-testid="web-sign-in-passkey"
+					>
+						{busyAction === "passkey" ? "Waiting for passkey…" : "Sign in with passkey"}
+					</Button>
+				) : null}
 				<div className="ob-alt">
 					<button
 						type="button"
@@ -569,7 +727,7 @@ export function WebSessionGate({ children }: { children: ReactNode }): ReactNode
 							disabled={busy}
 							data-testid="web-sign-in-token-submit"
 						>
-							{busy ? "Signing in…" : "Sign in with token"}
+							{busyAction === "token" ? "Signing in…" : "Sign in with token"}
 						</Button>
 					</form>
 				) : null}

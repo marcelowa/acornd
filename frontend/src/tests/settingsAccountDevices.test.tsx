@@ -1,12 +1,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BridgeError } from "../bridgeContract";
+import type { PreviewBridgeOptions } from "../bridgePreview";
 
-async function freshPanes() {
+async function freshPanes(options: PreviewBridgeOptions = { passkeysAvailable: true }) {
 	vi.resetModules();
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
 	const { createPreviewBridge } = await import("../bridgePreview");
-	const bridge = createPreviewBridge({ layout: "wide" });
+	const bridge = createPreviewBridge({ layout: "wide", ...options });
 	window.__ACORND_TEST_BRIDGE__ = bridge;
 	const [{ SettingsCacheProvider }, { RealAccountPane }, { RealDevicesPane }] = await Promise.all(
 		[
@@ -197,5 +199,108 @@ describe("Devices pane", () => {
 			"gateway: that session could not be ended",
 		);
 		expect(screen.getByTestId("device-row-dev-phone")).toBeInTheDocument();
+	});
+});
+
+describe("Account passkeys", () => {
+	it("lists, adds, renames and removes passkeys without showing key material", async () => {
+		const { bridge, RealAccountPane } = await freshPanes();
+		const listPasskeys = vi.spyOn(bridge, "listPasskeys");
+		const addPasskey = vi.spyOn(bridge, "addPasskey");
+		const renamePasskey = vi.spyOn(bridge, "renamePasskey");
+		const removePasskey = vi.spyOn(bridge, "removePasskey");
+		render(<RealAccountPane />);
+		const table = await screen.findByTestId("account-passkeys-table");
+		expect(table).toHaveTextContent("Laptop");
+		expect(table).toHaveTextContent("2026-12-01T10:00:00Z");
+		expect(table).toHaveTextContent("coding.tailed76ef.ts.net");
+		expect(table.textContent ?? "").not.toContain("credential");
+		expect(table.textContent ?? "").not.toContain("public_key");
+		expect(table.textContent ?? "").not.toContain("hash");
+		expect(listPasskeys).toHaveBeenCalledTimes(1);
+		const user = userEvent.setup();
+		await user.type(screen.getByTestId("account-passkey-name-input"), "Phone");
+		await user.click(screen.getByTestId("account-passkey-add"));
+		expect(await screen.findByText("Phone")).toBeInTheDocument();
+		expect(addPasskey).toHaveBeenCalledWith("Phone");
+		await user.click(screen.getByTestId("account-passkey-rename-pk-2"));
+		const renameInput = screen.getByTestId("account-passkey-rename-input-pk-2");
+		await user.clear(renameInput);
+		await user.type(renameInput, "Travel phone");
+		await user.click(screen.getByTestId("account-passkey-rename-save-pk-2"));
+		expect(await screen.findByText("Travel phone")).toBeInTheDocument();
+		expect(renamePasskey).toHaveBeenCalledWith("pk-2", "Travel phone");
+		await user.click(screen.getByTestId("account-passkey-remove-pk-2"));
+		await waitFor(() =>
+			expect(screen.queryByTestId("account-passkey-pk-2")).not.toBeInTheDocument(),
+		);
+		expect(removePasskey).toHaveBeenCalledWith("pk-2");
+		expect(screen.getByTestId("account-passkey-pk-laptop")).toBeInTheDocument();
+	});
+
+	it("shows the server refusal when the last credential cannot be removed", async () => {
+		const { bridge, RealAccountPane } = await freshPanes();
+		vi.spyOn(bridge, "removePasskey").mockRejectedValueOnce(
+			new Error("a person needs a password or a passkey"),
+		);
+		render(<RealAccountPane />);
+		await screen.findByTestId("account-passkeys-table");
+		const user = userEvent.setup();
+		await user.click(screen.getByTestId("account-passkey-remove-pk-laptop"));
+		expect(await screen.findByTestId("account-passkey-error")).toHaveTextContent(
+			"a person needs a password or a passkey",
+		);
+		expect(screen.getByTestId("account-passkey-pk-laptop")).toBeInTheDocument();
+	});
+
+	it("hides passkey management when the host cannot run WebAuthn", async () => {
+		const { RealAccountPane } = await freshPanes({ passkeysAvailable: false });
+		render(<RealAccountPane />);
+		expect(await screen.findByTestId("account-password-form")).toBeInTheDocument();
+		expect(screen.queryByTestId("account-passkeys")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("account-passkey-add")).not.toBeInTheDocument();
+	});
+
+	it("opens the step-up prompt for a sensitive passkey action and retries it once", async () => {
+		const { bridge, RealAccountPane } = await freshPanes();
+		const addPasskey = vi.spyOn(bridge, "addPasskey");
+		addPasskey.mockRejectedValueOnce(
+			new BridgeError("confirm your password to continue", {
+				status: 403,
+				code: "step_up_required",
+			}),
+		);
+		const verifySession = vi.spyOn(bridge, "verifySession");
+		const { StepUpDialog } = await import("../components/StepUpDialog");
+		render(
+			<>
+				<RealAccountPane />
+				<StepUpDialog />
+			</>,
+		);
+		await screen.findByTestId("account-passkeys-table");
+		const user = userEvent.setup();
+		await user.type(screen.getByTestId("account-passkey-name-input"), "Desk key");
+		await user.click(screen.getByTestId("account-passkey-add"));
+		expect(await screen.findByTestId("step-up-dialog")).toBeInTheDocument();
+		await user.type(screen.getByTestId("step-up-password"), "right password");
+		await user.click(screen.getByTestId("step-up-submit"));
+		expect(await screen.findByText("Desk key")).toBeInTheDocument();
+		expect(addPasskey).toHaveBeenCalledTimes(2);
+		expect(verifySession).toHaveBeenCalledWith("right password");
+	});
+
+	it("renders passkey controls in a compact pane", async () => {
+		const { RealAccountPane } = await freshPanes();
+		render(
+			<div className="compact">
+				<div className="compact-pane">
+					<RealAccountPane />
+				</div>
+			</div>,
+		);
+		expect(await screen.findByTestId("account-passkeys-table")).toBeVisible();
+		expect(screen.getByTestId("account-passkey-add")).toBeVisible();
+		expect(screen.getByTestId("account-passkey-rename-pk-laptop")).toBeVisible();
 	});
 });

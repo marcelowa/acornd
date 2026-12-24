@@ -30,6 +30,8 @@ function fakeBridge(
 		}>;
 		addPerson?: (...args: unknown[]) => Promise<unknown>;
 		verifySession?: (password: string) => Promise<SessionInfo>;
+		verifySessionPasskey?: () => Promise<SessionInfo>;
+		passkeysAvailable?: () => Promise<boolean>;
 	} = {},
 ): AppBridge {
 	return {
@@ -51,6 +53,10 @@ function fakeBridge(
 				}
 				return SIGNED_IN;
 			}),
+		...(overrides.verifySessionPasskey === undefined
+			? {}
+			: { verifySessionPasskey: overrides.verifySessionPasskey }),
+		passkeysAvailable: overrides.passkeysAvailable ?? (async () => false),
 		addPerson: overrides.addPerson ?? vi.fn(async () => ({ people: [] })),
 	} as unknown as AppBridge;
 }
@@ -195,6 +201,90 @@ describe("step-up dialog and bridge interception", () => {
 		expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument();
 	});
 
+	it("offers passkey verification and retries the action once after it succeeds", async () => {
+		const addPerson = vi
+			.fn<(...args: unknown[]) => Promise<unknown>>()
+			.mockRejectedValueOnce(stepUpError())
+			.mockResolvedValueOnce({ people: [{ email: "ana@example.com" }] });
+		const verifySession = vi.fn(async () => SIGNED_IN);
+		const verifySessionPasskey = vi.fn(async () => SIGNED_IN);
+		const raw = fakeBridge({
+			addPerson,
+			verifySession,
+			verifySessionPasskey,
+			passkeysAvailable: async () => true,
+		});
+		const { bridge, StepUpDialog } = await fresh(raw);
+		render(<StepUpDialog />);
+		const user = userEvent.setup();
+		const pending = bridge.addPerson({ email: "ana@example.com" });
+		await screen.findByTestId("step-up-dialog");
+		const passkey = await screen.findByTestId("step-up-passkey");
+		expect(screen.getByTestId("step-up-password")).toBeInTheDocument();
+		await user.click(passkey);
+		await expect(pending).resolves.toEqual({ people: [{ email: "ana@example.com" }] });
+		await waitFor(() => expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument());
+		expect(verifySessionPasskey).toHaveBeenCalledTimes(1);
+		expect(verifySession).not.toHaveBeenCalled();
+		expect(addPerson).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps the passkey prompt open on failure and falls back to the password", async () => {
+		const addPerson = vi
+			.fn<(...args: unknown[]) => Promise<unknown>>()
+			.mockRejectedValueOnce(stepUpError())
+			.mockResolvedValueOnce({ people: [] });
+		const verifySession = vi.fn(async () => SIGNED_IN);
+		const verifySessionPasskey = vi.fn(async () => {
+			throw new Error("that passkey was not right");
+		});
+		const raw = fakeBridge({
+			addPerson,
+			verifySession,
+			verifySessionPasskey,
+			passkeysAvailable: async () => true,
+		});
+		const { bridge, StepUpDialog } = await fresh(raw);
+		render(<StepUpDialog />);
+		const user = userEvent.setup();
+		const pending = bridge.addPerson({ email: "ana@example.com" });
+		await screen.findByTestId("step-up-dialog");
+		await user.click(await screen.findByTestId("step-up-passkey"));
+		expect(await screen.findByTestId("step-up-error")).toHaveTextContent(
+			"that passkey was not right",
+		);
+		expect(addPerson).toHaveBeenCalledTimes(1);
+		await user.type(screen.getByTestId("step-up-password"), "right password");
+		await user.click(screen.getByTestId("step-up-submit"));
+		await expect(pending).resolves.toEqual({ people: [] });
+		expect(verifySession).toHaveBeenCalledWith("right password");
+		expect(addPerson).toHaveBeenCalledTimes(2);
+	});
+
+	it("hides the passkey option when the host reports it unavailable", async () => {
+		const addPerson = vi
+			.fn<(...args: unknown[]) => Promise<unknown>>()
+			.mockRejectedValueOnce(stepUpError())
+			.mockResolvedValueOnce({ people: [] });
+		const verifySessionPasskey = vi.fn(async () => SIGNED_IN);
+		const raw = fakeBridge({
+			addPerson,
+			verifySessionPasskey,
+			passkeysAvailable: async () => false,
+		});
+		const { bridge, StepUpDialog } = await fresh(raw);
+		render(<StepUpDialog />);
+		const user = userEvent.setup();
+		const pending = bridge.addPerson({ email: "ana@example.com" });
+		await screen.findByTestId("step-up-dialog");
+		expect(screen.queryByTestId("step-up-passkey")).not.toBeInTheDocument();
+		expect(screen.getByTestId("step-up-password")).toBeInTheDocument();
+		await user.type(screen.getByTestId("step-up-password"), "right password");
+		await user.click(screen.getByTestId("step-up-submit"));
+		await expect(pending).resolves.toEqual({ people: [] });
+		expect(verifySessionPasskey).not.toHaveBeenCalled();
+	});
+
 	it("uses the compact sheet and touch targets when the host is compact and coarse", async () => {
 		const addPerson = vi
 			.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -203,6 +293,8 @@ describe("step-up dialog and bridge interception", () => {
 			addPerson,
 			layoutMode: () => "compact",
 			inputCapabilities: async () => ({ touch: true, hover: false, pointer: "coarse" }),
+			verifySessionPasskey: async () => SIGNED_IN,
+			passkeysAvailable: async () => true,
 		});
 		const { bridge, StepUpDialog } = await fresh(raw);
 		render(<StepUpDialog />);
@@ -211,6 +303,7 @@ describe("step-up dialog and bridge interception", () => {
 		const dialog = await screen.findByTestId("step-up-dialog");
 		expect(dialog).toHaveClass("pdlg-sheet");
 		expect(dialog).toHaveClass("stepup-touch");
+		expect(await screen.findByTestId("step-up-passkey")).toHaveClass("stepup-passkey");
 		fireEvent.keyDown(screen.getByTestId("step-up-password"), { key: "Escape" });
 		expect(await settled).toBeInstanceOf(Error);
 		expect(((await settled) as Error).message).toBe("that action was cancelled");

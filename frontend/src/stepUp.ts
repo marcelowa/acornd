@@ -4,6 +4,7 @@ export interface StepUpPromptState {
 	open: boolean;
 	busy: boolean;
 	error: string | undefined;
+	passkey: boolean;
 }
 
 interface StepUpWaiter {
@@ -11,9 +12,19 @@ interface StepUpWaiter {
 	reject: (error: unknown) => void;
 }
 
-let promptState: StepUpPromptState = { open: false, busy: false, error: undefined };
+interface StepUpVerifiers {
+	password: (password: string) => Promise<SessionInfo>;
+	passkey?: (() => Promise<SessionInfo>) | undefined;
+}
+
+let promptState: StepUpPromptState = {
+	open: false,
+	busy: false,
+	error: undefined,
+	passkey: false,
+};
 let waiters: StepUpWaiter[] = [];
-let verifier: ((password: string) => Promise<SessionInfo>) | null = null;
+let verifiers: StepUpVerifiers | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -48,10 +59,21 @@ export function isStepUpRequired(error: unknown): boolean {
 
 export function requestStepUp(
 	verifyPassword: (password: string) => Promise<SessionInfo>,
+	verifyPasskey?: (() => Promise<SessionInfo>) | undefined,
 ): Promise<void> {
-	if (verifier === null) verifier = verifyPassword;
+	if (verifiers === null) {
+		verifiers = {
+			password: verifyPassword,
+			...(verifyPasskey === undefined ? {} : { passkey: verifyPasskey }),
+		};
+	}
 	if (!promptState.open) {
-		promptState = { open: true, busy: false, error: undefined };
+		promptState = {
+			open: true,
+			busy: false,
+			error: undefined,
+			passkey: verifyPasskey !== undefined,
+		};
 		emit();
 	}
 	return new Promise((resolve, reject) => {
@@ -59,17 +81,16 @@ export function requestStepUp(
 	});
 }
 
-export async function submitStepUp(password: string): Promise<void> {
-	if (!promptState.open || promptState.busy || verifier === null) return;
-	const verify = verifier;
+async function finishStepUp(verify: () => Promise<SessionInfo>): Promise<void> {
+	if (!promptState.open || promptState.busy) return;
 	promptState = { ...promptState, busy: true, error: undefined };
 	emit();
 	try {
-		await verify(password);
+		await verify();
 		const settled = waiters;
 		waiters = [];
-		verifier = null;
-		promptState = { open: false, busy: false, error: undefined };
+		verifiers = null;
+		promptState = { open: false, busy: false, error: undefined, passkey: false };
 		emit();
 		for (const waiter of settled) waiter.resolve();
 	} catch (caught) {
@@ -78,12 +99,24 @@ export async function submitStepUp(password: string): Promise<void> {
 	}
 }
 
+export async function submitStepUp(password: string): Promise<void> {
+	if (!promptState.open || promptState.busy || verifiers === null) return;
+	const verify = verifiers.password;
+	await finishStepUp(() => verify(password));
+}
+
+export async function submitStepUpPasskey(): Promise<void> {
+	if (!promptState.open || promptState.busy || verifiers?.passkey === undefined) return;
+	const verify = verifiers.passkey;
+	await finishStepUp(verify);
+}
+
 export function cancelStepUp(): void {
 	if (!promptState.open || promptState.busy) return;
 	const settled = waiters;
 	waiters = [];
-	verifier = null;
-	promptState = { open: false, busy: false, error: undefined };
+	verifiers = null;
+	promptState = { open: false, busy: false, error: undefined, passkey: false };
 	emit();
 	const cancelled = new Error("that action was cancelled");
 	cancelled.name = "StepUpCancelledError";
@@ -92,6 +125,8 @@ export function cancelStepUp(): void {
 
 const SYNC_OR_SUBSCRIPTION_METHODS = new Set([
 	"verifySession",
+	"verifySessionPasskey",
+	"passkeysAvailable",
 	"layoutMode",
 	"onInputCapabilitiesChange",
 	"onLayoutChange",
@@ -120,7 +155,14 @@ export function withStepUp(bridge: AppBridge): AppBridge {
 					return await call.apply(target, args);
 				} catch (caught) {
 					if (!isStepUpRequired(caught)) throw caught;
-					await requestStepUp((password) => target.verifySession(password));
+					const verifyPasskey =
+						typeof target.verifySessionPasskey === "function"
+							? () => target.verifySessionPasskey()
+							: undefined;
+					await requestStepUp(
+						(password) => target.verifySession(password),
+						verifyPasskey,
+					);
 					return await call.apply(target, args);
 				}
 			};
