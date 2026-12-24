@@ -140,6 +140,25 @@ export interface FakeConversationEvent {
 	acornd?: unknown;
 }
 
+export type FakeSessionMethod =
+	| "signIn"
+	| "signInPassword"
+	| "signInPasskey"
+	| "signInToken"
+	| "verifySession"
+	| "verifySessionPasskey"
+	| "listSessions"
+	| "revokeSession"
+	| "signOutAll"
+	| "changePassword"
+	| "redeemLink"
+	| "redeemLinkPasskey"
+	| "listPasskeys"
+	| "addPasskey"
+	| "renamePasskey"
+	| "removePasskey"
+	| "signOut";
+
 export interface FakeSessionConfig {
 	setup?: boolean;
 	email?: string;
@@ -152,6 +171,8 @@ export interface FakeSessionConfig {
 	devices?: SessionDevice[] | undefined;
 	passkeys?: AccountPasskey[] | undefined;
 	passkeysAvailable?: boolean | undefined;
+	stepUpRequired?: boolean | undefined;
+	errors?: Partial<Record<FakeSessionMethod, string>> | undefined;
 }
 
 export interface FakeClaimErrors {
@@ -954,7 +975,10 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 	let sessionSetup = config.session.setup ?? false;
 	let sessionEmail = config.session.email ?? config.email;
 	let sessionSignedIn = config.session.signedIn ?? false;
-	let sessionVerified = sessionSignedIn;
+	let sessionVerified = sessionSignedIn && config.session.stepUpRequired !== true;
+	const sessionErrors: Partial<Record<FakeSessionMethod, string>> = {
+		...(config.session.errors ?? {}),
+	};
 	let sessionClaimed = config.session.claimed ?? false;
 	let sessionDevices: SessionDevice[] = clone(
 		config.session.devices ?? [
@@ -993,6 +1017,21 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 
 	function requireFakePasskeys(): void {
 		if (!passkeysAvailable) throw new Error("passkeys are not available on this host");
+	}
+
+	function failSession(method: FakeSessionMethod): void {
+		const message = sessionErrors[method];
+		if (message !== undefined) throw new Error(message);
+	}
+
+	function requireRecent(): void {
+		if (!sessionSignedIn || sessionVerified) return;
+		const error = new Error(
+			"confirm your password to continue: this action needs a recent sign-in",
+		) as Error & { status: number; code: string };
+		error.status = 403;
+		error.code = "step_up_required";
+		throw error;
 	}
 	const slashCommands: SlashCommand[] = clone(config.commands ?? []);
 
@@ -2173,7 +2212,12 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		if (sessionClaimed) {
 			throw new Error(config.claimErrors.alreadyClaimed);
 		}
-		if (code.trim() !== setupCode) {
+		const normalizeToken = (value: string): string =>
+			value
+				.trim()
+				.toUpperCase()
+				.replace(/[-#\s]/g, "");
+		if (normalizeToken(code) !== normalizeToken(setupCode)) {
 			throw new Error(config.claimErrors.wrongCode);
 		}
 		const adminEmail = email.trim();
@@ -2376,10 +2420,12 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
 			record("sign_in", { secret });
+			failSession("signIn");
 			return await acceptToken(secret);
 		},
 		async signInPassword(email: string, password: string): Promise<SessionInfo> {
 			record("sign_in_password", { email, password });
+			failSession("signInPassword");
 			const address = email.trim();
 			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
 				throw new Error(`"${address}" is not an email address`);
@@ -2395,6 +2441,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signInPasskey(): Promise<SessionInfo> {
 			record("sign_in_passkey");
+			failSession("signInPasskey");
 			requireFakePasskeys();
 			sessionSetup = false;
 			sessionSignedIn = true;
@@ -2404,10 +2451,12 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signInToken(secret: string): Promise<SessionInfo> {
 			record("sign_in_token", { secret });
+			failSession("signInToken");
 			return await acceptToken(secret);
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
 			record("verify_session", { password });
+			failSession("verifySession");
 			if (password === "") throw new Error("a password is required");
 			if (password.toLowerCase() === "wrong") {
 				throw new Error("that password was not right");
@@ -2417,16 +2466,19 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async verifySessionPasskey(): Promise<SessionInfo> {
 			record("verify_session_passkey");
+			failSession("verifySessionPasskey");
 			requireFakePasskeys();
 			sessionVerified = true;
 			return sessionDocument();
 		},
 		async listSessions(): Promise<SessionDevicesAnswer> {
 			record("session_devices");
+			failSession("listSessions");
 			return clone({ devices: sessionDevices });
 		},
 		async revokeSession(id: string): Promise<SessionDevicesAnswer> {
 			record("revoke_session", { id });
+			failSession("revokeSession");
 			const target = sessionDevices.find((device) => device.id === id);
 			if (target === undefined) throw new Error("no such session");
 			sessionDevices = sessionDevices.filter((device) => device.id !== id);
@@ -2439,6 +2491,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signOutAll(): Promise<SessionInfo> {
 			record("sign_out_all");
+			failSession("signOutAll");
 			sessionDevices = [];
 			sessionSignedIn = false;
 			sessionVerified = false;
@@ -2447,13 +2500,19 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async changePassword(password: string): Promise<SessionInfo> {
 			record("change_password", { password });
+			failSession("changePassword");
+			requireRecent();
 			if (password.length < 12) {
 				throw new Error("password must be at least 12 characters");
+			}
+			if (password.toLowerCase() === "password1234") {
+				throw new Error("choose a password that is not in the common-password list");
 			}
 			return sessionDocument();
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
 			record("redeem_link", { token, password });
+			failSession("redeemLink");
 			if (config.session.linkError !== undefined) throw new Error(config.session.linkError);
 			if (token.trim() === "") throw new Error("a link needs a token");
 			if (password.length < 12) throw new Error("password must be at least 12 characters");
@@ -2474,6 +2533,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			options?: PasskeyCredentialOptions,
 		): Promise<SessionInfo> {
 			record("redeem_link_passkey", { token, ...(options ?? {}) });
+			failSession("redeemLinkPasskey");
 			requireFakePasskeys();
 			if (config.session.linkError !== undefined) throw new Error(config.session.linkError);
 			if (token.trim() === "") throw new Error("a link needs a token");
@@ -2498,11 +2558,14 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async listPasskeys(): Promise<AccountPasskeysAnswer> {
 			record("account_passkeys");
+			failSession("listPasskeys");
 			requireFakePasskeys();
 			return clone({ passkeys: fakePasskeys });
 		},
 		async addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer> {
 			record("account_passkey_add", { passkey_name: passkeyName });
+			failSession("addPasskey");
+			requireRecent();
 			requireFakePasskeys();
 			const name = passkeyName?.trim() || "Passkey";
 			let id = `pk-${fakePasskeys.length + 1}`;
@@ -2520,6 +2583,8 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer> {
 			record("account_passkey_rename", { id, name });
+			failSession("renamePasskey");
+			requireRecent();
 			requireFakePasskeys();
 			const trimmed = name.trim();
 			if (trimmed === "") throw new Error("a passkey needs a name");
@@ -2533,6 +2598,8 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async removePasskey(id: string): Promise<AccountPasskeysAnswer> {
 			record("account_passkey_remove", { id });
+			failSession("removePasskey");
+			requireRecent();
 			requireFakePasskeys();
 			if (!fakePasskeys.some((passkey) => passkey.id === id)) {
 				throw new Error("that passkey is not on this account");
@@ -2542,6 +2609,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async signOut(): Promise<SessionInfo> {
 			record("sign_out");
+			failSession("signOut");
 			sessionSignedIn = false;
 			sessionVerified = false;
 			sessionEmail = "";
@@ -3596,6 +3664,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async addPerson(body: unknown): Promise<PersonLinkAnswer> {
 			record("add_person", { body });
+			requireRecent();
 			await s8Prepare("addPerson");
 			const input = asRecord(body) ?? {};
 			const email = s8Text(input.email).trim();
@@ -3621,6 +3690,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async createInviteLink(email: string): Promise<PersonLinkAnswer> {
 			record("create_invite_link", { email });
+			requireRecent();
 			await s8Prepare("createInviteLink");
 			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 			const person = s8FindPerson(email);
@@ -3629,6 +3699,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async createResetLink(email: string): Promise<PersonLinkAnswer> {
 			record("create_reset_link", { email });
+			requireRecent();
 			await s8Prepare("createResetLink");
 			const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 			const person = s8FindPerson(email);
@@ -3637,11 +3708,13 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
 			record("revoke_person_sessions", { email });
+			requireRecent();
 			await s8Prepare("revokePersonSessions");
 			return s8PeopleAnswer();
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
 			record("revoke_person", { email });
+			requireRecent();
 			await s8Prepare("revokePerson");
 			const person = s8FindPerson(email);
 			if (person !== undefined) {
@@ -3654,6 +3727,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async restorePerson(email: string): Promise<PeopleAnswer> {
 			record("restore_person", { email });
+			requireRecent();
 			await s8Prepare("restorePerson");
 			const person = s8FindPerson(email);
 			if (person !== undefined) {
@@ -3666,6 +3740,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async setPersonModels(email: string, models: string[]): Promise<PeopleAnswer> {
 			record("set_person_models", { email, models });
+			requireRecent();
 			await s8Prepare("setPersonModels");
 			const person = s8FindPerson(email);
 			if (person !== undefined) person.models = clone(models);
@@ -3673,6 +3748,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async setPersonCanCreate(email: string, canCreate: boolean): Promise<PeopleAnswer> {
 			record("set_person_can_create", { email, canCreate });
+			requireRecent();
 			await s8Prepare("setPersonCanCreate");
 			const person = s8FindPerson(email);
 			if (person !== undefined) person.can_create = canCreate;
@@ -4209,6 +4285,9 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			for (const handler of [...backHandlers]) handler();
 		},
 		emitSessionLost(): void {
+			sessionSignedIn = false;
+			sessionVerified = false;
+			sessionEmail = "";
 			for (const handler of [...sessionLostHandlers]) handler();
 		},
 		setLayout(mode: LayoutMode): void {
@@ -4327,6 +4406,10 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 				? {}
 				: { passkeys: options.session.passkeys }),
 			passkeysAvailable: options.session?.passkeysAvailable ?? kind !== "tauri",
+			...(options.session?.stepUpRequired === undefined
+				? {}
+				: { stepUpRequired: options.session.stepUpRequired }),
+			errors: { ...(options.session?.errors ?? {}) },
 		},
 		claimErrors: {
 			wrongCode:

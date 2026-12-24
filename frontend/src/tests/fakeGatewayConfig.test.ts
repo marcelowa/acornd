@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakeGatewayConfig, initFakeGateway } from "../../tests/journeys/fake-gateway";
+import { errorCode, errorStatus } from "../bridgeContract";
 import { defaultHostCapabilities, defaultInputCapabilities } from "../capabilities";
 
 afterEach(() => {
@@ -69,6 +70,48 @@ describe("fake gateway session and account parity", () => {
 			session: { passkeysAvailable: true },
 		});
 		expect(forced.session.passkeysAvailable).toBe(true);
+	});
+
+	it("simulates stale step-up, wrong sign-in, common password refusals and normalized claim codes", async () => {
+		initFakeGateway(
+			createFakeGatewayConfig({
+				kind: "web",
+				session: {
+					signedIn: true,
+					stepUpRequired: true,
+					errors: { signInPassword: "that email address and password do not match" },
+				},
+			}),
+		);
+		const bridge = window.__ACORND_TEST_BRIDGE__;
+		expect(bridge).toBeDefined();
+		if (bridge === undefined) return;
+		const denied = await bridge
+			.addPerson({ email: "ana@example.com" })
+			.catch((caught) => caught);
+		expect(errorCode(denied)).toBe("step_up_required");
+		expect(errorStatus(denied)).toBe(403);
+		await expect(bridge.verifySession("right password")).resolves.toMatchObject({
+			verified: true,
+		});
+		await expect(bridge.addPerson({ email: "ana@example.com" })).resolves.toMatchObject({
+			url: expect.stringContaining("/invite#"),
+		});
+		await expect(bridge.changePassword("password1234")).rejects.toThrow("common-password list");
+		await expect(
+			bridge.signInPassword("ada@example.com", "long enough password"),
+		).rejects.toThrow("do not match");
+		const claiming = createFakeGatewayConfig({ kind: "web", session: { setup: true } });
+		initFakeGateway(claiming);
+		await expect(
+			window.__ACORND_TEST_BRIDGE__?.claimGateway(
+				"https://coding.example.ts.net",
+				"k7qm 2xpd",
+				"ada@example.com",
+				"Ada",
+				"a long enough password",
+			),
+		).resolves.toMatchObject({ email: "ada@example.com" });
 	});
 });
 
