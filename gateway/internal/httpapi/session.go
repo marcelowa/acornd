@@ -37,7 +37,13 @@ func (s *Server) sessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/session/devices/{id}", s.sessionDeviceRevoke)
 	mux.HandleFunc("POST /api/session/sign-out-all", s.sessionSignOutAll)
 	mux.HandleFunc("POST /api/session/verify", s.sessionVerify)
+	mux.HandleFunc("POST /api/session/passkey/begin", s.sessionPasskeyBegin)
+	mux.HandleFunc("POST /api/session/passkey/finish", s.sessionPasskeyFinish)
+	mux.HandleFunc("POST /api/session/verify/passkey/begin", s.sessionVerifyPasskeyBegin)
+	mux.HandleFunc("POST /api/session/verify/passkey/finish", s.sessionVerifyPasskeyFinish)
 	mux.HandleFunc("POST /api/setup/claim", s.setupClaim)
+	mux.HandleFunc("POST /api/setup/claim/passkey/begin", s.setupClaimPasskeyBegin)
+	mux.HandleFunc("POST /api/setup/claim/passkey/finish", s.setupClaimPasskeyFinish)
 }
 
 // sessionState answers the sign-in screen's questions: setup mode, signed in, who, and whether the

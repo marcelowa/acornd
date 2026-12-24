@@ -57,6 +57,7 @@ func newConsole(t *testing.T) *console {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clock := &now
 	store.Now = func() time.Time { return *clock }
+	book.Now = func() time.Time { return *clock }
 	gate := Gate{
 		Door:     identity.Token{Dir: dir},
 		People:   book,

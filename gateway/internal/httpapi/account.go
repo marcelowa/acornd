@@ -11,6 +11,7 @@ import (
 
 func (s *Server) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account/password", s.sensitive(s.accountPassword))
+	s.accountPasskeyRoutes(mux)
 }
 
 // accountPassword replaces the password of the person making the request. It never changes their

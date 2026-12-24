@@ -25,6 +25,8 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 	// Redeeming an invite or reset link is what signs in a person who has no session yet, so this
 	// route reaches the handler without a proof and does its own token check (plan D3).
 	mux.HandleFunc("POST /api/links/redeem", s.linkRedeem)
+	mux.HandleFunc("POST /api/links/redeem/passkey/begin", s.linkRedeemPasskeyBegin)
+	mux.HandleFunc("POST /api/links/redeem/passkey/finish", s.linkRedeemPasskeyFinish)
 }
 
 func newLinkAnswer(kind people.LinkKind, token string, expires time.Time) linkAnswer {
@@ -93,28 +95,38 @@ func (s *Server) linkRedeem(w http.ResponseWriter, r *http.Request) {
 	s.writeSession(w, control.Caller{Admin: person.Role == people.RoleAdmin, Email: person.Email}, record, raw)
 }
 
-// beginLinkRedeem applies the address limits and checks an invite or reset token read-only before
-// any expensive password work. The returned token is normalized for the locked redemption.
+// allowLinkRedeem applies the address limits and checks an invite or reset token read-only before
+// any expensive work. The returned token is normalized for the locked redemption.
+func (s *Server) allowLinkRedeem(w http.ResponseWriter, r *http.Request, token string) (string, people.Person, string, bool) {
+	address := s.clientAddress(r)
+	if !s.limitRequest(w, "redeem:"+address, limitLinkRedemption) {
+		return "", people.Person{}, "", false
+	}
+	codeKey := "code:" + address
+	if !s.settleFailure(w, codeKey) {
+		return "", people.Person{}, "", false
+	}
+	if s.gate.People == nil {
+		http.Error(w, "this install has no book of people yet", http.StatusConflict)
+		return "", people.Person{}, "", false
+	}
+	normalized := identity.NormalizeLinkToken(token)
+	person, _, err := s.gate.People.FindByLink(normalized)
+	if err != nil {
+		s.refuseLink(w, codeKey, err)
+		return "", people.Person{}, "", false
+	}
+	return normalized, person, codeKey, true
+}
+
+// beginLinkRedeem is the password redemption's token check, shared with passkey redemption.
 func (s *Server) beginLinkRedeem(w http.ResponseWriter, r *http.Request, body linkBody) (string, string, bool) {
 	token := body.Token
 	if strings.TrimSpace(token) == "" {
 		token = body.Code
 	}
-	address := s.clientAddress(r)
-	if !s.limitRequest(w, "redeem:"+address, limitLinkRedemption) {
-		return "", "", false
-	}
-	codeKey := "code:" + address
-	if !s.settleFailure(w, codeKey) {
-		return "", "", false
-	}
-	if s.gate.People == nil {
-		http.Error(w, "this install has no book of people yet", http.StatusConflict)
-		return "", "", false
-	}
-	normalized := identity.NormalizeLinkToken(token)
-	if _, _, err := s.gate.People.FindByLink(normalized); err != nil {
-		s.refuseLink(w, codeKey, err)
+	normalized, _, codeKey, ok := s.allowLinkRedeem(w, r, token)
+	if !ok {
 		return "", "", false
 	}
 	return normalized, codeKey, true

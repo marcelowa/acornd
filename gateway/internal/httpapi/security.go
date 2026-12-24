@@ -29,7 +29,7 @@ func securityHeaders(next http.Handler) http.Handler {
 func credentialRoute(path string) bool {
 	return path == "/api/session" ||
 		strings.HasPrefix(path, "/api/session/") ||
-		path == "/api/setup/claim" ||
-		path == "/api/links/redeem" ||
+		strings.HasPrefix(path, "/api/setup/claim") ||
+		strings.HasPrefix(path, "/api/links/redeem") ||
 		strings.HasPrefix(path, "/api/account/")
 }

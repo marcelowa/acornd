@@ -30,6 +30,10 @@ type Server struct {
 	// uses 64 MiB and two threads, so two hashes fit this install's memory and CPU budget while
 	// excess requests answer 429 instead of piling up work behind a slow login (plan D4/D7).
 	argon chan struct{}
+	// challenges holds pending passkey ceremonies for five minutes with the server's clock. A
+	// token-keyed entry covers claim/invite/reset registration; login, step-up and account use a
+	// random ceremony id the client returns on finish (plan D4).
+	challenges *passkeyChallenges
 	// restart is how a press replaces this process with itself, keeping the argv and the environment it was
 	// started with: the update tier's exec, for a different reason (ADR 0036 §6). It is a field rather than a
 	// call straight into that tier so a test can press the button without the test process becoming a console.
@@ -138,6 +142,9 @@ func (s *Server) initRuntime() {
 	}
 	if s.argon == nil {
 		s.argon = make(chan struct{}, argonConcurrency)
+	}
+	if s.challenges == nil {
+		s.challenges = newPasskeyChallenges(s.now, maxPasskeyChallenges)
 	}
 }
 
@@ -377,16 +384,27 @@ func decode(w http.ResponseWriter, r *http.Request, out any) bool {
 // is far past an email, name and password; a streamed megabyte of JSON is a denial of service
 // rather than a longer password (plan D7).
 func decodeCredential(w http.ResponseWriter, r *http.Request, out any) bool {
-	if r.ContentLength > credentialBodyLimit {
+	return decodeBodyLimit(w, r, out, credentialBodyLimit)
+}
+
+// decodePasskey reads a passkey finish body. Attestation certificates and public keys push a
+// registration response well past the 4 KiB password limit, so this route gets 64 KiB while
+// password and session endpoints stay small (plan D7).
+func decodePasskey(w http.ResponseWriter, r *http.Request, out any) bool {
+	return decodeBodyLimit(w, r, out, passkeyBodyLimit)
+}
+
+func decodeBodyLimit(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	if r.ContentLength > limit {
 		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
 		return false
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, credentialBodyLimit+1))
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		http.Error(w, "cannot read body", http.StatusBadRequest)
 		return false
 	}
-	if len(body) > credentialBodyLimit {
+	if int64(len(body)) > limit {
 		http.Error(w, "request body is too large", http.StatusRequestEntityTooLarge)
 		return false
 	}
