@@ -35,7 +35,7 @@ import { WideShell } from "./shells/WideShell";
 import { CompactShell } from "./shells/CompactShell";
 import { useConsoleController } from "./consoleController";
 import { activeGateway, useGatewayStore } from "./gateways";
-import { useThemePreference } from "./preferences";
+import { useThemePreference, type ThemePreference } from "./preferences";
 import { useUpdates } from "./useUpdates";
 import { ReleasePage } from "./views/ReleaseScreen";
 import { SettingsCacheProvider } from "./settings/settingsCache";
@@ -168,6 +168,7 @@ function sameTarget(left: RouteTarget, right: RouteTarget): boolean {
 
 export function App() {
 	const bridgeKind = desktopBridge().kind;
+	const themePreference = useThemePreference();
 	useEffect(() => {
 		if (bridgeKind !== "web") return;
 		if (document.fonts !== undefined) {
@@ -182,7 +183,7 @@ export function App() {
 		return (
 			<>
 				<WebSessionGate>
-					<AppBody />
+					<AppBody themePreference={themePreference} />
 				</WebSessionGate>
 				<StepUpDialog />
 			</>
@@ -204,14 +205,13 @@ export function App() {
 	}
 	return (
 		<>
-			<AppBody />
+			<AppBody themePreference={themePreference} />
 			<StepUpDialog />
 		</>
 	);
 }
 
-function AppBody() {
-	const themePreference = useThemePreference();
+function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 	const theme = themePreference.theme;
 	const toggleTheme = themePreference.toggleTheme;
 	const params = new URLSearchParams(window.location.search);
