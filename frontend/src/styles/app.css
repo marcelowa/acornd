@@ -5008,6 +5008,7 @@ button.chip:hover {
 	top: auto;
 	transform: none;
 	width: auto;
+	max-width: none;
 	max-height: 86dvh;
 	z-index: 41;
 	border-radius: 22px 22px 0 0;
