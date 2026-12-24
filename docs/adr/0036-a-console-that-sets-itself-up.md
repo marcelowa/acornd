@@ -1,6 +1,6 @@
 # ADR 0036 — The console sets itself up, and the run manages itself
 
-Status: accepted (2026-11-01); the Access door, identity overrides and people reconcile are superseded (amended 2026-12-23)
+Status: accepted (2026-11-01); the Access door, identity overrides and people reconcile are superseded (amended 2026-12-23); the setup code shape, signed owner cookie and Access session are superseded by [ADR 0044](0044-own-login-and-sessions.md) (amended 2026-12-24)
 Date: 2026-11-01
 
 ## Context
@@ -190,3 +190,24 @@ reconcile. Under the own-login plan (D1, and the ADR 0033 amendment above):
   follows remote.json. `remote check` expects the public hostname to answer as this acornd, not a
   Cloudflare Access redirect. Claiming the install, the setup code, the loopback default with remote
   access configured and the self-restart for the tunnel remain.
+
+## Amendment (2026-12-24): own login replaces the owner cookie and Access session
+
+[ADR 0044](0044-own-login-and-sessions.md) supersedes these parts of this ADR:
+
+- **Setup code shape and link.** The code is a 16-character Crockford base32 token shown in four
+  groups of four, with a `/setup#<token>` fragment link and a POST-only redemption. The old
+  eight-character code file and old `/setup?code=` links still work. Claiming now asks for a
+  name, email and password (optionally a passkey), not only a name and email.
+- **Owner cookie.** The signed 30-day cookie is gone. Login creates an opaque device session in
+  `sessions.json` (only its SHA-256 hash is stored); the host-only `acornd_session` cookie is
+  `HttpOnly`, `SameSite=Lax`, `Secure` only over TLS, and lasts 180 days of inactivity, sliding
+  with renewal below 90 days. Old signed cookies are refused once.
+- **Access door and monthly session.** `remote.json` holds only the tunnel setup and tunnel token;
+  `ACORND_IDENTITY*` is ignored; the Cloudflare Access assertion, group, reconciler and monthly
+  Access session are gone. The only proofs are the acornd device cookie and the install token.
+
+What stands: `start`, `stop`, `restart` and `status` as a run rather than a service; the setup code
+file and `setup-code` command as the way to claim a fresh install; the printed URL and code; the
+loopback listener with remote access configured; self-starting the tunnel from the Remote screen;
+and no boot supervisor or crash restart.

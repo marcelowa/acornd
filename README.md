@@ -8,11 +8,13 @@ One Go binary serves the console, starts a worker for each workspace, and keeps 
 The worker is a small TypeScript process, run by bun. Each workspace has its own worker, its own
 storage, and its own sandbox.
 
-- **Local.** No account and no cloud service. Keys, history, and settings stay in `~/.acornd`.
+- **Local.** Keys, history, and settings stay in `~/.acornd`; accounts live in the install, and no
+  cloud service is required.
 - **Sandboxed.** Commands and file access run in a small virtual machine or a bubblewrap sandbox.
 - **Many workspaces.** A workspace is a folder with its own agents, skills, commands, rules, and
   history.
-- **People and rooms.** Invite people, give each a personal workspace, and share rooms with guests.
+- **People and rooms.** Invite people with one-time links, give each a personal workspace, and
+  share rooms with guests.
 - **Remote access.** An optional Cloudflare Tunnel carries a browser to the console; acornd is the only login.
 - **Linux and macOS**, on amd64 and arm64.
 
@@ -34,12 +36,15 @@ The script:
 - checks its checksum
 - puts it in `~/.acornd/bin` and on `PATH`
 - runs `acornd setup --yes`, which does the steps this machine allows without a password
-- starts the console in the background and prints the address to open
+- starts the console in the background and prints the claim link and grouped setup code
 
-The address looks like `http://<host>:7777/setup?code=…`. Open it and enter a name and an email.
-The code proves you started the machine. From then on the install is yours. Until somebody claims
-it, the console refuses everything except the setup form. `acornd setup-code` prints the code
-again until the install is claimed.
+The printed link looks like `http://<host>:7777/setup#<code>` and the same token is printed in four
+groups of four (`ABCD-EFGH-JKMN-PQRS`). Open the link, or type the code, and enter your name, email
+and a password (12 to 256 characters; optionally add a passkey on HTTPS or `localhost`). The code
+proves you started the machine. From then on the install is yours. Until somebody claims it, the
+console refuses everything except the claim and sign-in pages. `acornd setup-code` prints the link
+and code again until the install is claimed; `--rotate` replaces the code and `--disable` removes
+it. Old eight-character setup codes and old `/setup?code=…` links still work.
 
 Flags: `--dir DIR`, `--version TAG`, `--no-start`, `--no-setup`.
 
@@ -54,7 +59,7 @@ local address:
 
 ```bash
 ssh -L 7777:127.0.0.1:7777 user@machine
-# then open http://localhost:7777/setup?code=…
+# then open http://localhost:7777/setup#…
 ```
 
 The same tunnel is the way in when the console was started with `acornd start --host 127.0.0.1`.
@@ -104,11 +109,12 @@ sandbox with a network can start while it is in force. Machines that ship no suc
 
 The console shows a **Getting started** card until these steps are answered:
 
-1. Claim the install with the code the start command printed.
+1. Claim the install with the `/setup#` link or code `acornd start` printed, choosing a password or
+   passkey.
 2. **Settings > Providers**: paste a provider key, then tick the models this install may use.
 3. **Settings > General > Defaults**: choose the model a new conversation starts with.
-4. Optional: **Settings > Remote** to put the console behind Cloudflare.
-5. Optional: **Settings > People** to invite others.
+4. Optional: **Settings > Remote** to put the console behind Cloudflare Tunnel.
+5. Optional: **Settings > People** to invite others with a one-time link.
 
 A new install allows no model until the admin ticks it. The list of allowed models binds
 everyone, the admin included.
@@ -280,13 +286,36 @@ client.
 
 ### People and rooms
 
-- The first person to claim the install is the admin.
-- The admin invites people by address, sets the models each may use, and says who may lead a room.
-- Each person gets a personal workspace named after their address.
-- A room has one owner and its guests. The owner invites, removes, and forgets. A guest may leave.
+- The first person to claim the install is the admin. `acornd people claim you@example.com` also
+  names the admin from the command line; that admin has no credential until they sign in with the
+  install token (`acornd token`) as break-glass and set a password or passkey in **Settings >
+  Account**.
+- The admin manages people. There is no self-signup and acornd sends no mail. Adding a person, or
+  pressing **Create invite link**, shows a one-time `/invite#<code>` link and four-group code once
+  (valid 24 hours and stored only as a hash). Send it yourself.
+- An invite sets the person's password or passkey, activates them, and creates their personal
+  workspace. **Create reset link** on an active person gives a 24-hour `/reset#` link; redeeming
+  it replaces their credentials, signs out every device, and starts a fresh session without
+  changing email or role.
+- Passwords are 12 to 256 characters; passphrases and Unicode are allowed and no symbols are
+  forced. Login is email plus password or a passkey. Passkeys need HTTPS or `localhost` on a
+  hostname, work only on the address where they were registered, and are unavailable in the
+  desktop app; password and install token login remain first-class.
+- Every device gets its own session, lasting 180 days of inactivity and renewing while used.
+  **Settings > Devices** lists devices and revokes one or signs out all; **Settings > Account**
+  changes your password and manages passkeys. Reset and person removal sign out all of that
+  person's devices.
+- Sensitive changes (people, links, account credentials, remote apply/enable, update
+  apply/restart/rollback, workspace create/update/remove) ask for your password or passkey again
+  when the last confirmation was over 15 minutes ago. Normal use never prompts.
+- Revoking a person clears their credentials, link and sessions; restoring returns them to invited
+  so you send a fresh invite. A person with no credential is marked in **Settings > People**.
+- Each person gets a personal workspace named after their address. A room has one owner and its
+  guests. The owner invites, removes, and forgets. A guest may leave.
 - A guest can prompt, steer, stop, and compact. A guest cannot create, fork, hide, rename, reset,
   or change the model.
-- The same list is in the terminal: `acornd people`.
+- The admin sets the models each person may use and whether a member may lead a room. The same
+  list is in the terminal: `acornd people`; revoking there also ends their sessions.
 
 ### Remote access
 
@@ -310,9 +339,9 @@ application, no redirect to a Cloudflare login, and no assertion header. **Check
 outside expects the public hostname to answer as this acornd (200, or its own 401), and reports a
 redirect to Cloudflare Access as a failure. It needs no API token.
 
-People sign in with their acornd account. The LAN address stops answering while the tunnel is on.
-Without a tunnel the console still listens as it did before, and the same acornd login protects it; an
-address is never proof.
+People sign in with their acornd account: email and password, or a passkey on the HTTPS hostname.
+The LAN address stops answering while the tunnel is on. Without a tunnel the console still listens
+as it did before, and the same acornd login protects it; an address is never proof.
 
 Without a tunnel, listen on 127.0.0.1 only and use SSH:
 
@@ -322,10 +351,35 @@ ssh -L 7777:127.0.0.1:7777 desktop
 # then browse http://localhost:7777
 ```
 
-A script can call the API with `Authorization: Bearer $(acornd token)`. A browser signs in with the
-install token, the setup code on a fresh install, or an acornd account, and gets a long-lived session
-cookie that page scripts cannot read. The token is a 0600 file in the install folder, read per request,
-so a rotation takes effect at once.
+A script can call the API with `Authorization: Bearer $(acornd token)`. A browser signs in with
+email and password, a passkey on HTTPS or localhost, the setup code on a fresh install, or the
+install token as break-glass, and gets a host-only `HttpOnly`, `SameSite=Lax` session cookie that
+page scripts cannot read. Sessions last 180 days of inactivity, slide while used, and are stored
+hashed in `sessions.json`; `Secure` is set over TLS. The token is a 0600 file in the install folder,
+read per request, so a rotation takes effect at once and does not end device sessions. Old signed
+cookies are refused once and require a sign-in.
+
+### Desktop and mobile
+
+- **Web** is served by the gateway and signs in with the session cookie (client label `web`).
+- **Desktop** (Tauri) logs in with an acornd password, an invite/reset link, or the install token as
+  break-glass. The gateway returns a device session cookie; the app stores its value in the OS
+  keychain under service `dev.acornd.console.session` with key `session:<gateway id>` and sends it
+  as `Cookie: acornd_session=…`. It does not store or send the install token as the normal
+  credential. Old unsigned builds stored the install token under `gateway:<id>` in
+  `dev.acornd.console`; those items are never read or deleted, so after upgrading one sign-in is
+  needed (this also avoids a macOS keychain password prompt).
+- Desktop reports passkeys unavailable because its Tauri origin and Rust HTTP path cannot complete
+  WebAuthn. Password and install token login remain first-class there.
+- **Mobile** loads the gateway frontend in its WebView (client label `mobile`) and keeps the
+  session cookie across close; sign-out or 401 clears only the browser session and keeps the saved
+  gateway address.
+- **macOS signing:** release and pull-request builds sign with a stable self-signed certificate when
+  three GitHub Actions secrets exist (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+  `APPLE_SIGNING_IDENTITY`); no Apple Developer Program account is needed. Builds are not notarized
+  and Gatekeeper still warns on first open (right-click, Open). The stable identity keeps the
+  keychain trusted across launches and updates; local Mac builds need the same certificate in the
+  login keychain. See `docs/engineering/builds.md`.
 
 ### Models and providers
 
@@ -363,16 +417,16 @@ Every command answers `-h`. `acornd` with no arguments lists them.
 | `restart` | Start it again with the arguments it was started with. |
 | `status` | Is it running, where, and since when. |
 | `setup` | Check this machine, and make it able to run sandboxes. |
-| `setup-code` | Print, rotate, or remove the code that claims a fresh install. |
+| `setup-code` | Print the claim link and grouped code, rotate, or remove the code that claims a fresh install. |
 | `doctor` | Report what the sandbox engines can do here. Changes nothing. |
 | `support` | Preview or collect a redacted bundle for a bug report. Local file; no upload. |
 | `workspace` | List, add, forget, and purge workspaces. |
 | `secret` | List, add, show, rotate, and remove secrets. |
 | `provider` | List, add, and remove model provider keys. |
 | `model` | List or choose the default model. |
-| `people` | Who may use this install, and what they may do. |
+| `people` | Who may use this install, what they may do, and end their sessions. |
 | `remote` | The Cloudflare Tunnel that carries a browser to this console. |
-| `token` | Print the token that proves you own this install. |
+| `token` | Print the install token for the CLI or admin break-glass login. |
 | `update` | Check for a release, and install it. |
 | `version` | Print the running version. |
 
@@ -459,12 +513,13 @@ The install folder is `~/.acornd` by default (`--data-dir`, `ACORND_DATA_DIR`). 
 | `bin/acornd` | The binary, when the install script put it there. |
 | `credentials.json` | Provider keys. 0600. |
 | `secrets.json` | Tool secrets. 0600. |
-| `people.json` | Who may use the install, and what they may do. |
-| `remote.json` | Tunnel setup and the tunnel token. 0600. Holds no Cloudflare API token. |
+| `people.json` | Who may use the install, roles and states, password hashes, passkeys, and one active link hash. 0600. |
+| `sessions.json` | Device sessions: token hashes, client, label, and timestamps. 0600. |
+| `remote.json` | Tunnel setup and the tunnel token. 0600. Holds no Cloudflare API token or Access ids; old files are cleaned on apply. |
 | `settings.json` | Install defaults and the allowed models. |
 | `workspaces.json` | The workspace registry. |
-| `token` | The install token. 0600. |
-| `setup-code` | The claim code, until somebody claims the install. 0600. |
+| `token` | The install token for the CLI and admin break-glass login. 0600. |
+| `setup-code` | The plaintext claim code, shown in four groups, until somebody claims, rotates or disables it. 0600. Old eight-character codes still work. |
 | `run.json` | The recorded run: pid, arguments, address, start time. |
 | `acornd.log` | Output of a detached run. |
 | `tools/bun-1.5.0/` | The pinned bun. |

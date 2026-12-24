@@ -14,7 +14,13 @@ Three programs make one install:
 
 `desktop/` wraps the same view in Tauri: the desktop shell talks to the gateway through
 `bridgeTauri` and `acornd-core`; the mobile shell loads the gateway-served frontend at the
-gateway origin with the web bridge plus native Tauri commands (ADR 0043).
+gateway origin with the web bridge plus native Tauri commands (ADR 0043). Desktop logs in with a
+password, link or install token and stores the returned session cookie in the OS keychain service
+`dev.acornd.console.session` under `session:<gateway id>`; old unsigned-build `gateway:<id>` items in
+`dev.acornd.console` are never read or deleted. Desktop sends client `desktop` and reports passkeys
+unavailable. Mobile sends client `mobile` and keeps its WebView session cookie across close. Web
+sends `web`. macOS builds sign with a stable self-signed certificate from three GitHub secrets and
+are not notarized (Gatekeeper warning remains; see `docs/engineering/builds.md`).
 
 ADR 0002 has the original layer table. Its HTTP table is v0; this file is current.
 
@@ -23,11 +29,11 @@ ADR 0002 has the original layer table. Its HTTP table is v0; this file is curren
 | Layer | Where | Job |
 |---|---|---|
 | UI | `frontend/src` | Draws state, sends intents through `AppBridge`. Only bridge implementations call `fetch` or Tauri commands. |
-| Edge | `gateway/internal/httpapi` | Turns HTTP into calls on `control`. Auth, routes, the SSE stream. Does not know what an engine is (ADR 0032). |
+| Edge | `gateway/internal/httpapi` | Turns HTTP into calls on `control`. Auth (session cookie or install token), step-up, links, passkeys, People/account routes, the SSE stream. Does not know what an engine is (ADR 0032, ADR 0044). |
 | Domain | `gateway/internal/control` | Workspaces, conversations, defaults, secrets, the worker's life. The only package that knows both the edge's needs and the engines (G17). |
 | Engines | `gateway/internal/sandbox` and `sandbox/bwrap`, `sandbox/youki`, `sandbox/microsandbox` | Make, start and stop the sandbox a worker runs in (ADR 0012). |
 | Worker | `worker/src` | One harness over one storage. Runs the agent loop and its tools inside the sandbox. |
-| Leaves | `identity`, `people`, `vault`, `remote`, `cloudflared`, `update`, `support`, `ready`, `secretsproxy`, `supervise`, `netns`, `layout`, `protocol` | Each does one thing and imports almost nothing. |
+| Leaves | `identity`, `people`, `sessions`, `vault`, `remote`, `cloudflared`, `update`, `support`, `ready`, `secretsproxy`, `supervise`, `netns`, `layout`, `protocol` | Each does one thing and imports almost nothing. `identity` holds the token, setup code, password/link-token helpers and passkey WebAuthn helpers; `people` holds the book, credentials and link hashes; `sessions` holds device session records over `layout`. |
 
 `gateway/cmd/acornd` is the one binary: flags, wiring, the command line (`start`, `setup`,
 `doctor`, `workspace`, ...). It is the only place allowed to import every layer.
@@ -47,8 +53,9 @@ Adding a row or an entry is a decision. Write the reason in the row.
 
 ## State in `~/.acornd`
 
-`internal/layout` owns every file name in the install folder (ADR 0041). No other package spells
-one. It also owns the two tools a writer needs:
+`internal/layout` owns the shared install-folder paths (ADR 0041), including `Sessions(install)`
+for `sessions.json`; the install token and setup-code file names live beside `identity`'s code.
+`layout` also owns the two tools a writer needs:
 
 - `layout.Lock(path)`: an exclusive `flock` on `path + ".lock"`, held across one read-modify-write.
   It waits at most `layout.LockBudget` (2 s), then fails and names the file. `layout.LockShared` is
@@ -61,8 +68,11 @@ one. It also owns the two tools a writer needs:
 | `workspaces.json` | which workspaces exist, where | `control.Registry.Change`; the gateway and `acornd workspace` both call it | `layout.Lock` |
 | `settings.json` (install, and one per workspace state folder) | default model, thinking, agent, provider models | `control.ChangeDefaults`; the console and `acornd model` | `layout.Lock` |
 | `secrets.json` | the vault (ADR 0021) | `internal/vault` | `layout.Lock` / `layout.LockShared` |
-| `people.json` | who may use the install (ADR 0032) | `internal/people` | `layout.Lock` |
-| `remote.json` | tunnel request and token (ADR 0033) | `internal/remote` | `layout.WriteFile`, no lock |
+| `people.json` | who may use the install, roles/states, password hashes, passkeys, and one active invite/reset link hash with expiry (ADR 0032, ADR 0044) | `internal/people` | `layout.Lock` + `layout.WriteFile` |
+| `sessions.json` | device sessions: email, token hash, client, label, created, last_seen, expires_at, verified_at; 0600 (ADR 0044) | `internal/sessions` | `layout.Lock` + `layout.WriteFile` |
+| `remote.json` | tunnel desired/state and the tunnel token; no Cloudflare API token or Access ids (ADR 0033, ADR 0044). Old Access fields load only so the next apply can clean them | `internal/remote` | `layout.WriteFile`, no lock |
+| `token` | install token for the CLI and admin break-glass login; 0600 | `internal/identity` | atomic temp file rename |
+| `setup-code` | plaintext claim code until claimed, rotated or disabled; 0600; old 8-character file accepted | `internal/identity` | atomic temp file rename |
 | `update.json` | self-update settings (ADR 0019) | `internal/update` | none (`os.WriteFile`) |
 | `config.json` | install-wide config, mounted read-only into every sandbox (ADR 0014) | acornd never creates it | — |
 | `session.sqlite` in `layout.State` | a workspace's conversations | the worker | the worker's storage |
@@ -75,6 +85,66 @@ a change another process made meanwhile. Do not write those two files any other 
 Lock order inside `control` (comments in `workspaces.go` and `hub.go`): the registry file's lock,
 then `Workspaces.mu`, then a `Control`'s `mu`, then the update hub's `mu`. Never the reverse.
 `lockorder_test.go` holds one of these edges.
+
+## Who may call the console
+
+The gate has three modes (`open`, `setup`, `door`). A fresh install with no admin is in `setup`
+mode: its pages and the public sign-in, claim, link-redemption and passkey begin/finish routes
+answer; every other API request gets `401 setup required` with `X-Acornd-Setup: 1`; proofs still
+reach the rest. Once an admin exists every request needs a proof. The only proofs are the install
+token in `Authorization: Bearer` (or the token break-glass POST body) and the `acornd_session`
+device cookie. Loopback and forwarded headers are never proof. The old Access assertion door,
+`ACORND_IDENTITY*` overrides and people reconciler are gone (ADR 0044).
+
+Every session request hashes the cookie token, looks it up in `sessions.json`, checks expiry and
+loads the person through `people.Admit` read-only. Revocation, reset, removal and role changes
+therefore apply on the next request. The person's `last_seen` changes only at login or redemption.
+Sessions slide for 180 days of inactivity, touch at most once per hour, renew the cookie's
+`Max-Age` when under 90 days remain, keep at most 20 per user (dropping that user's least recently
+used only), and survive restarts in `sessions.json`. Cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`,
+no `Domain`, `Secure` only over TLS. Old signed cookies are refused once.
+
+Sensitive routes sit behind a 15-minute step-up window (`sensitive` in `httpapi`): people/link/
+person-session mutations, own account password/passkeys, remote apply/enable, update apply/restart/
+rollback, and workspace create/update/remove. A stale session gets `403` JSON
+`{"error":"step_up_required",...}`; `POST /api/session/verify` with password or passkey updates
+`verified_at` on the same session. Install-token proofs count as verified; normal use never prompts.
+
+Claim, invite and reset share one 16-character Crockford base32 token in a URL fragment
+(`/setup#`, `/invite#`, `/reset#`) or typed, POSTed in the body and never consumed by GET. Claim
+stays plaintext in `setup-code` until claimed; invite and reset are SHA-256 hashes with 24-hour
+expiry in `people.json`; redemption writes the credential and consumes the link atomically under
+`layout.Lock`. Invite activates and creates the personal workspace; reset replaces credentials,
+revokes all that person's sessions and starts one fresh session without changing email or role.
+People API views carry only metadata (`has_password`, safe passkey views, open link kind/expiry).
+No mail and no self-signup; email is the typed, unverified login name.
+
+Passwords are argon2id PHC strings (time 4, 64 MiB, threads 2, 16-byte salt, 32-byte key; 12–256
+characters, bundled common-password refusal, no trim/normalize, dummy hash for unknown accounts,
+rehash on login). At most two hashes run at once; excess gets 429. Rate limits live in memory with
+an injected clock (5 wrong password/passkey per account, 20 failed logins / 60 requests / 5 wrong
+codes / 10 redemptions per address, 5 step-up failures per account), with growing pauses capped at
+24h and 429 `Retry-After`; IPv6 keys by /64; `CF-Connecting-IP` is trusted only for loopback when
+`remote.json` is configured. Baseline headers are `Referrer-Policy: no-referrer`,
+`X-Content-Type-Options: nosniff` and a same-origin CSP with `frame-ancestors 'none'`; no CORS.
+Credential bodies cap at 4 KiB, passkey finish bodies at 64 KiB. The install folder stays out of
+every sandbox mount.
+
+Passkeys use `github.com/go-webauthn/webauthn` v0.18.2 (tests virtualwebauthn v1.0.5) through
+`identity` helpers and `httpapi` routes. The relying party comes from `Origin` plus `Host`; HTTPS or
+`http://localhost` on a hostname only; discoverable login and step-up require UV and resident keys;
+challenges live five minutes in memory with the injected clock, keyed by a random ceremony id or by
+the token hash for claim/invite/reset, and are consumed once (even on failure). `people.Passkey`
+stores the raw WebAuthn flags byte and sign count; a clone warning (counter rollback) is refused,
+zero counters stay valid for synced passkeys, and the view id is base64url(sha256(credential id)).
+The last credential cannot be removed without a password; reset clears old passkeys. Desktop
+reports passkeys unavailable because the Tauri origin and Rust HTTP path cannot complete WebAuthn.
+
+Cloudflare is exposure only: `remote` applies the tunnel, its ingress and CNAME with two scopes,
+uses the API token for that call and drops it, keeps only tunnel setup and token in `remote.json`,
+cleans recorded legacy Access app/policy/group on the next apply or prints one manual dashboard
+step, and checks that the public URL answers as this acornd (200 or 401), not an Access 302. There
+is no boot or people-write reconciler.
 
 ## The wire
 
@@ -125,7 +195,11 @@ One module per engine implements `SandboxEngine`: `microsandbox.ts`, `bwrap.ts`,
 `frontend/` is the single React/Vite view for every host. `frontend/src/bridgeContract.ts` is
 the `AppBridge` contract: `bridgeWeb.ts` talks to the gateway with same-origin fetch, cookies
 and SSE (browser and the Tauri mobile webview), `bridgeTauri.ts` uses Tauri invoke/events on
-desktop, and `bridgePreview.ts` serves fixtures.
+desktop, and `bridgePreview.ts` serves fixtures. `WebSessionGate` handles claim, email/password
+and passkey sign-in, invite/reset fragments, the install-token break-glass toggle and expired
+sessions; `StepUpDialog` opens on `403 step_up_required` and retries once; Settings has People
+(links and end sessions), Account (password and passkeys) and Devices panes. Passkey controls hide
+on hosts where WebAuthn is unavailable, including desktop.
 Features read gateway state through `gatewayData.ts` and call bridges through the contract.
 `routes.ts` maps route targets to URLs and native windows, `commands.ts` owns actions and
 shortcut availability, and `shells/` renders the wide and compact shells over the shared

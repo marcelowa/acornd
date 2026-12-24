@@ -8,7 +8,9 @@ console shell. `design.md` and ADR-0016 still describe the shipped web UI.
 
 A desktop client for one or more acornd installs (gateways). The gateway and worker stay on the
 machine that runs them. The app talks to the active gateway over HTTP and SSE and keeps a
-client-side list of saved gateways, with each token in the Mac Keychain.
+client-side list of saved gateways, with each device session cookie in the Mac Keychain (service
+`dev.acornd.console.session`, key `session:<gateway id>`; ADR 0044). Old `gateway:<id>` install-token
+items in `dev.acornd.console` are never read or deleted.
 
 The operator is one technical person. The console must show: which session is working, what the
 model saw and did, what it cost, and how to step in (stop, steer, queue). Multi-user rooms and
@@ -93,15 +95,16 @@ One console window, `1440 × 900` at the desk.
     network and sandbox switches, members, support preview and bundle download, forget. Kind is
     shown from the stored record; no folder paths.
   - Settings window (⌘,): real Defaults scope chain (effective values and origins, install and
-    workspace edits), Models & providers, Agents with resolved layers, Secrets, People, Remote
-    access and Updates. Eight panes, left list, right detail.
+    workspace edits), Models & providers, Agents with resolved layers, Secrets, People, Account,
+    Devices, Remote access and Updates. Nine panes, left list, right detail.
   - Runs window (⌥⌘R): real running conversations across started workspaces from `GET /api/runs`
     (stored title, workspace, updated time, model, cost, tokens; no invented command, duration
     or history), workspace filter and search.
   - Gateways window: saved gateways on the left with active/offline states; detail with name,
-    address + Check, token stored in Keychain (Replace token…), signed-in email, Switch, Forget
-    gateway. Connect gateway… opens the form: name, address, token or setup code; errors keep the
-    server's 401 sentence or show `No answer from this address`. Setup opens the claim flow.
+    address + Check, session stored in Keychain (Replace token…), signed-in email, Switch, Forget
+    gateway. Connect gateway… opens the form: name, address, email/password, invite/reset code,
+    or install-token break-glass; errors keep the server's 401 sentence or show `No answer from
+    this address`. Setup opens the claim flow.
   - Command palette (⌘K): sessions, actions, workspaces; arrow keys, enter, esc.
   - Keyboard shortcuts sheet (⌘/).
   - Onboarding windows: Connect, Claim, Remote access, Connect a provider, Allow models.
@@ -137,12 +140,13 @@ One console window, `1440 × 900` at the desk.
 
 ## Journeys
 
-1. **First open.** Connect window asks for install address and a token or setup code.
-   `GET /api/session` answers setup, owner, email, signedIn. Setup true opens Claim; a claimed
-   install asks for a sign-in.
-2. **Claim (fresh install).** Setup code, admin email, name. `POST /api/setup/claim` records the
-   first admin, hands over rooms made before the claim, sets the cookie. The code stops working
-   once an admin exists.
+1. **First open.** Connect window asks for install address, then email/password, passkey where
+   available, or install-token break-glass. `GET /api/session` answers setup, email, signedIn,
+   verified. Setup true opens Claim; a claimed install asks for a sign-in.
+2. **Claim (fresh install).** Setup code, admin email, name, password (optionally a passkey on
+   HTTPS or localhost). `POST /api/setup/claim` records the first admin, hands over rooms made
+   before the claim, sets the 180-day device session cookie. The code stops working once an admin
+   exists.
 3. **Onboarding steps, all skippable after claim.**
    - Remote access: Cloudflare API token, `Check the token`, zone + hostname, `Make the tunnel`
      (`/api/remote/preview`, `/apply`), then `Open the door` (`/api/remote/enable`, restart).
@@ -183,13 +187,13 @@ Every action maps to an existing route:
 | Models and allowlist | `GET /api/providers/catalog`, `PUT /api/providers/allowlist`, `POST .../defaults/*` |
 | Workspaces | `GET/POST /api/workspaces`, `.../update`, `.../remove`, `.../members`, `.../support/*` |
 | Runs | `GET /api/runs` (running conversations across started workspaces) |
-| People | `GET/POST /api/people`, `.../revoke`, `.../restore`, `.../models` |
+| People | `GET/POST /api/people`, `.../invite`, `.../reset`, `.../sessions/revoke`, `.../revoke`, `.../restore`, `.../models`, `.../can_create` |
 | Secrets | `/api/secrets`, `/api/workspaces/{ws}/secrets`, rotate, delete |
 | Agents | `GET .../agents`, `POST .../agents/reload` |
 | Remote access | `GET /api/remote`, `POST .../preview`, `/apply`, `/enable`, `/check` |
 | Updates | `GET /api/update/status`, `POST /api/update/check`, `/apply`, `/restart`, `/rollback`, `/settings` |
-| Session | `GET/POST/DELETE /api/session`, `POST /api/setup/claim` |
-| Gateways | client-side saved list; token in Keychain; connect/check/switch calls `GET /api/session` then `POST /api/session`; switch opens the SSE stream on the active gateway |
+| Session | `GET/POST/DELETE /api/session`, `POST /api/session/token`, `POST /api/session/verify`, `/api/session/devices`, `/api/account/*`, `POST /api/setup/claim`, `POST /api/links/redeem` and passkey begin/finish routes |
+| Gateways | client-side saved list; session cookie in Keychain service `dev.acornd.console.session`; connect/check/switch calls `GET /api/session` then `POST /api/session`; switch opens the SSE stream on the active gateway |
 
 Not offered because the worker has no call for them: retry, edit, undo, rewind.
 
@@ -274,10 +278,12 @@ Why Tauri v2:
 - **Tokens are plain CSS custom properties.** The slate + teal table above lives in one
   `tokens.css`; dark and light are two blocks. No raw colours outside it.
 - **Rust core separate from the view.** `desktop/core` is a plain crate: gateway HTTP + SSE,
-  bearer token, parsed wire JSON. It tests against a loopback fake gateway with `cargo test`, and
-  the same crate compiles into the mobile app.
+  session cookie credentials, parsed wire JSON. It tests against a loopback fake gateway with
+  `cargo test`, and the same crate compiles into the mobile app.
 - **Native pieces come from Tauri plugins.** Notification, tray and menus; overlay titlebar keeps
-  native traffic lights. Later: stronghold/keychain for the install token.
+  native traffic lights. The device session token lives in the OS keychain service
+  `dev.acornd.console.session` under `session:<gateway id>`; old `gateway:<id>` install-token items
+  in `dev.acornd.console` are never read or deleted (ADR 0044).
 
 What it costs:
 
@@ -358,14 +364,17 @@ The transcript is the part that will change most, so it gets the narrowest seams
 
 ### The Rust shell
 
-- `desktop/core` is a plain crate: HTTP + SSE to the gateway (`reqwest` blocking), bearer token,
-  error mapping, parsed wire JSON. `snapshot` and `subscribe`; tests against a loopback fake
-  gateway with `cargo test`. The webview never holds the install token.
+- `desktop/core` is a plain crate: HTTP + SSE to the gateway (`reqwest` blocking), session
+  cookie credentials, error mapping, parsed wire JSON. `snapshot` and `subscribe`; tests against
+  a loopback fake gateway with `cargo test`. The webview never holds the install token or session
+  cookie.
 - `desktop/src-tauri` wires it to the view: Tauri commands and events (`snapshot`, `connect`,
   `subscribe`, `send`, `stop`, `fork`, `compact`, `hide`, `draft`, `set_agent`, ...). One command
   per route in the table above, no UI logic. Desktop-only menus and tray sit behind
   `#[cfg(desktop)]` so mobile builds use the same crate.
-- Stores the install address, token and last workspace in the OS keychain (Tauri plugin) later.
+- Stores the gateway list and active address in app config and each device session token in the
+  OS keychain service `dev.acornd.console.session` under `session:<gateway id>`; the install
+  token is only exchanged at login and never stored.
 - Wire contract tests decode the recorded gateway JSON fixtures in both Rust and TypeScript.
 
 ### Automated regression testing

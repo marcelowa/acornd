@@ -2,7 +2,8 @@
 
 Status: accepted (2026-10-30), built; the API token is stored (amended 2026-10-31); the door comes from
 `remote.json` and the environment is its override (amended by
-[ADR 0036](0036-a-console-that-sets-itself-up.md) §5); exposure-only and no Cloudflare Access (amended 2026-12-23)
+[ADR 0036](0036-a-console-that-sets-itself-up.md) §5); exposure-only and no Cloudflare Access (amended 2026-12-23;
+recorded in [ADR 0044](0044-own-login-and-sessions.md) 2026-12-24)
 Date: 2026-10-30
 
 ## Context
@@ -278,3 +279,14 @@ longer part of this install: no application, policy, group, identity provider, a
 
 The paragraph in §1 that says an install with people refuses a non-loopback `--host` still holds for a
 configured tunnel: cloudflared forwards to loopback, and an explicit non-loopback bind is refused.
+
+## Amendment (2026-12-24): recorded in ADR 0044
+
+[ADR 0044](0044-own-login-and-sessions.md) records the built decision behind the 2026-12-23 note.
+The Access application, policy, group and identity provider (§2), the stored Cloudflare API token
+and people-to-group reconciler (§3–§4), and the Access assertion and guarded-door check (§6–§8)
+are gone. What stands: the tunnel is the only listener and forwards to loopback; `remote apply`
+creates only the tunnel, ingress and proxied DNS record with the two scopes; the token is used for
+the apply and dropped; an old `remote.json` loads and the next apply cleans recorded Access
+resources or prints one manual dashboard step; and `remote check` expects this acornd's `200` or
+`401`, not an Access `302`.

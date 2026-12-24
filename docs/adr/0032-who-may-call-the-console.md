@@ -1,7 +1,9 @@
 # ADR 0032 — Who may call the console
 
 Status: accepted (2026-10-30), built; the install's `owner` and the room's `members` gain their
-final names and roles in [ADR 0034](0034-install-roles-and-room-roles.md)
+final names and roles in [ADR 0034](0034-install-roles-and-room-roles.md); the Access assertion door
+and the no-session/no-password rule are superseded by [ADR 0044](0044-own-login-and-sessions.md)
+(amended 2026-12-24)
 Date: 2026-10-30
 
 ## Context
@@ -341,3 +343,25 @@ The naming is the plan; each of these is a test that must exist before this is c
   comes first.
 - **Encryption at rest**, and therefore any claim about a person's history against the owner with
   the disk. Stated in decision 4 as a limit rather than implied.
+
+## Amendment (2026-12-24): own login and device sessions
+
+[ADR 0044](0044-own-login-and-sessions.md) records the settled design and the built work. These
+parts of this ADR are superseded:
+
+- The door proves an `acornd_session` device cookie (looked up by its SHA-256 hash in
+  `sessions.json`) or the install token. The Cloudflare Access assertion verifier and its two-door
+  identity seam are removed; old `ACORND_IDENTITY*` variables are ignored.
+- There is a session table, `sessions.json`, owned by `internal/sessions` over `internal/layout`.
+  Every request looks up the session and reads the person record without writing it, so revocation
+  and role changes still apply on the next request.
+- There are passwords (argon2id), passkeys, invite/reset links and the admin reset path. Email is
+  the login name typed by the admin and is not verified by mail. There is still no mail from
+  acornd, no self-signup and no Google/OIDC.
+- The install token stays the CLI proof and the admin break-glass login; rotating it does not end
+  device sessions.
+
+What still stands: a door is a proof and never an address (loopback included); `Origin`/host checks
+on state-changing requests; one install admin and members, one room owner and guests; personal
+workspaces and the admin's separation from other people's rooms; the model allowlist; speaker
+attribution; and `people.json` as the only list of who may come in.
