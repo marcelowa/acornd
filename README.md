@@ -301,6 +301,11 @@ client.
   forced. Login is email plus password or a passkey. Passkeys need HTTPS or `localhost` on a
   hostname, work only on the address where they were registered, and are unavailable in the
   desktop app; password and install token login remain first-class.
+- **Create a passkey** in a browser on the gateway's HTTPS or `localhost` hostname (not an IP):
+  sign in, open **Settings > Account**, type a name under **Passkeys**, press **Add passkey**,
+  and complete the system prompt; confirm your password first if the session asks for it. The
+  claim, invite and reset pages also offer **Add a passkey** while setting a first credential. The
+  desktop app hides passkey controls and its Account pane says to use this browser flow.
 - Every device gets its own session, lasting 180 days of inactivity and renewing while used.
   **Settings > Devices** lists devices and revokes one or signs out all; **Settings > Account**
   changes your password and manages passkeys. Reset and person removal sign out all of that
@@ -362,15 +367,19 @@ cookies are refused once and require a sign-in.
 ### Desktop and mobile
 
 - **Web** is served by the gateway and signs in with the session cookie (client label `web`).
-- **Desktop** (Tauri) logs in with an acornd password, an invite/reset link, or the install token as
-  break-glass. The gateway returns a device session cookie; the app stores its value in the OS
-  keychain under service `dev.acornd.console.session` with key `session:<gateway id>` and sends it
-  as `Cookie: acornd_session=…`. It does not store or send the install token as the normal
-  credential. Old unsigned builds stored the install token under `gateway:<id>` in
-  `dev.acornd.console`; those items are never read or deleted, so after upgrading one sign-in is
-  needed (this also avoids a macOS keychain password prompt).
-- Desktop reports passkeys unavailable because its Tauri origin and Rust HTTP path cannot complete
-  WebAuthn. Password and install token login remain first-class there.
+- **Desktop** (Tauri) signs in from the onboarding or Gateways connect screen with an acornd
+  email and password, or with an install token or setup code as break-glass (a setup code opens
+  Claim). The gateway returns a device session cookie; the app stores its value in the OS keychain
+  under service `dev.acornd.console.session` with key `session:<gateway id>` and sends it as
+  `Cookie: acornd_session=…`. It does not store or send the install token as the normal credential.
+  Old unsigned builds stored the install token under `gateway:<id>` in `dev.acornd.console`; those
+  items are never read or deleted, so after upgrading one sign-in is needed (this also avoids a
+  macOS keychain password prompt).
+- Desktop reports passkeys unavailable and hides passkey controls (the connect forms and Account
+  pane say so). A WebAuthn ceremony must run in the page's own secure origin with an HTTPS or
+  `localhost` hostname, while the desktop view runs from Tauri's custom protocol and talks to the
+  gateway through a Rust HTTP client that has no WebAuthn API. Password and install token login
+  remain first-class there; see `desktop/README.md` for the exact blocker and options.
 - **Mobile** loads the gateway frontend in its WebView (client label `mobile`) and keeps the
   session cookie across close; sign-out or 401 clears only the browser session and keeps the saved
   gateway address.
