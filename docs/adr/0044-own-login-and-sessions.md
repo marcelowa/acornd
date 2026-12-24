@@ -599,7 +599,8 @@ P17/P18/P20/P21/P54, U2/U4/U5/U9). The main suites:
 - **Per-person provider credentials, spend caps, or role changes.** ADR 0032/0034 decisions
   stand; the admin still spends one install key within the model allowlist.
 - **Desktop passkey support.** The Tauri origin and Rust HTTP path cannot complete WebAuthn;
-  passkeys stay web/mobile over HTTPS or localhost.
+  passkeys stay web/mobile over HTTPS or localhost. ADR 0045 later adds desktop passkey sign-in
+  through a short-lived browser handoff without changing this session model.
 - **More than one hostname, per-person hostnames, or Cloudflare Access.** Exposure remains one
   tunnel and one hostname, with acornd as the only login.
 - **A passwordless-only install or a permanent session.** Passwords remain first-class and

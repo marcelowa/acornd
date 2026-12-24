@@ -34,6 +34,8 @@ type Server struct {
 	// token-keyed entry covers claim/invite/reset registration; login, step-up and account use a
 	// random ceremony id the client returns on finish (plan D4).
 	challenges *passkeyChallenges
+	// handoffs holds pending desktop browser sign-ins and their hashed one-time codes (ADR 0045).
+	handoffs *handoffStore
 	// restart is how a press replaces this process with itself, keeping the argv and the environment it was
 	// started with: the update tier's exec, for a different reason (ADR 0036 §6). It is a field rather than a
 	// call straight into that tier so a test can press the button without the test process becoming a console.
@@ -145,6 +147,9 @@ func (s *Server) initRuntime() {
 	}
 	if s.challenges == nil {
 		s.challenges = newPasskeyChallenges(s.now, maxPasskeyChallenges)
+	}
+	if s.handoffs == nil {
+		s.handoffs = newHandoffStore(s.now, maxHandoffRequests)
 	}
 }
 
