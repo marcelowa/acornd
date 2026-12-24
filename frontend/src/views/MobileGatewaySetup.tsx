@@ -59,8 +59,12 @@ export function MobileGatewaySetup({
 			let saved: string | null = null;
 			try {
 				saved = await readSavedMobileGateway();
-			} catch {
-				saved = null;
+			} catch (caught) {
+				if (!alive) return;
+				console.error("acornd: could not read the saved gateway", caught);
+				setError(`Could not read the saved gateway: ${errorSentence(caught)}`);
+				setPhase({ kind: "setup" });
+				return;
 			}
 			if (!alive) return;
 			if (saved === null) {

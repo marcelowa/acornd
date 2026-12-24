@@ -38,13 +38,19 @@ export function gatewayStartUrl(origin: string): string {
 
 /**
  * Read the saved gateway origin through the async Tauri command. This runs off the Android main
- * thread; reading the file from a page-load callback on that thread deadlocked the UI.
+ * thread; reading the file from a page-load callback on that thread deadlocked the UI. A missing
+ * file returns null; a read or validation failure throws so the page can surface it instead of
+ * treating damage as a new install.
  */
 export async function readSavedMobileGateway(): Promise<string | null> {
-	const raw = await tauriInvoke<string | null>("mobile_gateway_get");
-	if (typeof raw !== "string") return null;
+	const raw = await tauriInvoke<unknown>("mobile_gateway_get");
+	if (raw === null) return null;
+	if (typeof raw !== "string") {
+		throw new Error("Gateway address in the saved file is invalid");
+	}
 	const parsed = normalizeGatewayOrigin(raw);
-	return parsed.ok ? parsed.origin : null;
+	if (!parsed.ok) throw new Error(parsed.error);
+	return parsed.origin;
 }
 
 /** Forget the saved gateway origin only after an explicit Change gateway action. */

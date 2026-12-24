@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
@@ -164,13 +165,25 @@ describe("mobile gateway setup page", () => {
 		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_clear", undefined);
 	});
 
-	it("falls back to setup when the saved gateway file cannot be read", async () => {
+	it("surfaces and logs a saved gateway read error instead of silently showing first run", async () => {
 		const Setup = await freshSetup();
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		tauriMocks.invoke.mockImplementation(async (command: string) => {
-			if (command === "mobile_gateway_get") throw new Error("cannot read saved gateway");
+			if (command === "mobile_gateway_get") {
+				throw new Error(
+					"cannot read /data/user/0/dev.acornd.console/files/mobile-gateway.json: expected value",
+				);
+			}
 			return undefined;
 		});
 		render(<Setup />);
 		expect(await screen.findByTestId("mobile-gateway-setup")).toBeInTheDocument();
+		expect(await screen.findByTestId("mobile-gateway-error")).toHaveTextContent(
+			"Could not read the saved gateway: cannot read /data/user/0/dev.acornd.console/files/mobile-gateway.json: expected value",
+		);
+		expect(errorLog).toHaveBeenCalledWith(
+			"acornd: could not read the saved gateway",
+			expect.any(Error),
+		);
 	});
 });

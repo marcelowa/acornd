@@ -1,11 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
-import { gatewayStartUrl, normalizeGatewayOrigin, probeMobileGateway } from "../mobileGateway";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	gatewayStartUrl,
+	normalizeGatewayOrigin,
+	probeMobileGateway,
+	readSavedMobileGateway,
+} from "../mobileGateway";
 import {
 	isTauriAssetLocation,
 	selectBridgeKind,
 	shouldShowMobileSetup,
 	shouldUseMobileGatewayBridge,
 } from "../tauriHost";
+
+const tauriMocks = vi.hoisted(() => ({
+	invoke: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauriMocks.invoke }));
+
+beforeEach(() => {
+	tauriMocks.invoke.mockReset();
+});
 
 describe("mobile gateway origin validation", () => {
 	it("keeps only a plain https origin", () => {
@@ -158,5 +173,27 @@ describe("mobile gateway reachability probe", () => {
 			vi.unstubAllGlobals();
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe("saved mobile gateway read", () => {
+	it("returns null on first run and the normalized origin when saved", async () => {
+		tauriMocks.invoke.mockResolvedValueOnce(null);
+		await expect(readSavedMobileGateway()).resolves.toBeNull();
+		tauriMocks.invoke.mockResolvedValueOnce("https://home.example.ts.net/");
+		await expect(readSavedMobileGateway()).resolves.toBe("https://home.example.ts.net");
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_get", undefined);
+	});
+
+	it("propagates a saved-file read error instead of treating it as first run", async () => {
+		tauriMocks.invoke.mockRejectedValue("cannot read mobile-gateway.json: permission denied");
+		await expect(readSavedMobileGateway()).rejects.toBe(
+			"cannot read mobile-gateway.json: permission denied",
+		);
+	});
+
+	it("rejects a malformed saved origin instead of returning null", async () => {
+		tauriMocks.invoke.mockResolvedValue("http://home.example.ts.net");
+		await expect(readSavedMobileGateway()).rejects.toThrow("https://");
 	});
 });
