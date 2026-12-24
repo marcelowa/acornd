@@ -1,5 +1,7 @@
 import fixture from "../../desktop/testdata/view.json";
 import type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
 	AgentsData,
 	ApplyUpdateOptions,
 	AppBridge,
@@ -22,6 +24,7 @@ import type {
 	LifecycleEvent,
 	Person,
 	PeopleAnswer,
+	PasskeyCredentialOptions,
 	PersonLinkAnswer,
 	RemoteEnableResult,
 	RemotePreview,
@@ -368,6 +371,7 @@ export interface PreviewBridgeOptions {
 	inputCapabilities?: Partial<InputCapabilities> | undefined;
 	input?: Partial<InputCapabilities> | undefined;
 	layout?: LayoutMode | undefined;
+	passkeysAvailable?: boolean | undefined;
 }
 
 export interface PreviewBridge extends AppBridge {
@@ -584,6 +588,18 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			current: false,
 		},
 	];
+	let previewPasskeys: AccountPasskey[] = [
+		{
+			id: "pk-laptop",
+			name: "Laptop",
+			created: "2026-12-01T10:00:00Z",
+			rp_id: "coding.tailed76ef.ts.net",
+		},
+	];
+	const passkeysEnabled = options.passkeysAvailable ?? true;
+	function requirePreviewPasskeys(): void {
+		if (!passkeysEnabled) throw new Error("passkeys are not available on this host");
+	}
 	const sessionLostHandlers = new Set<() => void>();
 	function tokenLogin(secret: string): SessionInfo {
 		const value = secret.trim();
@@ -1185,6 +1201,9 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			}
 			return { ...previewSession };
 		},
+		async passkeysAvailable(): Promise<boolean> {
+			return passkeysEnabled;
+		},
 		async claimGateway(
 			address: string,
 			_code: string,
@@ -1192,6 +1211,35 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			name: string,
 			_password: string,
 		): Promise<GatewayInfo> {
+			const value = address.trim();
+			if (value === "") throw new Error("Address is required");
+			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+			if (value.includes("unreachable")) {
+				throw new Error("No answer from this address");
+			}
+			const label = name.trim() || nameFromAddress(value);
+			previewSession = {
+				setup: false,
+				email: email.trim(),
+				signedIn: true,
+				verified: true,
+			};
+			return {
+				id: nameFromAddress(value),
+				name: label,
+				address: value,
+				email: email.trim(),
+				setup: false,
+			};
+		},
+		async claimGatewayPasskey(
+			address: string,
+			_code: string,
+			email: string,
+			name: string,
+			_options?: PasskeyCredentialOptions,
+		): Promise<GatewayInfo> {
+			requirePreviewPasskeys();
 			const value = address.trim();
 			if (value === "") throw new Error("Address is required");
 			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
@@ -1233,12 +1281,28 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			};
 			return { ...previewSession };
 		},
+		async signInPasskey(): Promise<SessionInfo> {
+			requirePreviewPasskeys();
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "marcelo@waisman.dev",
+			};
+			return { ...previewSession };
+		},
 		async signInToken(secret: string): Promise<SessionInfo> {
 			return tokenLogin(secret);
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
 			if (password === "") throw new Error("a password is required");
 			if (password.toLowerCase() === "wrong") throw new Error("that password was not right");
+			previewSession = { ...previewSession, verified: true };
+			return { ...previewSession };
+		},
+		async verifySessionPasskey(): Promise<SessionInfo> {
+			requirePreviewPasskeys();
 			previewSession = { ...previewSession, verified: true };
 			return { ...previewSession };
 		},
@@ -1284,6 +1348,70 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 				email: previewSession.email || "invited@example.com",
 			};
 			return { ...previewSession };
+		},
+		async redeemLinkPasskey(
+			token: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<SessionInfo> {
+			requirePreviewPasskeys();
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (
+				options?.password !== undefined &&
+				options.password !== "" &&
+				options.password.length < 12
+			) {
+				throw new Error("password must be at least 12 characters");
+			}
+			previewSession = {
+				...previewSession,
+				setup: false,
+				signedIn: true,
+				verified: true,
+				email: previewSession.email || "invited@example.com",
+			};
+			return { ...previewSession };
+		},
+		async listPasskeys(): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			const name = passkeyName?.trim() || "Passkey";
+			let id = `pk-${previewPasskeys.length + 1}`;
+			while (previewPasskeys.some((passkey) => passkey.id === id)) {
+				id = `${id}-new`;
+			}
+			previewPasskeys = [
+				...previewPasskeys,
+				{
+					id,
+					name,
+					created: new Date().toISOString(),
+					rp_id: "coding.tailed76ef.ts.net",
+				},
+			];
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			const trimmed = name.trim();
+			if (trimmed === "") throw new Error("a passkey needs a name");
+			if (!previewPasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			previewPasskeys = previewPasskeys.map((passkey) =>
+				passkey.id === id ? { ...passkey, name: trimmed } : passkey,
+			);
+			return previewClone({ passkeys: previewPasskeys });
+		},
+		async removePasskey(id: string): Promise<AccountPasskeysAnswer> {
+			requirePreviewPasskeys();
+			if (!previewPasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			previewPasskeys = previewPasskeys.filter((passkey) => passkey.id !== id);
+			return previewClone({ passkeys: previewPasskeys });
 		},
 		async signOut(): Promise<SessionInfo> {
 			previewSession = { ...previewSession, signedIn: false, verified: false, email: "" };

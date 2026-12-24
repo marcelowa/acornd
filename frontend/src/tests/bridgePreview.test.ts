@@ -188,3 +188,61 @@ describe("preview bridge session and account parity", () => {
 		await expect(bridge.changePassword("short")).rejects.toThrow("at least 12");
 	});
 });
+
+describe("preview bridge passkey parity", () => {
+	it("runs passkey login, verify, claim, redeem and account management", async () => {
+		const bridge = createPreviewBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(true);
+		await expect(bridge.signInPasskey()).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+			email: "marcelo@waisman.dev",
+		});
+		await expect(bridge.verifySessionPasskey()).resolves.toMatchObject({ verified: true });
+		await expect(
+			bridge.claimGatewayPasskey(
+				"https://console.example.ts.net",
+				"K7QM-2XPD",
+				"ada@example.com",
+				"Ada",
+			),
+		).resolves.toMatchObject({
+			address: "https://console.example.ts.net",
+			email: "ada@example.com",
+			name: "Ada",
+		});
+		await expect(bridge.redeemLinkPasskey("ABCDEFGH23456789")).resolves.toMatchObject({
+			signedIn: true,
+			verified: true,
+		});
+		await expect(bridge.listPasskeys()).resolves.toMatchObject({
+			passkeys: [expect.objectContaining({ id: "pk-laptop", name: "Laptop" })],
+		});
+		const added = await bridge.addPasskey("Phone");
+		expect(added.passkeys).toEqual(
+			expect.arrayContaining([expect.objectContaining({ name: "Phone" })]),
+		);
+		const newId = added.passkeys.find((passkey) => passkey.name === "Phone")?.id;
+		expect(newId).toBeDefined();
+		if (newId === undefined) return;
+		await expect(bridge.renamePasskey(newId, "Travel phone")).resolves.toMatchObject({
+			passkeys: expect.arrayContaining([
+				expect.objectContaining({ id: newId, name: "Travel phone" }),
+			]),
+		});
+		await expect(bridge.removePasskey(newId)).resolves.toMatchObject({
+			passkeys: expect.not.arrayContaining([expect.objectContaining({ id: newId })]),
+		});
+		await expect(bridge.removePasskey("missing")).rejects.toThrow("not on this account");
+		await expect(bridge.redeemLinkPasskey("TOKEN", { password: "short" })).rejects.toThrow(
+			"at least 12",
+		);
+	});
+
+	it("hides and refuses passkey ceremonies when the host disables them", async () => {
+		const bridge = createPreviewBridge({ passkeysAvailable: false });
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
+		await expect(bridge.signInPasskey()).rejects.toThrow("not available");
+		await expect(bridge.addPasskey()).rejects.toThrow("not available");
+	});
+});

@@ -1,4 +1,6 @@
 import type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
 	DoorReport,
 	RemoteEnableResult,
 	RemotePreview,
@@ -79,6 +81,32 @@ export function parseSessionDevicesAnswer(raw: unknown): SessionDevicesAnswer {
 		}
 	}
 	return { devices };
+}
+
+function parseAccountPasskey(raw: unknown): AccountPasskey | undefined {
+	if (!isRecord(raw)) return undefined;
+	const id = textOf(raw.id)?.trim();
+	if (id === undefined || id === "") return undefined;
+	const name = textOf(raw.name)?.trim();
+	return {
+		id,
+		...(name === undefined || name === "" ? {} : { name }),
+		created: textOf(raw.created) ?? "",
+		rp_id: textOf(raw.rp_id) ?? "",
+	};
+}
+
+/** The canonical {"passkeys":[...]} answer; key material is never read. */
+export function parseAccountPasskeysAnswer(raw: unknown): AccountPasskeysAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const passkeys: AccountPasskey[] = [];
+	if (Array.isArray(record.passkeys)) {
+		for (const item of record.passkeys) {
+			const parsed = parseAccountPasskey(item);
+			if (parsed !== undefined) passkeys.push(parsed);
+		}
+	}
+	return { passkeys };
 }
 
 function parseRemoteStep(raw: unknown): RemoteStep | undefined {

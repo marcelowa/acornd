@@ -84,6 +84,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	window.history.replaceState({}, "", "/");
 	Reflect.deleteProperty(window, "matchMedia");
+	Reflect.deleteProperty(window, "isSecureContext");
+	Reflect.deleteProperty(navigator, "credentials");
 	Object.defineProperty(document, "hidden", { configurable: true, value: false });
 	Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
 });
@@ -1140,5 +1142,290 @@ describe("update release routes", () => {
 			"/api/update/releases/v1.0.0",
 			"/api/update/notes?tags=v1.0.0%2Cv1.0.1",
 		]);
+	});
+});
+
+function bytesBuffer(...values: number[]): ArrayBuffer {
+	return new Uint8Array(values).buffer;
+}
+
+function installPasskeyBrowser(): {
+	create: ReturnType<typeof vi.fn>;
+	get: ReturnType<typeof vi.fn>;
+} {
+	Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+	vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+	const create = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytesBuffer(1, 2, 3),
+		type: "public-key",
+		response: {
+			clientDataJSON: bytesBuffer(4, 5, 6),
+			attestationObject: bytesBuffer(7, 8, 9),
+		},
+		getClientExtensionResults: () => ({}),
+	}));
+	const get = vi.fn(async () => ({
+		id: "AQID",
+		rawId: bytesBuffer(1, 2, 3),
+		type: "public-key",
+		response: {
+			clientDataJSON: bytesBuffer(4, 5, 6),
+			authenticatorData: bytesBuffer(10),
+			signature: bytesBuffer(11),
+			userHandle: bytesBuffer(12),
+		},
+		getClientExtensionResults: () => ({}),
+	}));
+	Object.defineProperty(navigator, "credentials", {
+		configurable: true,
+		value: { create, get },
+	});
+	return { create, get };
+}
+
+const creationOptions = {
+	rp: { name: "acornd", id: "console.example.com" },
+	user: { id: "AQID", name: "ada@example.com", displayName: "Ada" },
+	challenge: "AQID",
+	pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+	excludeCredentials: [{ type: "public-key", id: "AQID" }],
+};
+const assertionOptions = {
+	challenge: "AQID",
+	rpId: "console.example.com",
+	allowCredentials: [{ type: "public-key", id: "AQID" }],
+	userVerification: "required",
+};
+const passkeyCreationCredential = {
+	id: "AQID",
+	rawId: "AQID",
+	type: "public-key",
+	response: { clientDataJSON: "BAUG", attestationObject: "BwgJ" },
+	clientExtensionResults: {},
+};
+const passkeyAssertionCredential = {
+	id: "AQID",
+	rawId: "AQID",
+	type: "public-key",
+	response: {
+		clientDataJSON: "BAUG",
+		authenticatorData: "Cg",
+		signature: "Cw",
+		userHandle: "DA",
+	},
+	clientExtensionResults: {},
+};
+
+describe("passkey ceremony routes", () => {
+	it("runs login, verify, claim, link and account ceremonies with the right bodies", async () => {
+		const { create, get } = installPasskeyBrowser();
+		const session = {
+			setup: false,
+			email: "ada@example.com",
+			signedIn: true,
+			verified: true,
+		};
+		let passkeys = [
+			{
+				id: "pk-1",
+				name: "Laptop",
+				created: "2026-12-01T10:00:00Z",
+				rp_id: "console.example.com",
+			},
+		];
+		const { calls } = installFetch((url, init) => {
+			const method = init?.method ?? "GET";
+			if (url === "/api/session/passkey/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "login-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/session/verify/passkey/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "verify-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/verify/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/setup/claim/passkey/begin" && method === "POST") {
+				return jsonResponse({ publicKey: creationOptions });
+			}
+			if (url === "/api/setup/claim/passkey/finish" && method === "POST") {
+				return jsonResponse({ email: "ada@example.com", name: "Ada" });
+			}
+			if (url === "/api/links/redeem/passkey/begin" && method === "POST") {
+				return jsonResponse({ publicKey: creationOptions });
+			}
+			if (url === "/api/links/redeem/passkey/finish" && method === "POST") {
+				return jsonResponse(session);
+			}
+			if (url === "/api/account/passkeys" && method === "GET") {
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/begin" && method === "POST") {
+				return jsonResponse({ ceremony: "account-ceremony", publicKey: creationOptions });
+			}
+			if (url === "/api/account/passkeys/finish" && method === "POST") {
+				passkeys = [
+					...passkeys,
+					{
+						id: "pk-2",
+						name: "Work key",
+						created: "2026-12-23T10:00:00Z",
+						rp_id: "console.example.com",
+					},
+				];
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/pk-1/rename" && method === "POST") {
+				passkeys = passkeys.map((passkey) =>
+					passkey.id === "pk-1" ? { ...passkey, name: "Renamed" } : passkey,
+				);
+				return jsonResponse({ passkeys });
+			}
+			if (url === "/api/account/passkeys/pk-1" && method === "DELETE") {
+				passkeys = passkeys.filter((passkey) => passkey.id !== "pk-1");
+				return jsonResponse({ passkeys });
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(true);
+		await expect(bridge.signInPasskey()).resolves.toEqual(session);
+		await expect(bridge.verifySessionPasskey()).resolves.toEqual(session);
+		await expect(
+			bridge.claimGatewayPasskey(
+				"https://console.example.com",
+				"K7QM-2XPD",
+				"ada@example.com",
+				"Ada",
+				{ passkeyName: "Laptop" },
+			),
+		).resolves.toMatchObject({
+			email: "ada@example.com",
+			name: "Ada",
+			address: window.location.origin,
+			setup: false,
+		});
+		await expect(
+			bridge.redeemLinkPasskey("ABCDEFGH23456789", { passkeyName: "Phone" }),
+		).resolves.toEqual(session);
+		await expect(bridge.listPasskeys()).resolves.toEqual({
+			passkeys: [
+				{
+					id: "pk-1",
+					name: "Laptop",
+					created: "2026-12-01T10:00:00Z",
+					rp_id: "console.example.com",
+				},
+			],
+		});
+		await expect(bridge.addPasskey("Work key")).resolves.toMatchObject({
+			passkeys: [
+				expect.objectContaining({ id: "pk-1" }),
+				expect.objectContaining({ id: "pk-2", name: "Work key" }),
+			],
+		});
+		await expect(bridge.renamePasskey("pk-1", "Renamed")).resolves.toMatchObject({
+			passkeys: expect.arrayContaining([
+				expect.objectContaining({ id: "pk-1", name: "Renamed" }),
+			]),
+		});
+		await expect(bridge.removePasskey("pk-1")).resolves.toMatchObject({
+			passkeys: [expect.objectContaining({ id: "pk-2" })],
+		});
+
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST /api/session/passkey/begin",
+			"POST /api/session/passkey/finish",
+			"POST /api/session/verify/passkey/begin",
+			"POST /api/session/verify/passkey/finish",
+			"POST /api/setup/claim/passkey/begin",
+			"POST /api/setup/claim/passkey/finish",
+			"POST /api/links/redeem/passkey/begin",
+			"POST /api/links/redeem/passkey/finish",
+			"GET /api/account/passkeys",
+			"POST /api/account/passkeys/begin",
+			"POST /api/account/passkeys/finish",
+			"POST /api/account/passkeys/pk-1/rename",
+			"DELETE /api/account/passkeys/pk-1",
+		]);
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(create).toHaveBeenCalledTimes(3);
+		expect(bodyOf(calls[0])).toEqual({});
+		expect(bodyOf(calls[1])).toEqual({
+			ceremony: "login-ceremony",
+			credential: passkeyAssertionCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[2])).toEqual({});
+		expect(bodyOf(calls[3])).toEqual({
+			ceremony: "verify-ceremony",
+			credential: passkeyAssertionCredential,
+		});
+		expect(bodyOf(calls[4])).toEqual({
+			code: "K7QM-2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+		});
+		expect(bodyOf(calls[5])).toEqual({
+			code: "K7QM-2XPD",
+			email: "ada@example.com",
+			name: "Ada",
+			passkey_name: "Laptop",
+			credential: passkeyCreationCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[6])).toEqual({ token: "ABCDEFGH23456789" });
+		expect(bodyOf(calls[7])).toEqual({
+			token: "ABCDEFGH23456789",
+			passkey_name: "Phone",
+			credential: passkeyCreationCredential,
+			client: "web",
+		});
+		expect(bodyOf(calls[9])).toEqual({});
+		expect(bodyOf(calls[10])).toEqual({
+			ceremony: "account-ceremony",
+			passkey_name: "Work key",
+			credential: passkeyCreationCredential,
+		});
+		expect(bodyOf(calls[11])).toEqual({ name: "Renamed" });
+		for (const call of calls) expect(call.init?.credentials).toBe("include");
+	});
+
+	it("keeps passkey finish refusals from marking the session lost", async () => {
+		installPasskeyBrowser();
+		const lost = vi.fn();
+		installFetch((url) => {
+			if (url === "/api/session/passkey/begin") {
+				return jsonResponse({ ceremony: "login-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/passkey/finish") {
+				return textResponse("that passkey could not sign in", 401);
+			}
+			if (url === "/api/session/verify/passkey/begin") {
+				return jsonResponse({ ceremony: "verify-ceremony", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/verify/passkey/finish") {
+				return textResponse("that passkey was not right", 401);
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		const off = await bridge.onSessionLost(lost);
+		await expect(bridge.signInPasskey()).rejects.toThrow("that passkey could not sign in");
+		await expect(bridge.verifySessionPasskey()).rejects.toThrow("that passkey was not right");
+		expect(lost).not.toHaveBeenCalled();
+		off();
+	});
+
+	it("rejects a begin answer without the required ceremony id and stays unavailable off HTTPS", async () => {
+		installPasskeyBrowser();
+		installFetch(() => jsonResponse({ publicKey: assertionOptions }));
+		const bridge = createWebBridge();
+		await expect(bridge.signInPasskey()).rejects.toThrow("gateway: invalid passkey response");
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
 	});
 });

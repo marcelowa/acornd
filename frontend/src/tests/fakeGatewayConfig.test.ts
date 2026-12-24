@@ -36,6 +36,40 @@ describe("fake gateway session and account parity", () => {
 			signedIn: true,
 		});
 	});
+
+	it("offers the same passkey ceremonies and account list as the preview bridge", async () => {
+		initFakeGateway(createFakeGatewayConfig({ kind: "preview" }));
+		const bridge = window.__ACORND_TEST_BRIDGE__;
+		expect(bridge).toBeDefined();
+		if (bridge === undefined) return;
+		await expect(bridge.passkeysAvailable()).resolves.toBe(true);
+		await expect(bridge.signInPasskey()).resolves.toMatchObject({ signedIn: true });
+		await expect(bridge.verifySessionPasskey()).resolves.toMatchObject({ verified: true });
+		await expect(bridge.redeemLinkPasskey("ABCDEFGH23456789")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		const listed = await bridge.listPasskeys();
+		expect(listed.passkeys[0]).toMatchObject({ id: "pk-laptop", name: "Laptop" });
+		const added = await bridge.addPasskey("Phone");
+		const addedId = added.passkeys.find((passkey) => passkey.name === "Phone")?.id;
+		expect(addedId).toBeDefined();
+		if (addedId === undefined) return;
+		await expect(bridge.renamePasskey(addedId, "Travel phone")).resolves.toMatchObject({
+			passkeys: expect.arrayContaining([
+				expect.objectContaining({ id: addedId, name: "Travel phone" }),
+			]),
+		});
+		await expect(bridge.removePasskey(addedId)).resolves.toMatchObject({
+			passkeys: expect.not.arrayContaining([expect.objectContaining({ id: addedId })]),
+		});
+		const tauri = createFakeGatewayConfig({ kind: "tauri" });
+		expect(tauri.session.passkeysAvailable).toBe(false);
+		const forced = createFakeGatewayConfig({
+			kind: "tauri",
+			session: { passkeysAvailable: true },
+		});
+		expect(forced.session.passkeysAvailable).toBe(true);
+	});
 });
 
 describe("fake gateway host overrides", () => {

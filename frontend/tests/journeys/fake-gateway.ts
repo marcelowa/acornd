@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
 	AgentsData,
 	AppBridge,
 	ConnectInput,
@@ -24,6 +26,7 @@ import type {
 	LifecycleEvent,
 	Person,
 	PeopleAnswer,
+	PasskeyCredentialOptions,
 	PersonLinkAnswer,
 	ProviderAuthEvent,
 	ProviderAuthPayload,
@@ -147,6 +150,8 @@ export interface FakeSessionConfig {
 	linkEmail?: string;
 	linkError?: string;
 	devices?: SessionDevice[] | undefined;
+	passkeys?: AccountPasskey[] | undefined;
+	passkeysAvailable?: boolean | undefined;
 }
 
 export interface FakeClaimErrors {
@@ -974,6 +979,21 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		],
 	);
 	const setupCode = config.session.setupCode ?? "K7QM-2XPD";
+	let fakePasskeys: AccountPasskey[] = clone(
+		config.session.passkeys ?? [
+			{
+				id: "pk-laptop",
+				name: "Laptop",
+				created: "2026-12-01T10:00:00Z",
+				rp_id: "coding.tailed76ef.ts.net",
+			},
+		],
+	);
+	const passkeysAvailable = config.session.passkeysAvailable ?? config.kind !== "tauri";
+
+	function requireFakePasskeys(): void {
+		if (!passkeysAvailable) throw new Error("passkeys are not available on this host");
+	}
 	const slashCommands: SlashCommand[] = clone(config.commands ?? []);
 
 	function clone<T>(value: T): T {
@@ -2144,6 +2164,58 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 
 	syncWorkspaceProviders();
 
+	function completeClaim(address: string, code: string, email: string): GatewayInfo {
+		const value = address.trim();
+		if (value === "") throw new Error(config.connectErrors.addressRequired);
+		if (value.includes("unreachable")) {
+			throw new Error(config.claimErrors.unreachable);
+		}
+		if (sessionClaimed) {
+			throw new Error(config.claimErrors.alreadyClaimed);
+		}
+		if (code.trim() !== setupCode) {
+			throw new Error(config.claimErrors.wrongCode);
+		}
+		const adminEmail = email.trim();
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+			const custom = config.claimErrors.badEmail;
+			throw new Error(custom !== "" ? custom : `"${adminEmail}" is not an email address`);
+		}
+		const existing = store.gateways.find((gateway) => gateway.address === value);
+		const gatewayName = existing?.name ?? nameFromAddress(value);
+		const id = existing?.id ?? uniqueId(gatewayName);
+		const gateway: Gateway = {
+			id,
+			name: gatewayName,
+			address: value,
+			state: "connected",
+			email: adminEmail,
+		};
+		const gateways: Gateway[] = store.gateways.some((item) => item.id === id)
+			? store.gateways.map((item) => (item.id === id ? gateway : item))
+			: [...store.gateways, gateway];
+		if (config.kind === "tauri") {
+			applyTauriStore({ gateways, activeId: id }, true);
+		} else {
+			store = { gateways, activeId: id };
+			persist();
+			notify();
+			emitGatewayChangedFromStore();
+		}
+		sessionClaimed = true;
+		sessionSetup = false;
+		sessionEmail = adminEmail;
+		sessionSignedIn = true;
+		sessionVerified = true;
+		return {
+			id,
+			name: gatewayName,
+			address: value,
+			email: adminEmail,
+			setup: false,
+		};
+	}
+
 	const bridge: AppBridge = {
 		kind: config.kind,
 		async initialize(): Promise<void> {
@@ -2277,6 +2349,10 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				verified: sessionVerified,
 			};
 		},
+		async passkeysAvailable(): Promise<boolean> {
+			record("passkeys_available");
+			return passkeysAvailable;
+		},
 		async claimGateway(
 			address: string,
 			code: string,
@@ -2285,55 +2361,18 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			password: string,
 		): Promise<GatewayInfo> {
 			record("claim_gateway", { address, code, email, name, password });
-			const value = address.trim();
-			if (value === "") throw new Error(config.connectErrors.addressRequired);
-			if (value.includes("unreachable")) {
-				throw new Error(config.claimErrors.unreachable);
-			}
-			if (sessionClaimed) {
-				throw new Error(config.claimErrors.alreadyClaimed);
-			}
-			if (code.trim() !== setupCode) {
-				throw new Error(config.claimErrors.wrongCode);
-			}
-			const adminEmail = email.trim();
-			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-				const custom = config.claimErrors.badEmail;
-				throw new Error(custom !== "" ? custom : `"${adminEmail}" is not an email address`);
-			}
-			const existing = store.gateways.find((gateway) => gateway.address === value);
-			const gatewayName = existing?.name ?? nameFromAddress(value);
-			const id = existing?.id ?? uniqueId(gatewayName);
-			const gateway: Gateway = {
-				id,
-				name: gatewayName,
-				address: value,
-				state: "connected",
-				email: adminEmail,
-			};
-			const gateways: Gateway[] = store.gateways.some((item) => item.id === id)
-				? store.gateways.map((item) => (item.id === id ? gateway : item))
-				: [...store.gateways, gateway];
-			if (config.kind === "tauri") {
-				applyTauriStore({ gateways, activeId: id }, true);
-			} else {
-				store = { gateways, activeId: id };
-				persist();
-				notify();
-				emitGatewayChangedFromStore();
-			}
-			sessionClaimed = true;
-			sessionSetup = false;
-			sessionEmail = adminEmail;
-			sessionSignedIn = true;
-			sessionVerified = true;
-			return {
-				id,
-				name: gatewayName,
-				address: value,
-				email: adminEmail,
-				setup: false,
-			};
+			return completeClaim(address, code, email);
+		},
+		async claimGatewayPasskey(
+			address: string,
+			code: string,
+			email: string,
+			name: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<GatewayInfo> {
+			record("claim_gateway_passkey", { address, code, email, name, ...(options ?? {}) });
+			requireFakePasskeys();
+			return completeClaim(address, code, email);
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
 			record("sign_in", { secret });
@@ -2354,6 +2393,15 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			sessionEmail = address;
 			return sessionDocument();
 		},
+		async signInPasskey(): Promise<SessionInfo> {
+			record("sign_in_passkey");
+			requireFakePasskeys();
+			sessionSetup = false;
+			sessionSignedIn = true;
+			sessionVerified = true;
+			if (sessionEmail === "") sessionEmail = config.email;
+			return sessionDocument();
+		},
 		async signInToken(secret: string): Promise<SessionInfo> {
 			record("sign_in_token", { secret });
 			return await acceptToken(secret);
@@ -2364,6 +2412,12 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			if (password.toLowerCase() === "wrong") {
 				throw new Error("that password was not right");
 			}
+			sessionVerified = true;
+			return sessionDocument();
+		},
+		async verifySessionPasskey(): Promise<SessionInfo> {
+			record("verify_session_passkey");
+			requireFakePasskeys();
 			sessionVerified = true;
 			return sessionDocument();
 		},
@@ -2414,6 +2468,77 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				signedIn: true,
 				verified: true,
 			};
+		},
+		async redeemLinkPasskey(
+			token: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<SessionInfo> {
+			record("redeem_link_passkey", { token, ...(options ?? {}) });
+			requireFakePasskeys();
+			if (config.session.linkError !== undefined) throw new Error(config.session.linkError);
+			if (token.trim() === "") throw new Error("a link needs a token");
+			if (
+				options?.password !== undefined &&
+				options.password !== "" &&
+				options.password.length < 12
+			) {
+				throw new Error("password must be at least 12 characters");
+			}
+			sessionSetup = false;
+			sessionSignedIn = true;
+			sessionVerified = true;
+			sessionEmail = config.session.linkEmail ?? sessionEmail;
+			if (sessionEmail === "") sessionEmail = config.email;
+			return {
+				setup: false,
+				email: sessionEmail,
+				signedIn: true,
+				verified: true,
+			};
+		},
+		async listPasskeys(): Promise<AccountPasskeysAnswer> {
+			record("account_passkeys");
+			requireFakePasskeys();
+			return clone({ passkeys: fakePasskeys });
+		},
+		async addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer> {
+			record("account_passkey_add", { passkey_name: passkeyName });
+			requireFakePasskeys();
+			const name = passkeyName?.trim() || "Passkey";
+			let id = `pk-${fakePasskeys.length + 1}`;
+			while (fakePasskeys.some((passkey) => passkey.id === id)) id = `${id}-new`;
+			fakePasskeys = [
+				...fakePasskeys,
+				{
+					id,
+					name,
+					created: new Date().toISOString(),
+					rp_id: "coding.tailed76ef.ts.net",
+				},
+			];
+			return clone({ passkeys: fakePasskeys });
+		},
+		async renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer> {
+			record("account_passkey_rename", { id, name });
+			requireFakePasskeys();
+			const trimmed = name.trim();
+			if (trimmed === "") throw new Error("a passkey needs a name");
+			if (!fakePasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			fakePasskeys = fakePasskeys.map((passkey) =>
+				passkey.id === id ? { ...passkey, name: trimmed } : passkey,
+			);
+			return clone({ passkeys: fakePasskeys });
+		},
+		async removePasskey(id: string): Promise<AccountPasskeysAnswer> {
+			record("account_passkey_remove", { id });
+			requireFakePasskeys();
+			if (!fakePasskeys.some((passkey) => passkey.id === id)) {
+				throw new Error("that passkey is not on this account");
+			}
+			fakePasskeys = fakePasskeys.filter((passkey) => passkey.id !== id);
+			return clone({ passkeys: fakePasskeys });
 		},
 		async signOut(): Promise<SessionInfo> {
 			record("sign_out");
@@ -4198,6 +4323,10 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 			claimed: options.session?.claimed ?? false,
 			probeError: options.session?.probeError,
 			...(options.session?.devices === undefined ? {} : { devices: options.session.devices }),
+			...(options.session?.passkeys === undefined
+				? {}
+				: { passkeys: options.session.passkeys }),
+			passkeysAvailable: options.session?.passkeysAvailable ?? kind !== "tauri",
 		},
 		claimErrors: {
 			wrongCode:

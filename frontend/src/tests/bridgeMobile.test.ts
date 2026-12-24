@@ -30,6 +30,8 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	Reflect.deleteProperty(window, "isSecureContext");
+	Reflect.deleteProperty(navigator, "credentials");
 });
 
 describe("Tauri mobile gateway bridge", () => {
@@ -261,5 +263,106 @@ describe("mobile webview password login", () => {
 			secret: "install-token",
 			client: "mobile",
 		});
+	});
+});
+
+describe("mobile webview passkey login", () => {
+	it("posts client mobile for passkey login and link redemption", async () => {
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+		vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+		const buffer = (value: number) => new Uint8Array([value]).buffer;
+		const get = vi.fn(async () => ({
+			id: "AQID",
+			rawId: new Uint8Array([1, 2, 3]).buffer,
+			type: "public-key",
+			response: {
+				clientDataJSON: buffer(4),
+				authenticatorData: buffer(5),
+				signature: buffer(6),
+				userHandle: buffer(7),
+			},
+			getClientExtensionResults: () => ({}),
+		}));
+		const create = vi.fn(async () => ({
+			id: "AQID",
+			rawId: new Uint8Array([1, 2, 3]).buffer,
+			type: "public-key",
+			response: {
+				clientDataJSON: buffer(4),
+				attestationObject: buffer(5),
+			},
+			getClientExtensionResults: () => ({}),
+		}));
+		Object.defineProperty(navigator, "credentials", {
+			configurable: true,
+			value: { create, get },
+		});
+		const assertionOptions = {
+			challenge: "AQID",
+			rpId: "console.example.ts.net",
+		};
+		const creationOptions = {
+			challenge: "AQID",
+			rp: { name: "acornd", id: "console.example.ts.net" },
+			user: { id: "AQID", name: "ada@example.com", displayName: "Ada" },
+		};
+		const bodies: Record<string, unknown>[] = [];
+		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof URL
+						? input.toString()
+						: input.url;
+			const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+			if (body !== null && typeof body === "object") {
+				bodies.push(body as Record<string, unknown>);
+			}
+			const json = (value: unknown) =>
+				new Response(JSON.stringify(value), {
+					status: 200,
+					headers: { "content-type": "application/json" },
+				});
+			const session = {
+				setup: false,
+				email: "ada@example.com",
+				signedIn: true,
+				verified: true,
+			};
+			if (url === "/api/session/passkey/begin") {
+				return json({ ceremony: "login", publicKey: assertionOptions });
+			}
+			if (url === "/api/session/passkey/finish") return json(session);
+			if (url === "/api/links/redeem/passkey/begin") {
+				return json({ publicKey: creationOptions });
+			}
+			if (url === "/api/links/redeem/passkey/finish") return json(session);
+			return new Response("unexpected", { status: 404 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const bridge = createMobileBridge();
+		await expect(bridge.signInPasskey()).resolves.toMatchObject({ signedIn: true });
+		await expect(bridge.redeemLinkPasskey("ABCDEFGH23456789")).resolves.toMatchObject({
+			signedIn: true,
+		});
+		expect(bodies).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					ceremony: "login",
+					client: "mobile",
+				}),
+				expect.objectContaining({
+					token: "ABCDEFGH23456789",
+					client: "mobile",
+				}),
+			]),
+		);
+		const loginFinish = bodies.find((body) => body.ceremony === "login");
+		expect(loginFinish).toEqual(
+			expect.objectContaining({
+				client: "mobile",
+				credential: expect.objectContaining({ id: "AQID", rawId: "AQID" }),
+			}),
+		);
 	});
 });

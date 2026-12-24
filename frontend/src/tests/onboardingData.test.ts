@@ -6,6 +6,7 @@ import {
 	defaultModelKey,
 	linkTokenFromLocation,
 	nextStep,
+	parseAccountPasskeysAnswer,
 	parseDoorReport,
 	parseRemoteEnable,
 	parseRemotePreview,
@@ -153,6 +154,31 @@ describe("onboarding flow helpers", () => {
 					expires_at: "2027-06-21T12:00:00Z",
 					current: true,
 				},
+			],
+		});
+		expect(
+			parseAccountPasskeysAnswer({
+				passkeys: [
+					{
+						id: "pk-1",
+						name: "Laptop",
+						created: "2026-12-01T10:00:00Z",
+						rp_id: "console.example.com",
+						public_key: "secret",
+					},
+					{ id: "", name: "ignored" },
+					{ id: "pk-2", name: "  ", created: "", rp_id: "" },
+				],
+			}),
+		).toEqual({
+			passkeys: [
+				{
+					id: "pk-1",
+					name: "Laptop",
+					created: "2026-12-01T10:00:00Z",
+					rp_id: "console.example.com",
+				},
+				{ id: "pk-2", created: "", rp_id: "" },
 			],
 		});
 	});

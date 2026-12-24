@@ -6,6 +6,7 @@ import {
 } from "./capabilities";
 import { BridgeError } from "./bridgeContract";
 import type {
+	AccountPasskeysAnswer,
 	AgentsData,
 	AppBridge,
 	ApplyUpdateOptions,
@@ -28,6 +29,8 @@ import type {
 	LayoutMode,
 	LifecycleEvent,
 	PeopleAnswer,
+	PasskeyBeginAnswer,
+	PasskeyCredentialOptions,
 	PersonLinkAnswer,
 	ProviderAuthPayload,
 	ProviderAuthType,
@@ -51,6 +54,7 @@ import type {
 	WorkspaceSupportPreview,
 } from "./bridgeContract";
 import {
+	parseAccountPasskeysAnswer,
 	parseDoorReport,
 	parseRemoteEnable,
 	parseRemotePreview,
@@ -58,6 +62,7 @@ import {
 	parseSessionDevicesAnswer,
 	parseSessionInfo,
 } from "./onboardingData";
+import { createPasskeyCredential, getPasskeyCredential, isWebAuthnAvailable } from "./webauthn";
 import { normalizeProviderAuthPayload } from "./providerData";
 import { parseUpdateNotes, parseUpdateRelease, parseUpdateReleases } from "./updatesData";
 import { parseCommands } from "./slashData";
@@ -86,11 +91,22 @@ export const WEB_WIDE_MIN_WIDTH = 900;
 const SESSION_PATH = "/api/session";
 const SESSION_TOKEN_PATH = "/api/session/token";
 const SESSION_VERIFY_PATH = "/api/session/verify";
+const SESSION_PASSKEY_BEGIN_PATH = "/api/session/passkey/begin";
+const SESSION_PASSKEY_FINISH_PATH = "/api/session/passkey/finish";
+const SESSION_VERIFY_PASSKEY_BEGIN_PATH = "/api/session/verify/passkey/begin";
+const SESSION_VERIFY_PASSKEY_FINISH_PATH = "/api/session/verify/passkey/finish";
 const SESSION_DEVICES_PATH = "/api/session/devices";
 const SESSION_SIGN_OUT_ALL_PATH = "/api/session/sign-out-all";
 const ACCOUNT_PASSWORD_PATH = "/api/account/password";
+const ACCOUNT_PASSKEYS_PATH = "/api/account/passkeys";
+const ACCOUNT_PASSKEYS_BEGIN_PATH = "/api/account/passkeys/begin";
+const ACCOUNT_PASSKEYS_FINISH_PATH = "/api/account/passkeys/finish";
 const SETUP_CLAIM_PATH = "/api/setup/claim";
+const SETUP_CLAIM_PASSKEY_BEGIN_PATH = "/api/setup/claim/passkey/begin";
+const SETUP_CLAIM_PASSKEY_FINISH_PATH = "/api/setup/claim/passkey/finish";
 const LINK_REDEEM_PATH = "/api/links/redeem";
+const LINK_REDEEM_PASSKEY_BEGIN_PATH = "/api/links/redeem/passkey/begin";
+const LINK_REDEEM_PASSKEY_FINISH_PATH = "/api/links/redeem/passkey/finish";
 const WORKSPACES_PATH = "/api/workspaces";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -127,9 +143,43 @@ function answersItsOwnRefusal(path: string): boolean {
 		path === SESSION_TOKEN_PATH ||
 		path === SESSION_VERIFY_PATH ||
 		path.startsWith(`${SESSION_PATH}?`) ||
+		path.startsWith("/api/session/passkey/") ||
+		path.startsWith("/api/session/verify/passkey/") ||
 		path.startsWith("/api/setup/") ||
+		path.startsWith("/api/links/redeem") ||
 		path === LINK_REDEEM_PATH
 	);
+}
+
+function passkeyBeginAnswer(raw: unknown, needsCeremony: boolean): PasskeyBeginAnswer {
+	const record = isRecord(raw) ? raw : {};
+	const ceremony = textOf(record.ceremony);
+	if (needsCeremony && (ceremony === undefined || ceremony === "")) {
+		throw new Error("gateway: invalid passkey response");
+	}
+	if (!isRecord(record.publicKey)) {
+		throw new Error("gateway: invalid passkey response");
+	}
+	return {
+		...(ceremony === undefined || ceremony === "" ? {} : { ceremony }),
+		publicKey: record.publicKey,
+	};
+}
+
+function passkeyCredentialOptions(
+	options: PasskeyCredentialOptions | undefined,
+): Record<string, unknown> {
+	const body: Record<string, unknown> = {};
+	if (options?.password !== undefined && options.password !== "") {
+		body.password = options.password;
+	}
+	const name = options?.passkeyName?.trim();
+	if (name !== undefined && name !== "") body.passkey_name = name;
+	return body;
+}
+
+function accountPasskeyPath(id: string, tail: string): string {
+	return `${ACCOUNT_PASSKEYS_PATH}/${encodeURIComponent(id)}${tail}`;
 }
 
 /**
@@ -476,6 +526,21 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			applyGatewayState("connected", info.email);
 		}
 		return info;
+	}
+
+	function claimedGateway(raw: unknown, email: string): GatewayInfo {
+		const record = isRecord(raw) ? raw : {};
+		const personEmail = textOf(record.email)?.trim() || email.trim();
+		resetSessionLost();
+		applyGatewayState("connected", personEmail);
+		const personName = textOf(record.name)?.trim();
+		return {
+			id: gatewayId,
+			name: personName !== undefined && personName !== "" ? personName : gatewayName,
+			address: origin,
+			email: personEmail,
+			setup: false,
+		};
 	}
 
 	async function tokenLogin(secret: string): Promise<SessionInfo> {
@@ -1103,6 +1168,9 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			}
 			return info;
 		},
+		async passkeysAvailable(): Promise<boolean> {
+			return isWebAuthnAvailable();
+		},
 		async claimGateway(
 			_address: string,
 			code: string,
@@ -1117,18 +1185,29 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 				password,
 				client: clientName,
 			});
-			const record = isRecord(raw) ? raw : {};
-			const personEmail = textOf(record.email)?.trim() || email.trim();
-			resetSessionLost();
-			applyGatewayState("connected", personEmail);
-			const personName = textOf(record.name)?.trim();
-			return {
-				id: gatewayId,
-				name: personName !== undefined && personName !== "" ? personName : gatewayName,
-				address: origin,
-				email: personEmail,
-				setup: false,
-			};
+			return claimedGateway(raw, email);
+		},
+		async claimGatewayPasskey(
+			_address: string,
+			code: string,
+			email: string,
+			name: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<GatewayInfo> {
+			const begin = passkeyBeginAnswer(
+				await requestPost(SETUP_CLAIM_PASSKEY_BEGIN_PATH, { code, email, name }),
+				false,
+			);
+			const credential = await createPasskeyCredential(begin.publicKey);
+			const raw = await requestPost(SETUP_CLAIM_PASSKEY_FINISH_PATH, {
+				code,
+				email,
+				name,
+				...passkeyCredentialOptions(options),
+				credential,
+				client: clientName,
+			});
+			return claimedGateway(raw, email);
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
 			return await tokenLogin(secret);
@@ -1140,12 +1219,43 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 				),
 			);
 		},
+		async signInPasskey(): Promise<SessionInfo> {
+			const begin = passkeyBeginAnswer(
+				await requestPost(SESSION_PASSKEY_BEGIN_PATH, {}),
+				true,
+			);
+			const credential = await getPasskeyCredential(begin.publicKey);
+			return rememberSession(
+				parseSessionInfo(
+					await requestPost(SESSION_PASSKEY_FINISH_PATH, {
+						ceremony: begin.ceremony,
+						credential,
+						client: clientName,
+					}),
+				),
+			);
+		},
 		async signInToken(secret: string): Promise<SessionInfo> {
 			return await tokenLogin(secret);
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
 			return rememberSession(
 				parseSessionInfo(await requestPost(SESSION_VERIFY_PATH, { password })),
+			);
+		},
+		async verifySessionPasskey(): Promise<SessionInfo> {
+			const begin = passkeyBeginAnswer(
+				await requestPost(SESSION_VERIFY_PASSKEY_BEGIN_PATH, {}),
+				true,
+			);
+			const credential = await getPasskeyCredential(begin.publicKey);
+			return rememberSession(
+				parseSessionInfo(
+					await requestPost(SESSION_VERIFY_PASSKEY_FINISH_PATH, {
+						ceremony: begin.ceremony,
+						credential,
+					}),
+				),
 			);
 		},
 		async listSessions(): Promise<SessionDevicesAnswer> {
@@ -1180,11 +1290,54 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			const info = parseSessionInfo(
 				await requestPost(LINK_REDEEM_PATH, { token, password, client: clientName }),
 			);
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
+			return rememberSession(info);
+		},
+		async redeemLinkPasskey(
+			token: string,
+			options?: PasskeyCredentialOptions,
+		): Promise<SessionInfo> {
+			const begin = passkeyBeginAnswer(
+				await requestPost(LINK_REDEEM_PASSKEY_BEGIN_PATH, { token }),
+				false,
+			);
+			const credential = await createPasskeyCredential(begin.publicKey);
+			const info = parseSessionInfo(
+				await requestPost(LINK_REDEEM_PASSKEY_FINISH_PATH, {
+					token,
+					...passkeyCredentialOptions(options),
+					credential,
+					client: clientName,
+				}),
+			);
+			return rememberSession(info);
+		},
+		async listPasskeys(): Promise<AccountPasskeysAnswer> {
+			return parseAccountPasskeysAnswer(await requestGet(ACCOUNT_PASSKEYS_PATH));
+		},
+		async addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer> {
+			const begin = passkeyBeginAnswer(
+				await requestPost(ACCOUNT_PASSKEYS_BEGIN_PATH, {}),
+				true,
+			);
+			const credential = await createPasskeyCredential(begin.publicKey);
+			const name = passkeyName?.trim();
+			return parseAccountPasskeysAnswer(
+				await requestPost(ACCOUNT_PASSKEYS_FINISH_PATH, {
+					ceremony: begin.ceremony,
+					...(name === undefined || name === "" ? {} : { passkey_name: name }),
+					credential,
+				}),
+			);
+		},
+		async renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer> {
+			return parseAccountPasskeysAnswer(
+				await requestPost(accountPasskeyPath(id, "/rename"), { name }),
+			);
+		},
+		async removePasskey(id: string): Promise<AccountPasskeysAnswer> {
+			return parseAccountPasskeysAnswer(
+				await requestJson(accountPasskeyPath(id, ""), { method: "DELETE" }),
+			);
 		},
 		async signOut(): Promise<SessionInfo> {
 			const info = parseSessionInfo(await requestJson(SESSION_PATH, { method: "DELETE" }));

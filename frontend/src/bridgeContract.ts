@@ -1,6 +1,21 @@
-import type { SessionDevicesAnswer, SessionInfo, WireView } from "./wire";
+import type {
+	AccountPasskeysAnswer,
+	PasskeyCredentialOptions,
+	SessionDevicesAnswer,
+	SessionInfo,
+	WireView,
+} from "./wire";
 
-export type { SessionClient, SessionDevice, SessionDevicesAnswer, SessionInfo } from "./wire";
+export type {
+	AccountPasskey,
+	AccountPasskeysAnswer,
+	PasskeyBeginAnswer,
+	PasskeyCredentialOptions,
+	SessionClient,
+	SessionDevice,
+	SessionDevicesAnswer,
+	SessionInfo,
+} from "./wire";
 
 function errorRecord(error: unknown): Record<string, unknown> | null {
 	if (typeof error === "object" && error !== null) {
@@ -624,6 +639,7 @@ export interface AppBridge {
 	onMenuEvent(handler: (name: string) => void): Promise<() => void>;
 	onGatewayChanged(handler: (info: GatewayInfo | null) => void): Promise<() => void>;
 	probeGateway(address: string): Promise<SessionInfo>;
+	passkeysAvailable(): Promise<boolean>;
 	claimGateway(
 		address: string,
 		code: string,
@@ -631,15 +647,29 @@ export interface AppBridge {
 		name: string,
 		password: string,
 	): Promise<GatewayInfo>;
+	claimGatewayPasskey(
+		address: string,
+		code: string,
+		email: string,
+		name: string,
+		options?: PasskeyCredentialOptions,
+	): Promise<GatewayInfo>;
 	signIn(secret: string): Promise<SessionInfo>;
 	signInPassword(email: string, password: string): Promise<SessionInfo>;
+	signInPasskey(): Promise<SessionInfo>;
 	signInToken(secret: string): Promise<SessionInfo>;
 	verifySession(password: string): Promise<SessionInfo>;
+	verifySessionPasskey(): Promise<SessionInfo>;
 	listSessions(): Promise<SessionDevicesAnswer>;
 	revokeSession(id: string): Promise<SessionDevicesAnswer>;
 	signOutAll(): Promise<SessionInfo>;
 	changePassword(password: string): Promise<SessionInfo>;
 	redeemLink(token: string, password: string): Promise<SessionInfo>;
+	redeemLinkPasskey(token: string, options?: PasskeyCredentialOptions): Promise<SessionInfo>;
+	listPasskeys(): Promise<AccountPasskeysAnswer>;
+	addPasskey(passkeyName?: string): Promise<AccountPasskeysAnswer>;
+	renamePasskey(id: string, name: string): Promise<AccountPasskeysAnswer>;
+	removePasskey(id: string): Promise<AccountPasskeysAnswer>;
 	signOut(): Promise<SessionInfo>;
 	onSessionLost(handler: () => void): Promise<() => void>;
 	remoteStatus(): Promise<RemoteStatus>;

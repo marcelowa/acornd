@@ -604,4 +604,19 @@ describe("Tauri session, account, device and link commands", () => {
 		expect(errorCode(caught)).toBeUndefined();
 		expect(errorStatus(caught)).toBeUndefined();
 	});
+
+	it("reports passkeys unavailable on desktop and keeps password login first-class", async () => {
+		const bridge = createTauriBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
+		await expect(bridge.signInPasskey()).rejects.toThrow(
+			"passkeys are not available in the desktop app",
+		);
+		await expect(bridge.verifySessionPasskey()).rejects.toThrow(
+			"passkeys are not available in the desktop app",
+		);
+		await expect(bridge.listPasskeys()).rejects.toThrow(
+			"passkeys are not available in the desktop app",
+		);
+		expect(tauriMocks.invoke).not.toHaveBeenCalled();
+	});
 });

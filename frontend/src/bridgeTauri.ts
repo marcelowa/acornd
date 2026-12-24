@@ -1,4 +1,5 @@
 import type {
+	AccountPasskeysAnswer,
 	AgentsData,
 	AppBridge,
 	ApplyUpdateOptions,
@@ -22,6 +23,7 @@ import type {
 	LayoutMode,
 	LifecycleEvent,
 	PeopleAnswer,
+	PasskeyCredentialOptions,
 	PersonLinkAnswer,
 	RunFinishedNotice,
 	ProviderAuthPayload,
@@ -84,6 +86,13 @@ const NEW_FLAG = "acornd.gateways.new";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
+}
+
+const DESKTOP_PASSKEY_ERROR =
+	"passkeys are not available in the desktop app: use your password or install token";
+
+function rejectDesktopPasskey<T>(): Promise<T> {
+	return Promise.reject(new Error(DESKTOP_PASSKEY_ERROR));
 }
 
 function errorText(error: unknown): string {
@@ -626,6 +635,18 @@ export function createTauriBridge(): AppBridge {
 			const raw = await tauriInvoke<unknown>("probe_gateway", { address });
 			return parseSessionInfo(raw);
 		},
+		async passkeysAvailable(): Promise<boolean> {
+			return false;
+		},
+		async claimGatewayPasskey(
+			_address: string,
+			_code: string,
+			_email: string,
+			_name: string,
+			_options?: PasskeyCredentialOptions,
+		): Promise<GatewayInfo> {
+			return await rejectDesktopPasskey();
+		},
 		async claimGateway(
 			address: string,
 			code: string,
@@ -652,11 +673,17 @@ export function createTauriBridge(): AppBridge {
 				await tauriInvoke<unknown>("sign_in_password", { email, password }),
 			);
 		},
+		async signInPasskey(): Promise<SessionInfo> {
+			return await rejectDesktopPasskey();
+		},
 		async signInToken(secret: string): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("sign_in_token", { secret }));
 		},
 		async verifySession(password: string): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("verify_session", { password }));
+		},
+		async verifySessionPasskey(): Promise<SessionInfo> {
+			return await rejectDesktopPasskey();
 		},
 		async listSessions(): Promise<SessionDevicesAnswer> {
 			return parseSessionDevicesAnswer(await tauriInvoke<unknown>("session_devices"));
@@ -672,6 +699,24 @@ export function createTauriBridge(): AppBridge {
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("redeem_link", { token, password }));
+		},
+		async redeemLinkPasskey(
+			_token: string,
+			_options?: PasskeyCredentialOptions,
+		): Promise<SessionInfo> {
+			return await rejectDesktopPasskey();
+		},
+		async listPasskeys(): Promise<AccountPasskeysAnswer> {
+			return await rejectDesktopPasskey();
+		},
+		async addPasskey(_passkeyName?: string): Promise<AccountPasskeysAnswer> {
+			return await rejectDesktopPasskey();
+		},
+		async renamePasskey(_id: string, _name: string): Promise<AccountPasskeysAnswer> {
+			return await rejectDesktopPasskey();
+		},
+		async removePasskey(_id: string): Promise<AccountPasskeysAnswer> {
+			return await rejectDesktopPasskey();
 		},
 		async signOut(): Promise<SessionInfo> {
 			return parseSessionInfo(await tauriInvoke<unknown>("sign_out"));

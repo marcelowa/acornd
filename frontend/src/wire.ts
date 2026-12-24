@@ -33,6 +33,31 @@ export interface SessionDevicesAnswer {
 	devices: SessionDevice[];
 }
 
+/** One passkey in the account list: safe metadata only, never key material. */
+export interface AccountPasskey {
+	id: string;
+	name?: string | undefined;
+	created: string;
+	rp_id: string;
+}
+
+/** The canonical passkey list answer, {"passkeys":[...]}. */
+export interface AccountPasskeysAnswer {
+	passkeys: AccountPasskey[];
+}
+
+/** Optional second credential when claiming, redeeming or adding a passkey. */
+export interface PasskeyCredentialOptions {
+	password?: string | undefined;
+	passkeyName?: string | undefined;
+}
+
+/** The begin answer every passkey route shares: options plus a ceremony id when needed. */
+export interface PasskeyBeginAnswer {
+	ceremony?: string | undefined;
+	publicKey: unknown;
+}
+
 export interface WireContentBlock {
 	type: string;
 	text?: string;
