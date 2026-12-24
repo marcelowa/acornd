@@ -1,5 +1,10 @@
-# One build workflow for pull request test builds and v* version releases.
-# It stays separate from ci.yml so platform builds run beside the tests.
+# One build workflow for selective pull request builds, main validation builds and
+# v* version releases. It stays separate from ci.yml so platform builds run
+# beside the tests.
+#
+# Pull requests run only the selected targets (see select-builds.sh and
+# docs/engineering/builds.md). Push to main runs the full matrix without
+# publishing; v* tags run the full matrix and publish one version release.
 #
 # Artifact rules (docs/engineering/builds.md):
 # - handoff artifacts stay 1 day and are deleted by the cleanup job after publish;
@@ -11,20 +16,28 @@ name: build
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - "frontend/**"
-      - "desktop/**"
-      - ".github/workflows/build.yml"
-      - ".github/workflows/pr-close.yml"
-      - ".github/scripts/**"
-      - "Makefile"
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
+    branches: [main]
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Targets to build: all (full matrix), desktop (Linux smoke), android, ios or none"
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - desktop
+          - android
+          - ios
+          - none
 
-# A newer commit on a pull request cancels the older build; a tag release is
-# never cancelled by another tag push.
+# A newer commit or label change on a pull request cancels the older build; a
+# tag release is never cancelled by another tag push. Manual dispatches are
+# not cancelled by another dispatch.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,7 +46,50 @@ permissions:
   contents: read
 
 jobs:
+  select:
+    # Always runs on every event. Pull request path and label selection lives in
+    # select-builds.sh so it can be tested without a workflow run.
+    name: select builds
+    runs-on: ubuntu-26.04
+    outputs:
+      any: ${{ steps.select.outputs.any }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      worker: ${{ steps.select.outputs.worker }}
+      gateway: ${{ steps.select.outputs.gateway }}
+      linux_desktop: ${{ steps.select.outputs.linux_desktop }}
+      windows_desktop: ${{ steps.select.outputs.windows_desktop }}
+      macos_arm64: ${{ steps.select.outputs.macos_arm64 }}
+      macos_intel: ${{ steps.select.outputs.macos_intel }}
+      android: ${{ steps.select.outputs.android }}
+      ios: ${{ steps.select.outputs.ios }}
+      publish: ${{ steps.select.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Collect changed files for pull requests
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA" 2>/dev/null || true
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
+      - name: Select build targets
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          DISPATCH_PLATFORM: ${{ inputs.platform }}
+          CHANGED_FILES_FILE: ${{ runner.temp }}/changed-files.txt
+        run: bash .github/scripts/select-builds.sh > "$GITHUB_OUTPUT"
+
   meta:
+    needs: [select]
+    if: ${{ needs.select.outputs.any == 'true' }}
     runs-on: ubuntu-26.04
     outputs:
       app_version: ${{ steps.version.outputs.app_version }}
@@ -61,6 +117,8 @@ jobs:
 
   frontend:
     # One frontend build per run, at base "/". Every client job reuses it.
+    needs: [select]
+    if: ${{ needs.select.outputs.frontend == 'true' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -86,6 +144,8 @@ jobs:
 
   worker:
     # Sources only: the gateway installs dependencies on first boot.
+    needs: [select]
+    if: ${{ needs.select.outputs.worker == 'true' }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -102,7 +162,8 @@ jobs:
   gateway:
     # All four OS/arch legs cross-build on Linux, CGO off, with the release
     # version stamped the way the update check reads it.
-    needs: [meta, frontend]
+    needs: [select, meta, frontend]
+    if: ${{ needs.select.outputs.gateway == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -147,8 +208,10 @@ jobs:
           retention-days: 1
 
   draft:
-    # The draft is created once before any platform uploads to it.
-    needs: [meta]
+    # The draft is created once before any platform uploads to it. It only
+    # exists for a release tag or an explicit pull request build:publish.
+    needs: [select, meta]
+    if: ${{ needs.select.outputs.publish == 'true' }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -171,7 +234,8 @@ jobs:
         run: bash .github/scripts/draft-release.sh
 
   linux-desktop:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.linux_desktop == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -244,6 +308,7 @@ jobs:
           cp "${debs[0]}" "dist/acornd-${APP_VERSION}-linux-amd64.deb"
           cp "${rpms[0]}" "dist/acornd-${APP_VERSION}-linux-amd64.rpm"
       - name: Upload the Linux packages to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -259,7 +324,8 @@ jobs:
           if-no-files-found: ignore
 
   windows-desktop:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.windows_desktop == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: windows-latest
     permissions:
       contents: write
@@ -324,6 +390,7 @@ jobs:
           fi
           cp "${exes[0]}" "dist/acornd-${APP_VERSION}-windows-x64-setup.exe"
       - name: Upload the Windows installer to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -340,7 +407,8 @@ jobs:
           if-no-files-found: ignore
 
   macos-arm64:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.macos_arm64 == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -451,11 +519,8 @@ jobs:
           app="${apps[0]}"
           codesign -dv --verbose=4 "$app" 2>&1
           codesign --verify --deep --strict "$app"
-      - name: Upload the macos-arm64 dmg to the draft release
+      - name: Collect the macos-arm64 dmg
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.meta.outputs.release_tag }}
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
         run: |
           mkdir -p dist
@@ -476,7 +541,14 @@ jobs:
             exit 1
           fi
           cp "${dmgs[0]}" "dist/acornd-${APP_VERSION}-macos-arm64.dmg"
-          gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-arm64.dmg" --repo "$GH_REPO" --clobber
+      - name: Upload the macos-arm64 dmg to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-arm64.dmg" --repo "$GH_REPO" --clobber
       - name: Upload the build log on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -487,7 +559,8 @@ jobs:
           if-no-files-found: ignore
 
   macos-intel:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.macos_intel == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: macos-15-intel
     permissions:
       contents: write
@@ -598,11 +671,8 @@ jobs:
           app="${apps[0]}"
           codesign -dv --verbose=4 "$app" 2>&1
           codesign --verify --deep --strict "$app"
-      - name: Upload the macos-intel dmg to the draft release
+      - name: Collect the macos-intel dmg
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.meta.outputs.release_tag }}
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
         run: |
           mkdir -p dist
@@ -623,7 +693,14 @@ jobs:
             exit 1
           fi
           cp "${dmgs[0]}" "dist/acornd-${APP_VERSION}-macos-x64.dmg"
-          gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-x64.dmg" --repo "$GH_REPO" --clobber
+      - name: Upload the macos-intel dmg to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+        run: gh release upload "$TAG" "dist/acornd-${APP_VERSION}-macos-x64.dmg" --repo "$GH_REPO" --clobber
       - name: Upload the build log on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -634,7 +711,8 @@ jobs:
           if-no-files-found: ignore
 
   android:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.android == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -722,11 +800,8 @@ jobs:
           else
             npx tauri android build --ci --debug --apk --config "$CONFIG_JSON" 2>&1 | tee ../build.log
           fi
-      - name: Upload the Android packages to the draft release
+      - name: Collect the Android packages
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.meta.outputs.release_tag }}
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
           CHANNEL: ${{ needs.meta.outputs.channel }}
           SIGNED: ${{ steps.build.outputs.signed }}
@@ -756,7 +831,13 @@ jobs:
             fi
             cp "$apk" "dist/acornd-${APP_VERSION}-android-debug.apk"
           fi
-          gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Upload the Android packages to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+        run: gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
       - name: Delete the temporary Android keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/acornd-android-release.p12"
@@ -770,7 +851,8 @@ jobs:
           if-no-files-found: ignore
 
   ios:
-    needs: [meta, frontend, draft]
+    needs: [select, meta, frontend, draft]
+    if: ${{ !cancelled() && needs.select.outputs.ios == 'true' && needs.meta.result == 'success' && needs.frontend.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -836,11 +918,8 @@ jobs:
             npx tauri ios build --ci --debug --target aarch64-sim --no-sign --config "$CONFIG_JSON" 2>&1 | tee ../build.log
           fi
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
-      - name: Upload the iOS build to the draft release
+      - name: Collect the iOS build
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.meta.outputs.release_tag }}
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
           SIGNED: ${{ steps.build.outputs.signed }}
         run: |
@@ -863,7 +942,13 @@ jobs:
             dist_abs="$PWD/dist"
             (cd "$(dirname "$app")" && zip -qry "$dist_abs/acornd-${APP_VERSION}-ios-simulator.zip" "$(basename "$app")")
           fi
-          gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
+      - name: Upload the iOS build to the draft release
+        if: ${{ needs.select.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.meta.outputs.release_tag }}
+        run: gh release upload "$TAG" dist/* --repo "$GH_REPO" --clobber
       - name: Upload the build log on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -874,11 +959,50 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    needs: [meta, draft, gateway, worker, linux-desktop, windows-desktop, macos-arm64, macos-intel, android, ios]
+    needs: [select, meta, frontend, draft, gateway, worker, linux-desktop, windows-desktop, macos-arm64, macos-intel, android, ios]
+    if: ${{ always() && needs.select.result == 'success' && needs.meta.result == 'success' && needs.draft.result == 'success' && needs.select.outputs.publish == 'true' }}
     runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
+      - name: Every selected build has to have passed
+        env:
+          FRONTEND_SELECTED: ${{ needs.select.outputs.frontend }}
+          WORKER_SELECTED: ${{ needs.select.outputs.worker }}
+          GATEWAY_SELECTED: ${{ needs.select.outputs.gateway }}
+          LINUX_SELECTED: ${{ needs.select.outputs.linux_desktop }}
+          WINDOWS_SELECTED: ${{ needs.select.outputs.windows_desktop }}
+          MACOS_ARM64_SELECTED: ${{ needs.select.outputs.macos_arm64 }}
+          MACOS_INTEL_SELECTED: ${{ needs.select.outputs.macos_intel }}
+          ANDROID_SELECTED: ${{ needs.select.outputs.android }}
+          IOS_SELECTED: ${{ needs.select.outputs.ios }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          WORKER_RESULT: ${{ needs.worker.result }}
+          GATEWAY_RESULT: ${{ needs.gateway.result }}
+          LINUX_RESULT: ${{ needs.linux-desktop.result }}
+          WINDOWS_RESULT: ${{ needs.windows-desktop.result }}
+          MACOS_ARM64_RESULT: ${{ needs.macos-arm64.result }}
+          MACOS_INTEL_RESULT: ${{ needs.macos-intel.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+        run: |
+          check() {
+            name="$1" selected="$2" result="$3"
+            if [ "$selected" = "true" ]; then
+              [ "$result" = "success" ] || { echo "$name: selected but result is $result"; exit 1; }
+            else
+              [ "$result" = "skipped" ] || { echo "$name: unselected but result is $result"; exit 1; }
+            fi
+          }
+          check frontend "$FRONTEND_SELECTED" "$FRONTEND_RESULT"
+          check worker "$WORKER_SELECTED" "$WORKER_RESULT"
+          check gateway "$GATEWAY_SELECTED" "$GATEWAY_RESULT"
+          check linux-desktop "$LINUX_SELECTED" "$LINUX_RESULT"
+          check windows-desktop "$WINDOWS_SELECTED" "$WINDOWS_RESULT"
+          check macos-arm64 "$MACOS_ARM64_SELECTED" "$MACOS_ARM64_RESULT"
+          check macos-intel "$MACOS_INTEL_SELECTED" "$MACOS_INTEL_RESULT"
+          check android "$ANDROID_SELECTED" "$ANDROID_RESULT"
+          check ios "$IOS_SELECTED" "$IOS_RESULT"
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.source_sha }}
@@ -935,3 +1059,71 @@ jobs:
             [ -n "$id" ] || continue
             gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id" >/dev/null 2>&1 || true
           done
+
+  gate:
+    # One always-reporting fan-in for branch protection. If the build workflow's
+    # checks are ever required, require only this job: unselected platform jobs
+    # are skipped by design and a selected job's failure still fails this gate.
+    name: build gate
+    if: always()
+    needs: [select, meta, frontend, worker, gateway, draft, linux-desktop, windows-desktop, macos-arm64, macos-intel, android, ios, publish, cleanup]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Every selected job has to have passed
+        env:
+          SELECT_RESULT: ${{ needs.select.result }}
+          ANY: ${{ needs.select.outputs.any }}
+          PUBLISH_SELECTED: ${{ needs.select.outputs.publish }}
+          FRONTEND_SELECTED: ${{ needs.select.outputs.frontend }}
+          WORKER_SELECTED: ${{ needs.select.outputs.worker }}
+          GATEWAY_SELECTED: ${{ needs.select.outputs.gateway }}
+          LINUX_SELECTED: ${{ needs.select.outputs.linux_desktop }}
+          WINDOWS_SELECTED: ${{ needs.select.outputs.windows_desktop }}
+          MACOS_ARM64_SELECTED: ${{ needs.select.outputs.macos_arm64 }}
+          MACOS_INTEL_SELECTED: ${{ needs.select.outputs.macos_intel }}
+          ANDROID_SELECTED: ${{ needs.select.outputs.android }}
+          IOS_SELECTED: ${{ needs.select.outputs.ios }}
+          META_RESULT: ${{ needs.meta.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          WORKER_RESULT: ${{ needs.worker.result }}
+          GATEWAY_RESULT: ${{ needs.gateway.result }}
+          LINUX_RESULT: ${{ needs.linux-desktop.result }}
+          WINDOWS_RESULT: ${{ needs.windows-desktop.result }}
+          MACOS_ARM64_RESULT: ${{ needs.macos-arm64.result }}
+          MACOS_INTEL_RESULT: ${{ needs.macos-intel.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          DRAFT_RESULT: ${{ needs.draft.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          CLEANUP_RESULT: ${{ needs.cleanup.result }}
+        run: |
+          echo "select=$SELECT_RESULT any=$ANY publish=$PUBLISH_SELECTED"
+          [ "$SELECT_RESULT" = "success" ] || { echo "select: $SELECT_RESULT"; exit 1; }
+          check() {
+            name="$1" selected="$2" result="$3"
+            if [ "$selected" = "true" ]; then
+              [ "$result" = "success" ] || { echo "$name: selected build did not pass ($result)"; exit 1; }
+            else
+              [ "$result" = "skipped" ] || { echo "$name: unselected job should be skipped ($result)"; exit 1; }
+            fi
+          }
+          check meta "$ANY" "$META_RESULT"
+          check frontend "$FRONTEND_SELECTED" "$FRONTEND_RESULT"
+          check worker "$WORKER_SELECTED" "$WORKER_RESULT"
+          check gateway "$GATEWAY_SELECTED" "$GATEWAY_RESULT"
+          check linux-desktop "$LINUX_SELECTED" "$LINUX_RESULT"
+          check windows-desktop "$WINDOWS_SELECTED" "$WINDOWS_RESULT"
+          check macos-arm64 "$MACOS_ARM64_SELECTED" "$MACOS_ARM64_RESULT"
+          check macos-intel "$MACOS_INTEL_SELECTED" "$MACOS_INTEL_RESULT"
+          check android "$ANDROID_SELECTED" "$ANDROID_RESULT"
+          check ios "$IOS_SELECTED" "$IOS_RESULT"
+          if [ "$PUBLISH_SELECTED" = "true" ]; then
+            [ "$DRAFT_RESULT" = "success" ] || { echo "draft: selected but result is $DRAFT_RESULT"; exit 1; }
+            [ "$PUBLISH_RESULT" = "success" ] || { echo "publish: selected but result is $PUBLISH_RESULT"; exit 1; }
+            [ "$CLEANUP_RESULT" = "success" ] || { echo "cleanup: selected but result is $CLEANUP_RESULT"; exit 1; }
+          else
+            [ "$DRAFT_RESULT" = "skipped" ] || { echo "draft: unselected but result is $DRAFT_RESULT"; exit 1; }
+            [ "$PUBLISH_RESULT" = "skipped" ] || { echo "publish: unselected but result is $PUBLISH_RESULT"; exit 1; }
+            [ "$CLEANUP_RESULT" = "skipped" ] || { echo "cleanup: unselected but result is $CLEANUP_RESULT"; exit 1; }
+          fi
+          echo "build gate: all selected jobs passed"

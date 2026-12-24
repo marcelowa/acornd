@@ -63,6 +63,7 @@ jobs:
           tools: true
           go-build-cache: true
       - run: make lint
+      - run: make build-check
 
   go:
     # The Go suite, run **once**: COVER=1 instruments the same pass, so the test verdict and the
