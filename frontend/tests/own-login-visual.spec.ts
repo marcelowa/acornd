@@ -266,4 +266,35 @@ for (const theme of ["dark", "light"] as const) {
 		await settle(page);
 		await expect(page).toHaveScreenshot(`own-login-compact-devices-${theme}.png`);
 	});
+
+	test(`desktop handoff approval, ${theme}`, async ({ page }) => {
+		await page.setViewportSize({ width: 1200, height: 820 });
+		await page.clock.setFixedTime(fixedTime);
+		await installFakeGateway(page, {
+			kind: "web",
+			layout: "wide",
+			session: { setup: false, signedIn: true, passkeysAvailable: true },
+			handoff: { label: "Studio Mac" },
+		});
+		await openApp(page, `/desktop/connect?theme=${theme}#request-123`);
+		await expect(page.getByTestId("desktop-handoff-device")).toContainText("Studio Mac");
+		await settle(page);
+		await expect(page).toHaveScreenshot(`own-login-desktop-handoff-${theme}.png`);
+	});
+
+	test(`compact desktop handoff approval, ${theme}`, async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.clock.setFixedTime(fixedTime);
+		await installFakeGateway(page, {
+			kind: "web",
+			layout: "compact",
+			host: "mobile",
+			session: { setup: false, signedIn: true, passkeysAvailable: true },
+			handoff: { label: "Studio Mac" },
+		});
+		await openApp(page, `/desktop/connect?theme=${theme}#request-123`);
+		await expect(page.getByTestId("desktop-handoff-device")).toContainText("Studio Mac");
+		await settle(page);
+		await expect(page).toHaveScreenshot(`own-login-compact-desktop-handoff-${theme}.png`);
+	});
 }

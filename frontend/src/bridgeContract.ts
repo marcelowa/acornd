@@ -202,6 +202,36 @@ export interface ConnectInput {
 	password?: string | undefined;
 }
 
+export interface PasskeyHandoffRequest {
+	name: string;
+	address: string;
+}
+
+export interface DesktopHandoffStart {
+	id: string;
+	url: string;
+	expiresAt: string;
+}
+
+export type DesktopHandoffStatus = "pending" | "approved" | "cancelled";
+
+export interface DesktopHandoffInfo {
+	label: string;
+	status: DesktopHandoffStatus;
+	expiresAt: string;
+}
+
+export interface DesktopHandoffDecision {
+	status: DesktopHandoffStatus;
+}
+
+export type DesktopHandoffAction = "approve" | "cancel";
+
+export type PasskeyHandoffPoll =
+	| { status: "pending"; expiresAt: string }
+	| { status: "cancelled" }
+	| { status: "connected"; gateway: GatewayInfo };
+
 export type ConnectResult = { ok: true; id: string } | { ok: false; error: string };
 
 export interface GatewayPatch {
@@ -617,6 +647,9 @@ export interface GatewayBridge {
 	requestNew(): void;
 	hasNewRequest(): boolean;
 	clearNewRequest(): void;
+	passkeyBegin(input: PasskeyHandoffRequest): Promise<DesktopHandoffStart>;
+	passkeyPoll(id: string): Promise<PasskeyHandoffPoll>;
+	passkeyCancel(id: string): Promise<void>;
 }
 
 /**
@@ -642,6 +675,11 @@ export interface AppBridge {
 	onGatewayChanged(handler: (info: GatewayInfo | null) => void): Promise<() => void>;
 	probeGateway(address: string): Promise<SessionInfo>;
 	passkeysAvailable(): Promise<boolean>;
+	desktopHandoffInfo(requestId: string): Promise<DesktopHandoffInfo>;
+	desktopHandoffDecision(
+		requestId: string,
+		decision: DesktopHandoffAction,
+	): Promise<DesktopHandoffDecision>;
 	claimGateway(
 		address: string,
 		code: string,

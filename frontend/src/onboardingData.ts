@@ -1,6 +1,10 @@
 import type {
 	AccountPasskey,
 	AccountPasskeysAnswer,
+	DesktopHandoffDecision,
+	DesktopHandoffInfo,
+	DesktopHandoffStart,
+	DesktopHandoffStatus,
 	DoorReport,
 	RemoteEnableResult,
 	RemotePreview,
@@ -29,6 +33,21 @@ export function linkTokenFromLocation(search: string, hash: string): string {
 	return token.trim();
 }
 
+/** The desktop handoff request id from /desktop/connect#<id> (or #request=<id>). */
+export function desktopHandoffRequestFromFragment(hash: string): string | null {
+	const raw = hash.replace(/^#/, "").trim();
+	if (raw === "") return null;
+	let decoded = raw;
+	try {
+		decoded = decodeURIComponent(raw);
+	} catch {
+		decoded = raw;
+	}
+	const value = decoded.startsWith("request=") ? decoded.slice("request=".length) : decoded;
+	const trimmed = value.trim();
+	return trimmed === "" ? null : trimmed;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
@@ -53,6 +72,46 @@ export function parseSessionInfo(raw: unknown): SessionInfo {
 		signedIn: booleanOf(record.signedIn) ?? false,
 		verified: booleanOf(record.verified) ?? false,
 	};
+}
+
+function desktopHandoffStatusOf(value: unknown): DesktopHandoffStatus | undefined {
+	return value === "pending" || value === "approved" || value === "cancelled" ? value : undefined;
+}
+
+export function parseDesktopHandoffStart(raw: unknown): DesktopHandoffStart {
+	if (!isRecord(raw)) throw new Error("gateway: invalid desktop sign-in response");
+	const id = textOf(raw.id)?.trim() ?? "";
+	const url = textOf(raw.url)?.trim() ?? "";
+	const expiresAt = (textOf(raw.expiresAt) ?? textOf(raw.expires_at))?.trim() ?? "";
+	if (
+		id === "" ||
+		expiresAt === "" ||
+		!(url.startsWith("https://") || url.startsWith("http://")) ||
+		!url.includes("/desktop/connect#")
+	) {
+		throw new Error("gateway: invalid desktop sign-in response");
+	}
+	return { id, url, expiresAt };
+}
+
+export function parseDesktopHandoffInfo(raw: unknown): DesktopHandoffInfo {
+	if (!isRecord(raw)) throw new Error("gateway: invalid desktop sign-in response");
+	const label = textOf(raw.label)?.trim() ?? "";
+	const status = desktopHandoffStatusOf(raw.status);
+	const expiresAt = (textOf(raw.expiresAt) ?? textOf(raw.expires_at))?.trim() ?? "";
+	if (label === "" || status === undefined || expiresAt === "") {
+		throw new Error("gateway: invalid desktop sign-in response");
+	}
+	return { label, status, expiresAt };
+}
+
+export function parseDesktopHandoffDecision(raw: unknown): DesktopHandoffDecision {
+	if (!isRecord(raw)) throw new Error("gateway: invalid desktop sign-in response");
+	const status = desktopHandoffStatusOf(raw.status);
+	if (status !== "approved" && status !== "cancelled") {
+		throw new Error("gateway: invalid desktop sign-in response");
+	}
+	return { status };
 }
 
 function parseSessionDevice(raw: unknown): SessionDevice | undefined {

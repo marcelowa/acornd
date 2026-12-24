@@ -31,7 +31,8 @@ use acornd_core::native::BundleReceipt;
 use acornd_core::native::{Notifier, RunFinished, RunOutcome};
 use acornd_core::platform::HostCapabilities;
 use acornd_core::shell::{
-    GatewayInfo, GatewayService, GatewayState, GatewayStoreView, DEFAULT_WORKSPACE,
+    GatewayInfo, GatewayService, GatewayState, GatewayStoreView, HandoffPollResult, HandoffStart,
+    DEFAULT_WORKSPACE,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -337,6 +338,45 @@ fn connect_gateway_password(
     }
     emit_gateway_changed(&app, Some(info.clone()));
     Ok(info)
+}
+
+/// Start a desktop passkey browser handoff for an install address. Returns the public request
+/// id and the gateway URL the view opens in the system browser; nothing is saved until approval.
+#[tauri::command(async)]
+fn passkey_handoff_begin(
+    state: State<'_, AppState>,
+    address: String,
+    label: Option<String>,
+) -> Result<HandoffStart, String> {
+    state.cancel_stream();
+    state.cancel_provider_auth();
+    state
+        .shell
+        .begin_passkey_handoff(&address, label.as_deref())
+}
+
+/// Poll one pending browser handoff. Approval exchanges the one-time code once, stores the
+/// returned device cookie in the fresh keychain slot and makes the saved gateway active.
+#[tauri::command(async)]
+fn passkey_handoff_poll(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<HandoffPollResult, String> {
+    let result = state.shell.poll_passkey_handoff(&id)?;
+    if let HandoffPollResult::Connected { gateway } = &result {
+        if let Ok(store) = state.shell.gateways_state() {
+            emit_gateways_changed(&app, &store);
+        }
+        emit_gateway_changed(&app, Some(gateway.clone()));
+    }
+    Ok(result)
+}
+
+/// Stop waiting for a pending browser handoff and ask the gateway to discard it.
+#[tauri::command(async)]
+fn passkey_handoff_cancel(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.shell.cancel_passkey_handoff(&id)
 }
 
 /// Probe the public session document without an active gateway. Fresh installs answer setup true.
@@ -1769,6 +1809,9 @@ pub fn run() {
             claim_gateway,
             connect_gateway,
             connect_gateway_password,
+            passkey_handoff_begin,
+            passkey_handoff_poll,
+            passkey_handoff_cancel,
             restore_gateway,
             switch_gateway,
             check_gateway,

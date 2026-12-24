@@ -214,6 +214,83 @@ describe("preview bridge session and account parity", () => {
 	});
 });
 
+describe("preview bridge desktop handoff parity", () => {
+	it("starts a browser handoff, connects the gateway on the first poll, and cancels pending work", async () => {
+		window.localStorage.clear();
+		const bridge = createPreviewBridge({ layout: "wide" });
+		const started = await bridge.gateways.passkeyBegin({
+			name: "Lab",
+			address: "https://lab.example.ts.net",
+		});
+		expect(started).toEqual({
+			id: "preview-handoff",
+			url: "https://lab.example.ts.net/desktop/connect#preview-handoff",
+			expiresAt: "2026-12-23T12:05:00Z",
+		});
+		const connected = await bridge.gateways.passkeyPoll(started.id);
+		expect(connected).toMatchObject({
+			status: "connected",
+			gateway: {
+				id: "lab",
+				name: "Lab",
+				address: "https://lab.example.ts.net",
+				email: "marcelo@waisman.dev",
+			},
+		});
+		expect(bridge.gateways.read().activeId).toBe("lab");
+		expect(bridge.gateways.read().gateways.find((gateway) => gateway.id === "lab")?.state).toBe(
+			"connected",
+		);
+
+		const second = await bridge.gateways
+			.passkeyBegin({
+				name: "",
+				address: "unreachable.example",
+			})
+			.catch((caught: unknown) => caught);
+		expect(second).toBeInstanceOf(Error);
+		const pending = await bridge.gateways.passkeyBegin({
+			name: "Home",
+			address: "home.example.ts.net",
+		});
+		expect(pending.url).toBe("http://home.example.ts.net/desktop/connect#preview-handoff");
+		await bridge.gateways.passkeyCancel(pending.id);
+		await expect(bridge.gateways.passkeyPoll(pending.id)).rejects.toThrow(
+			"no desktop sign-in is waiting",
+		);
+		await expect(bridge.gateways.passkeyBegin({ name: "", address: " " })).rejects.toThrow(
+			"Address is required",
+		);
+	});
+
+	it("answers browser approval info and decision with pending, approved and cancelled states", async () => {
+		const bridge = createPreviewBridge();
+		await expect(bridge.desktopHandoffInfo("")).rejects.toThrow("missing its request");
+		await expect(bridge.desktopHandoffInfo("request-1")).resolves.toMatchObject({
+			label: "Desktop app",
+			status: "pending",
+		});
+		await expect(bridge.desktopHandoffDecision("", "approve")).rejects.toThrow(
+			"missing its request",
+		);
+		await expect(bridge.desktopHandoffDecision("request-1", "approve")).resolves.toEqual({
+			status: "approved",
+		});
+		await expect(bridge.desktopHandoffDecision("request-1", "cancel")).rejects.toThrow(
+			"expired or was cancelled",
+		);
+		const cancelledBridge = createPreviewBridge();
+		await expect(
+			cancelledBridge.desktopHandoffDecision("request-2", "cancel"),
+		).resolves.toEqual({
+			status: "cancelled",
+		});
+		await expect(cancelledBridge.desktopHandoffInfo("request-2")).resolves.toMatchObject({
+			status: "cancelled",
+		});
+	});
+});
+
 describe("preview bridge passkey parity", () => {
 	it("runs passkey login, verify, claim, redeem and account management", async () => {
 		const bridge = createPreviewBridge();

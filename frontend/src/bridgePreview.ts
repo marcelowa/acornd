@@ -8,6 +8,11 @@ import type {
 	ConnectInput,
 	ConnectResult,
 	DefaultsState,
+	DesktopHandoffAction,
+	DesktopHandoffDecision,
+	DesktopHandoffInfo,
+	DesktopHandoffStart,
+	DesktopHandoffStatus,
 	DraftAttachment,
 	DoorReport,
 	EntryPage,
@@ -25,6 +30,8 @@ import type {
 	Person,
 	PeopleAnswer,
 	PasskeyCredentialOptions,
+	PasskeyHandoffPoll,
+	PasskeyHandoffRequest,
 	PersonLinkAnswer,
 	RemoteEnableResult,
 	RemotePreview,
@@ -189,6 +196,7 @@ function uniqueId(store: GatewayStore, name: string): string {
 }
 
 export function createPreviewGateways(): GatewayBridge {
+	let pendingHandoff: { id: string; request: PasskeyHandoffRequest } | null = null;
 	return {
 		read(): GatewayStore {
 			return readGatewayStore();
@@ -315,6 +323,71 @@ export function createPreviewGateways(): GatewayBridge {
 				if (patch.name !== undefined) gateway.name = patch.name;
 				if (patch.address !== undefined) gateway.address = patch.address;
 			});
+		},
+		async passkeyBegin(input: PasskeyHandoffRequest): Promise<DesktopHandoffStart> {
+			const address = input.address.trim();
+			if (address === "") throw new Error("Address is required");
+			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+			if (address.includes("unreachable")) throw new Error("No answer from this address");
+			const base = /^https?:\/\//i.test(address)
+				? address.replace(/\/+$/, "")
+				: `http://${address.replace(/\/+$/, "")}`;
+			const id = "preview-handoff";
+			pendingHandoff = { id, request: { name: input.name.trim(), address } };
+			return {
+				id,
+				url: `${base}/desktop/connect#${id}`,
+				expiresAt: "2026-12-23T12:05:00Z",
+			};
+		},
+		async passkeyPoll(id: string): Promise<PasskeyHandoffPoll> {
+			if (pendingHandoff === null || pendingHandoff.id !== id) {
+				throw new Error("gateway: no desktop sign-in is waiting");
+			}
+			const pending = pendingHandoff;
+			pendingHandoff = null;
+			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+			const address = pending.request.address;
+			const store = readGatewayStore();
+			const existing = store.gateways.find((gateway) => gateway.address === address);
+			const label = pending.request.name || existing?.name || nameFromAddress(address);
+			const gatewayId = existing?.id ?? uniqueId(store, label);
+			const gateway: GatewayInfo = {
+				id: gatewayId,
+				name: label,
+				address,
+				email: "marcelo@waisman.dev",
+				setup: false,
+			};
+			mutate((draft) => {
+				const entry = draft.gateways.find((gateway) => gateway.id === gatewayId);
+				if (entry !== undefined) {
+					entry.name = label;
+					entry.state = "connected";
+					entry.email = gateway.email;
+				} else {
+					draft.gateways.push({
+						id: gatewayId,
+						name: label,
+						address,
+						state: "connected",
+						email: gateway.email,
+					});
+				}
+				for (const other of draft.gateways) {
+					if (
+						other.id !== gatewayId &&
+						(other.state === "connected" || other.state === "connecting")
+					) {
+						other.state = "saved";
+					}
+				}
+				draft.activeId = gatewayId;
+			});
+			return { status: "connected", gateway };
+		},
+		async passkeyCancel(id: string): Promise<void> {
+			if (pendingHandoff?.id === id) pendingHandoff = null;
 		},
 		async replaceToken(id: string, token: string): Promise<ConnectResult> {
 			const value = token.trim();
@@ -612,6 +685,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		signedIn: true,
 		verified: true,
 	};
+	let previewHandoffStatus: DesktopHandoffStatus = "pending";
 	let previewDevices: SessionDevice[] = [
 		{
 			id: "dev-desktop",
@@ -1269,6 +1343,30 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		},
 		async passkeysAvailable(): Promise<boolean> {
 			return passkeysEnabled;
+		},
+		async desktopHandoffInfo(requestId: string): Promise<DesktopHandoffInfo> {
+			const id = requestId.trim();
+			if (id === "") throw new Error("this desktop sign-in link is missing its request");
+			return {
+				label: "Desktop app",
+				status: previewHandoffStatus,
+				expiresAt: "2026-12-23T12:05:00Z",
+			};
+		},
+		async desktopHandoffDecision(
+			requestId: string,
+			decision: DesktopHandoffAction,
+		): Promise<DesktopHandoffDecision> {
+			const id = requestId.trim();
+			if (id === "") throw new Error("this desktop sign-in link is missing its request");
+			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+			if (previewHandoffStatus !== "pending") {
+				throw new Error(
+					"this desktop sign-in expired or was cancelled: start again from the desktop app",
+				);
+			}
+			previewHandoffStatus = decision === "approve" ? "approved" : "cancelled";
+			return { status: previewHandoffStatus };
 		},
 		async claimGateway(
 			address: string,

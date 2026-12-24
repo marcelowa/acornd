@@ -31,5 +31,6 @@ func credentialRoute(path string) bool {
 		strings.HasPrefix(path, "/api/session/") ||
 		strings.HasPrefix(path, "/api/setup/claim") ||
 		strings.HasPrefix(path, "/api/links/redeem") ||
+		strings.HasPrefix(path, "/api/desktop/handoff") ||
 		strings.HasPrefix(path, "/api/account/")
 }

@@ -14,6 +14,10 @@ import type {
 	ConnectResult,
 	ConversationAgentChange,
 	DefaultsState,
+	DesktopHandoffAction,
+	DesktopHandoffDecision,
+	DesktopHandoffInfo,
+	DesktopHandoffStart,
 	DraftAttachment,
 	DoorReport,
 	EntryPage,
@@ -31,6 +35,8 @@ import type {
 	PeopleAnswer,
 	PasskeyBeginAnswer,
 	PasskeyCredentialOptions,
+	PasskeyHandoffPoll,
+	PasskeyHandoffRequest,
 	PersonLinkAnswer,
 	ProviderAuthPayload,
 	ProviderAuthType,
@@ -55,6 +61,8 @@ import type {
 } from "./bridgeContract";
 import {
 	parseAccountPasskeysAnswer,
+	parseDesktopHandoffDecision,
+	parseDesktopHandoffInfo,
 	parseDoorReport,
 	parseRemoteEnable,
 	parseRemotePreview,
@@ -107,6 +115,8 @@ const SETUP_CLAIM_PASSKEY_FINISH_PATH = "/api/setup/claim/passkey/finish";
 const LINK_REDEEM_PATH = "/api/links/redeem";
 const LINK_REDEEM_PASSKEY_BEGIN_PATH = "/api/links/redeem/passkey/begin";
 const LINK_REDEEM_PASSKEY_FINISH_PATH = "/api/links/redeem/passkey/finish";
+const DESKTOP_HANDOFF_INFO_PATH = "/api/desktop/handoff/info";
+const DESKTOP_HANDOFF_DECISION_PATH = "/api/desktop/handoff/decision";
 const WORKSPACES_PATH = "/api/workspaces";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1037,6 +1047,13 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 					error: "this browser is connected to the gateway that served it",
 				};
 			},
+			async passkeyBegin(_input: PasskeyHandoffRequest): Promise<DesktopHandoffStart> {
+				throw new Error("desktop passkey sign-in is started from the desktop app");
+			},
+			async passkeyPoll(_id: string): Promise<PasskeyHandoffPoll> {
+				throw new Error("desktop passkey sign-in is started from the desktop app");
+			},
+			async passkeyCancel(_id: string): Promise<void> {},
 			async replaceToken(id: string, token: string): Promise<ConnectResult> {
 				if (id !== gatewayId) return { ok: false, error: "gateway: not found" };
 				try {
@@ -1169,6 +1186,22 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		},
 		async passkeysAvailable(): Promise<boolean> {
 			return isWebAuthnAvailable();
+		},
+		async desktopHandoffInfo(requestId: string): Promise<DesktopHandoffInfo> {
+			return parseDesktopHandoffInfo(
+				await requestPost(DESKTOP_HANDOFF_INFO_PATH, { request_id: requestId }),
+			);
+		},
+		async desktopHandoffDecision(
+			requestId: string,
+			decision: DesktopHandoffAction,
+		): Promise<DesktopHandoffDecision> {
+			return parseDesktopHandoffDecision(
+				await requestPost(DESKTOP_HANDOFF_DECISION_PATH, {
+					request_id: requestId,
+					decision,
+				}),
+			);
 		},
 		async claimGateway(
 			_address: string,
