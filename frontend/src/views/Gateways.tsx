@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import { WindowFrame } from "../components/WindowFrame";
 import { Button, Dot, Tag } from "../components/primitives";
+import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
 import {
 	activeGateway,
 	addGateway,
 	checkGateway,
+	connectInput,
 	clearNewGatewayRequest,
 	forgetGateway,
 	gatewayStateLabel,
@@ -27,11 +29,15 @@ function dotTone(gateway: Gateway): string {
 
 type FieldError = { field: "name" | "address"; message: string } | null;
 
-function SingleOriginGateways() {
+function SingleOriginGateways({ touchTargets = false }: { touchTargets?: boolean | undefined }) {
 	const store = useGatewayStore();
 	const gateway = activeGateway(store);
 	return (
-		<WindowFrame title="Gateways" scoped={false}>
+		<WindowFrame
+			title="Gateways"
+			scoped={false}
+			className={touchTargets ? "touch-targets" : ""}
+		>
 			<div className="gw-window" data-testid="gateways">
 				<aside className="gw-list">
 					<div className="grp" style={{ padding: "8px 10px 6px" }}>
@@ -92,10 +98,11 @@ function SingleOriginGateways() {
 	);
 }
 
-export function Gateways() {
+export function Gateways({ touchTargets = false }: { touchTargets?: boolean | undefined }) {
 	const store = useGatewayStore();
 	const [multiGateway, setMultiGateway] = useState(true);
 	const [addressOnly, setAddressOnly] = useState(false);
+	const passkeyAvailability = usePasskeyAvailability();
 
 	useEffect(() => {
 		let alive = true;
@@ -128,6 +135,9 @@ export function Gateways() {
 
 	const [name, setName] = useState("");
 	const [address, setAddress] = useState("");
+	const [method, setMethod] = useState<"password" | "token">("password");
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
 	const [token, setToken] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -178,10 +188,23 @@ export function Gateways() {
 	const connect = async (event: FormEvent) => {
 		event.preventDefault();
 		if (busy) return;
+		const prepared = connectInput({
+			name,
+			address,
+			method,
+			email,
+			password,
+			token,
+			addressOnly,
+		});
+		if (!prepared.ok) {
+			setError(prepared.error);
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await addGateway({ name, address, token });
+			const result = await addGateway(prepared.input);
 			if (!result.ok) {
 				setError(result.error);
 				setBusy(false);
@@ -189,6 +212,8 @@ export function Gateways() {
 			}
 			setName("");
 			setAddress("");
+			setEmail("");
+			setPassword("");
 			setToken("");
 			setBusy(false);
 			setSelection(result.id);
@@ -302,10 +327,14 @@ export function Gateways() {
 		setReplacingToken(false);
 	};
 
-	if (!multiGateway) return <SingleOriginGateways />;
+	if (!multiGateway) return <SingleOriginGateways touchTargets={touchTargets} />;
 
 	return (
-		<WindowFrame title="Gateways" scoped={false}>
+		<WindowFrame
+			title="Gateways"
+			scoped={false}
+			className={touchTargets ? "touch-targets" : ""}
+		>
 			<div className="gw-window" data-testid="gateways">
 				<aside className="gw-list">
 					<div className="grp" style={{ padding: "8px 10px 6px" }}>
@@ -397,23 +426,127 @@ export function Gateways() {
 											dir="ltr"
 											value={address}
 											placeholder="https://home.example.ts.net"
-											onChange={(event) => setAddress(event.target.value)}
+											onChange={(event) => {
+												setAddress(event.target.value);
+												setError(null);
+											}}
 											aria-label="Gateway address"
 										/>
 									</label>
 									{addressOnly ? null : (
-										<label className="gw-field">
-											<span className="field-label">Token or setup code</span>
-											<input
-												className="mono"
-												dir="ltr"
-												type="password"
-												value={token}
-												placeholder="Paste a token or the setup code"
-												onChange={(event) => setToken(event.target.value)}
-												aria-label="Token or setup code"
-											/>
-										</label>
+										<>
+											<div className="gw-field">
+												<span className="field-label">Sign in with</span>
+												<div
+													className="row"
+													style={{ gap: 6 }}
+													role="group"
+													aria-label="Sign-in method"
+												>
+													<Button
+														className="btn-sm"
+														variant={
+															method === "password"
+																? "primary"
+																: "default"
+														}
+														aria-pressed={method === "password"}
+														onClick={() => {
+															setMethod("password");
+															setError(null);
+														}}
+														data-testid="gateway-connect-method-password"
+													>
+														Email and password
+													</Button>
+													<Button
+														className="btn-sm"
+														variant={
+															method === "token"
+																? "primary"
+																: "default"
+														}
+														aria-pressed={method === "token"}
+														onClick={() => {
+															setMethod("token");
+															setError(null);
+														}}
+														data-testid="gateway-connect-method-token"
+													>
+														Install token or setup code
+													</Button>
+												</div>
+											</div>
+											{method === "password" ? (
+												<>
+													<label className="gw-field">
+														<span className="field-label">Email</span>
+														<input
+															className="mono"
+															type="email"
+															dir="ltr"
+															value={email}
+															placeholder="you@example.com"
+															onChange={(event) => {
+																setEmail(event.target.value);
+																setError(null);
+															}}
+															autoComplete="username"
+															spellCheck={false}
+															aria-label="Email"
+															data-testid="gateway-connect-email"
+														/>
+													</label>
+													<label className="gw-field">
+														<span className="field-label">
+															Password
+														</span>
+														<input
+															type="password"
+															value={password}
+															onChange={(event) => {
+																setPassword(event.target.value);
+																setError(null);
+															}}
+															autoComplete="current-password"
+															aria-label="Password"
+															data-testid="gateway-connect-password"
+														/>
+													</label>
+												</>
+											) : (
+												<label className="gw-field">
+													<span className="field-label">
+														Token or setup code
+													</span>
+													<input
+														className="mono"
+														dir="ltr"
+														type="password"
+														value={token}
+														placeholder="Paste a token or the setup code"
+														onChange={(event) => {
+															setToken(event.target.value);
+															setError(null);
+														}}
+														aria-label="Token or setup code"
+														data-testid="gateway-connect-secret"
+													/>
+												</label>
+											)}
+											{passkeyAvailability === "unavailable" ? (
+												<div
+													className="dim"
+													style={{ fontSize: 12.5 }}
+													data-testid="gateway-passkey-unavailable"
+												>
+													{passkeyUnavailableSentence(
+														desktopBridge().kind === "tauri",
+														"sign-in",
+													)}
+												</div>
+											) : null}
+										</>
 									)}
 									{error !== null ? (
 										<span
@@ -431,7 +564,11 @@ export function Gateways() {
 											disabled={busy}
 											data-testid="gateway-connect-submit"
 										>
-											{busy ? "Connecting…" : "Connect"}
+											{busy
+												? "Connecting…"
+												: !addressOnly && method === "password"
+													? "Sign in"
+													: "Connect"}
 										</Button>
 									</div>
 								</form>

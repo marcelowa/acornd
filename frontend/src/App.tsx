@@ -685,10 +685,12 @@ function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 		visibleView === "onboarding" ||
 		(bridgeKind === "web" && currentRoute.kind === "onboarding")
 	) {
-		content = <Onboarding compact={layout === "compact"} />;
+		content = (
+			<Onboarding compact={layout === "compact"} touchTargets={touchTargetsFor(input)} />
+		);
 	} else if (layout === "compact") {
 		if (currentRoute.kind === "onboarding") {
-			content = <Onboarding compact />;
+			content = <Onboarding compact touchTargets={touchTargetsFor(input)} />;
 		} else {
 			content = (
 				<CompactShell
@@ -749,7 +751,7 @@ function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 	} else if (visibleView === "gateways") {
 		content = (
 			<>
-				<Gateways />
+				<Gateways touchTargets={touchTargetsFor(input)} />
 				{shortcutSheet}
 			</>
 		);

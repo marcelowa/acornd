@@ -437,6 +437,10 @@ test("Account hides every passkey control when the desktop host cannot run WebAu
 	await expect(page.getByTestId("account-password-form")).toBeVisible();
 	await expect(page.getByTestId("account-passkeys")).toHaveCount(0);
 	await expect(page.getByTestId("account-passkey-add")).toHaveCount(0);
+	await expect(page.getByTestId("account-passkeys-unavailable")).toContainText("desktop app");
+	await expect(page.getByTestId("account-passkeys-unavailable")).toContainText(
+		"HTTPS or localhost",
+	);
 	await page.getByTestId("account-new-password").fill("a long enough password");
 	await page.getByTestId("account-confirm-password").fill("a long enough password");
 	await page.getByTestId("account-save").click();

@@ -230,8 +230,52 @@ export function createPreviewGateways(): GatewayBridge {
 		},
 		async add(input: ConnectInput): Promise<ConnectResult> {
 			const address = input.address.trim();
-			const token = input.token.trim();
 			if (address === "") return { ok: false, error: "Address is required" };
+			const passwordConnect = input.email !== undefined || input.password !== undefined;
+			if (passwordConnect) {
+				const email = (input.email ?? "").trim();
+				const password = input.password ?? "";
+				if (email === "") return { ok: false, error: "Email is required" };
+				if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+					return { ok: false, error: `"${email}" is not an email address` };
+				}
+				if (password === "") return { ok: false, error: "Password is required" };
+				await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+				if (address.includes("unreachable"))
+					return { ok: false, error: "No answer from this address" };
+				if (password.length < 12) {
+					return { ok: false, error: "password must be at least 12 characters" };
+				}
+				if (password.toLowerCase().startsWith("wrong")) {
+					return { ok: false, error: "that email address and password do not match" };
+				}
+				const existing = readGatewayStore().gateways.find(
+					(gateway) => gateway.address === address,
+				);
+				if (existing !== undefined) {
+					mutate((store) => {
+						const gateway = store.gateways.find((entry) => entry.id === existing.id);
+						if (gateway !== undefined) gateway.email = email;
+					});
+					switchLocal(existing.id);
+					return { ok: true, id: existing.id };
+				}
+				const label = input.name.trim() || nameFromAddress(address);
+				let newId = "";
+				mutate((store) => {
+					newId = uniqueId(store, label);
+					store.gateways.push({
+						id: newId,
+						name: label,
+						address,
+						state: "saved",
+						email,
+					});
+				});
+				switchLocal(newId);
+				return { ok: true, id: newId };
+			}
+			const token = input.token.trim();
 			if (token === "") return { ok: false, error: "Token or setup code is required" };
 			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
 			if (address.includes("unreachable"))

@@ -198,6 +198,8 @@ export interface ConnectInput {
 	name: string;
 	address: string;
 	token: string;
+	email?: string | undefined;
+	password?: string | undefined;
 }
 
 export type ConnectResult = { ok: true; id: string } | { ok: false; error: string };

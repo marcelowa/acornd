@@ -163,6 +163,7 @@ async function connectAndClaim(
 	email = "marcelo@example.com",
 	name = "Marcelo",
 ): Promise<void> {
+	await popup.getByTestId("onboarding-connect-method-token").click();
 	await popup.getByLabel("Install address").fill(address);
 	await popup.getByLabel("Token or setup code").fill(code);
 	await popup.getByTestId("onboarding-connect-submit").click();
@@ -185,6 +186,7 @@ test("fresh install claims through setup errors, skips optional steps and lands 
 	);
 	await openMain(page);
 	const popup = await openOnboardingFromMain(page);
+	await popup.getByTestId("onboarding-connect-method-token").click();
 	await expect(popup.getByTestId("onboarding-secret")).toHaveAttribute("type", "password");
 
 	await popup.getByLabel("Install address").fill("https://fresh.example.ts.net");
@@ -357,6 +359,7 @@ test("already claimed shows the conflict and Sign in instead resets to connect",
 	);
 	await openMain(page);
 	const popup = await openOnboardingFromMain(page);
+	await popup.getByTestId("onboarding-connect-method-token").click();
 	await popup.getByLabel("Install address").fill("https://claimed.example.ts.net");
 	await popup.getByLabel("Token or setup code").fill("K7QM-2XPD");
 	await popup.getByTestId("onboarding-connect-submit").click();
@@ -370,6 +373,7 @@ test("already claimed shows the conflict and Sign in instead resets to connect",
 	await popup.getByTestId("onboarding-sign-in").click();
 	await expect(popup.getByRole("heading", { name: "Connect to an install" })).toBeVisible();
 	await expect(popup.getByLabel("Install address")).toHaveValue("https://claimed.example.ts.net");
+	await popup.getByTestId("onboarding-connect-method-token").click();
 	await expect(popup.getByLabel("Token or setup code")).toHaveValue("");
 });
 
@@ -435,6 +439,7 @@ test("claimed install token connect finishes directly from the switcher onboardi
 	const popup = await popupPromise;
 	await popup.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(popup.getByRole("heading", { name: "Connect to an install" })).toBeVisible();
+	await popup.getByTestId("onboarding-connect-method-token").click();
 
 	await popup.getByLabel("Install address").fill("https://claimed.example.ts.net");
 	await popup.getByLabel("Token or setup code").fill("good-token");

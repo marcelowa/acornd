@@ -229,6 +229,8 @@ test("adding a gateway preserves existing gateways and selects it", async ({ pag
 	const popup = await popupPromise;
 	await popup.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(popup.getByTestId("gateway-form")).toBeVisible();
+	await expect(popup.getByTestId("gateway-connect-email")).toBeVisible();
+	await popup.getByTestId("gateway-connect-method-token").click();
 	await popup.getByLabel("Gateway name").fill("lab");
 	await popup.getByLabel("Gateway address").fill("https://lab.example.ts.net");
 	await popup.getByLabel("Token or setup code").fill("good-token");

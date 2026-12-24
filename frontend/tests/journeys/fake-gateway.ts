@@ -108,6 +108,7 @@ export interface FakeConnectErrors {
 	tokenRequired: string;
 	unreachable: string;
 	badToken: string;
+	badPassword: string;
 }
 
 export interface FakeStreamScript {
@@ -3996,8 +3997,67 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				}
 				if (config.kind === "tauri") {
 					const address = input.address.trim();
-					const token = input.token.trim();
 					const label = input.name.trim();
+					if (input.email !== undefined || input.password !== undefined) {
+						const email = (input.email ?? "").trim();
+						const password = input.password ?? "";
+						record("connect_gateway_password", {
+							address,
+							email,
+							password,
+							...(label === "" ? {} : { label }),
+						});
+						await new Promise<void>((resolve) => {
+							window.setTimeout(resolve, config.addDelayMs);
+						});
+						if (address === "") {
+							return { ok: false, error: config.connectErrors.addressRequired };
+						}
+						if (email === "") {
+							return { ok: false, error: "Email is required" };
+						}
+						if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+							return { ok: false, error: `"${email}" is not an email address` };
+						}
+						if (password === "") {
+							return { ok: false, error: "Password is required" };
+						}
+						if (address.includes("unreachable")) {
+							return { ok: false, error: config.connectErrors.unreachable };
+						}
+						if (
+							config.session.password !== undefined &&
+							password !== config.session.password
+						) {
+							return { ok: false, error: config.connectErrors.badPassword };
+						}
+						if (password.length < 12) {
+							return { ok: false, error: "password must be at least 12 characters" };
+						}
+						const existing = store.gateways.find(
+							(gateway) => gateway.address === address,
+						);
+						const name = label || existing?.name || nameFromAddress(address);
+						const id = existing?.id ?? uniqueId(name);
+						sessionSetup = false;
+						sessionSignedIn = true;
+						sessionVerified = true;
+						sessionEmail = email;
+						const gateway: Gateway = {
+							id,
+							name,
+							address,
+							state: "connected",
+							email,
+						};
+						const gateways: Gateway[] = store.gateways.map((entry) =>
+							entry.id === id ? gateway : entry,
+						);
+						if (existing === undefined) gateways.push(gateway);
+						applyTauriStore({ gateways, activeId: id }, true);
+						return { ok: true, id };
+					}
+					const token = input.token.trim();
 					record("connect_gateway", {
 						address,
 						token,
@@ -4398,6 +4458,9 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 			badToken:
 				options.connectErrors?.badToken ??
 				"that is not this install's token or its setup code: read it again with acornd token",
+			badPassword:
+				options.connectErrors?.badPassword ??
+				"that email address and password do not match",
 		},
 		session: {
 			setup: options.session?.setup ?? false,

@@ -11,6 +11,8 @@ test("connects a gateway, reports form errors, persists it and forgets it", asyn
 	await page.getByTestId("gateway-connect-action").click();
 	await expect(page.getByTestId("gateways")).toBeVisible();
 	await expect(page.getByTestId("gateway-form")).toBeVisible();
+	await expect(page.getByTestId("gateway-connect-email")).toBeVisible();
+	await page.getByTestId("gateway-connect-method-token").click();
 
 	await page.getByTestId("gateway-connect-submit").click();
 	await expect(page.getByTestId("gateway-connect-error")).toContainText("Address is required");
@@ -41,7 +43,7 @@ test("connects a gateway, reports form errors, persists it and forgets it", asyn
 
 	const calls = await fakeGatewayCalls(page);
 	const adds = calls.filter((call) => call.method === "gateways.add");
-	expect(adds).toHaveLength(5);
+	expect(adds).toHaveLength(3);
 	expect(adds.at(-1)?.args[0]).toMatchObject({
 		name: "lab",
 		address: "https://lab.example.ts.net",

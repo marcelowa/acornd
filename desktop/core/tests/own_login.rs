@@ -699,3 +699,135 @@ fn shell_sign_out_all_and_revoke_other_session_keep_current_device_until_it_is_r
         assert_eq!(request.header("authorization"), None);
     }
 }
+
+#[test]
+fn connect_with_password_signs_in_stores_cookie_and_updates_the_same_address() {
+    let gateway = FakeGateway::start(|request| {
+        let cookie = request.header("cookie");
+        match (request.method(), request.target()) {
+            ("POST", "/api/session") => {
+                let body = request_json(request);
+                assert_eq!(body["email"], "ada@example.com");
+                assert_eq!(body["client"], "desktop");
+                assert_eq!(body["label"], "Lab");
+                login_reply("password-session", "ada@example.com")
+            }
+            ("GET", "/api/session")
+                if cookie.as_deref() == Some("acornd_session=password-session") =>
+            {
+                Reply::json(
+                    "200 OK",
+                    r#"{"setup":false,"owner":"ada@example.com","email":"ada@example.com","signedIn":true}"#,
+                )
+            }
+            ("GET", "/api/workspaces")
+                if cookie.as_deref() == Some("acornd_session=password-session") =>
+            {
+                Reply::json("200 OK", r#"{"workspaces":[],"engines":[]}"#)
+            }
+            ("GET", "/api/workspaces/personal/state")
+                if cookie.as_deref() == Some("acornd_session=password-session") =>
+            {
+                Reply::json("200 OK", r#"{"workerUp":true}"#)
+            }
+            _ => Reply::text("401 Unauthorized", "no session"),
+        }
+    });
+    let config = MemoryConfigStore::new();
+    let credentials = MemoryCredentialStore::new();
+    let service = GatewayService::new(config.clone(), credentials.clone());
+
+    let info = service
+        .connect_with_password(
+            gateway.address_without_scheme(),
+            "  ada@example.com  ",
+            "a long enough password",
+            Some("  Lab  "),
+        )
+        .expect("password connect");
+    assert_eq!(info.id, "lab");
+    assert_eq!(info.name, "Lab");
+    assert_eq!(info.address, gateway.address);
+    assert_eq!(info.email, "ada@example.com");
+    assert_eq!(
+        credentials.get_token("lab").expect("stored cookie"),
+        Some("password-session".to_string())
+    );
+    let saved = config.load().expect("config");
+    assert_eq!(saved.gateways.len(), 1);
+    assert_eq!(saved.gateways[0].id, "lab");
+    assert_eq!(saved.gateways[0].credential, CredentialKind::Cookie);
+    assert_eq!(saved.active_id.as_deref(), Some("lab"));
+    assert!(service.load_workspace("personal").is_ok());
+
+    let again = service
+        .connect_with_password(
+            &gateway.address,
+            "ada@example.com",
+            "another long password",
+            None,
+        )
+        .expect("second password connect");
+    assert_eq!(again.id, "lab");
+    assert_eq!(again.name, "Lab");
+    let saved = config.load().expect("config");
+    assert_eq!(saved.gateways.len(), 1);
+    assert_eq!(saved.gateways[0].label.as_deref(), Some("Lab"));
+
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 7);
+    let login_requests: Vec<&support::Request> = requests
+        .iter()
+        .filter(|request| request.target() == "/api/session" && request.method() == "POST")
+        .collect();
+    assert_eq!(login_requests.len(), 2);
+    for request in &login_requests {
+        assert_eq!(request.header("cookie"), None);
+        let body = request_json(request);
+        assert_eq!(body["email"], "ada@example.com");
+        assert_eq!(body["client"], "desktop");
+        assert_eq!(body["label"], "Lab");
+    }
+    for request in &requests {
+        assert_eq!(request.header("authorization"), None);
+        if request.target() != "/api/session" || request.method() != "POST" {
+            assert_eq!(
+                request.header("cookie").as_deref(),
+                Some("acornd_session=password-session")
+            );
+        }
+    }
+    let info_json = serde_json::to_string(&again).expect("info json");
+    assert!(!info_json.contains("password"), "info leaked the password");
+}
+
+#[test]
+fn connect_with_password_refusal_returns_the_gateway_sentence_and_saves_nothing() {
+    let gateway = FakeGateway::start(|request| match (request.method(), request.target()) {
+        ("POST", "/api/session") => Reply::text(
+            "401 Unauthorized",
+            "that email address and password do not match",
+        ),
+        _ => Reply::text("401 Unauthorized", "no session"),
+    });
+    let config = MemoryConfigStore::new();
+    let credentials = MemoryCredentialStore::new();
+    let service = GatewayService::new(config.clone(), credentials.clone());
+
+    let error = service
+        .connect_with_password(
+            &gateway.address,
+            "ada@example.com",
+            "a wrong long password",
+            Some("Lab"),
+        )
+        .expect_err("refused password connect");
+    assert_eq!(error, "that email address and password do not match");
+    assert!(config.load().expect("config").gateways.is_empty());
+    assert_eq!(credentials.get_token("lab").expect("no token"), None);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].target(), "/api/session");
+    assert_eq!(requests[0].header("cookie"), None);
+    assert_eq!(requests[0].header("authorization"), None);
+}

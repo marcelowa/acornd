@@ -418,8 +418,8 @@ test("web bridge signs in, streams SSE, pages earlier entries, sends and hides g
 	await page.goto("/");
 	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 
-	expect(await page.getByTestId("web-sign-in-email").isVisible()).toBe(true);
-	expect(await page.getByTestId("web-sign-in-secret").count()).toBe(0);
+	await expect(page.getByTestId("web-sign-in-email")).toBeVisible();
+	await expect(page.getByTestId("web-sign-in-secret")).toHaveCount(0);
 	await page.getByTestId("web-sign-in-email").fill("ada@example.com");
 	await page.getByTestId("web-sign-in-password").fill("wrong password value");
 	await page.getByTestId("web-sign-in-submit").click();

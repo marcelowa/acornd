@@ -620,3 +620,80 @@ describe("Tauri session, account, device and link commands", () => {
 		expect(tauriMocks.invoke).not.toHaveBeenCalled();
 	});
 });
+
+describe("Tauri gateway connect commands", () => {
+	const info = {
+		id: "lab",
+		name: "Lab",
+		address: "https://lab.example.ts.net",
+		email: "ada@example.com",
+		setup: false,
+	};
+
+	it("connects with email and password through connect_gateway_password", async () => {
+		tauriMocks.invoke.mockResolvedValue(info);
+		const bridge = createTauriBridge();
+		await expect(
+			bridge.gateways.add({
+				name: "Lab",
+				address: "https://lab.example.ts.net",
+				token: "",
+				email: " ada@example.com ",
+				password: "a long enough password",
+			}),
+		).resolves.toEqual({ ok: true, id: "lab" });
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("connect_gateway_password", {
+			address: "https://lab.example.ts.net",
+			email: "ada@example.com",
+			password: "a long enough password",
+			label: "Lab",
+		});
+		expect(bridge.gateways.read()).toEqual({
+			activeId: "lab",
+			gateways: [
+				{
+					id: "lab",
+					name: "Lab",
+					address: "https://lab.example.ts.net",
+					state: "connected",
+					email: "ada@example.com",
+				},
+			],
+		});
+	});
+
+	it("keeps token and setup code connect through connect_gateway", async () => {
+		tauriMocks.invoke.mockResolvedValue(info);
+		const bridge = createTauriBridge();
+		await expect(
+			bridge.gateways.add({
+				name: "",
+				address: "https://lab.example.ts.net",
+				token: " install-token ",
+			}),
+		).resolves.toEqual({ ok: true, id: "lab" });
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("connect_gateway", {
+			address: "https://lab.example.ts.net",
+			token: "install-token",
+			label: null,
+		});
+	});
+
+	it("returns a password refusal as a connect error without saving", async () => {
+		tauriMocks.invoke.mockRejectedValue("that email address and password do not match");
+		const bridge = createTauriBridge();
+		await expect(
+			bridge.gateways.add({
+				name: "Lab",
+				address: "https://lab.example.ts.net",
+				token: "",
+				email: "ada@example.com",
+				password: "wrong long password",
+			}),
+		).resolves.toEqual({
+			ok: false,
+			error: "that email address and password do not match",
+		});
+		expect(bridge.gateways.read()).toEqual({ activeId: "", gateways: [] });
+	});
+});

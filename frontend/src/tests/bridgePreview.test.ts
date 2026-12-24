@@ -177,6 +177,31 @@ describe("preview bridge session and account parity", () => {
 		await expect(bridge.listSessions()).resolves.toEqual({ devices: [] });
 	});
 
+	it("connects a gateway with email and password and refuses a wrong password", async () => {
+		const bridge = createPreviewBridge({ passkeysAvailable: false });
+		await expect(
+			bridge.gateways.add({
+				name: "Lab",
+				address: "https://lab.example.ts.net",
+				token: "",
+				email: "ada@example.com",
+				password: "a long enough password",
+			}),
+		).resolves.toEqual({ ok: true, id: "lab" });
+		await expect(
+			bridge.gateways.add({
+				name: "Lab",
+				address: "https://lab.example.ts.net",
+				token: "",
+				email: "ada@example.com",
+				password: "wrong long password",
+			}),
+		).resolves.toEqual({
+			ok: false,
+			error: "that email address and password do not match",
+		});
+	});
+
 	it("rejects an empty email or short password like the gateway", async () => {
 		const bridge = createPreviewBridge();
 		await expect(bridge.signInPassword("", "a long password")).rejects.toThrow(

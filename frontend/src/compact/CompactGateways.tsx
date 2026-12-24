@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorSentence } from "../bridge";
+import { desktopBridge, errorSentence } from "../bridge";
 import { Dot, Tag } from "../components/primitives";
 import {
 	activeGateway,
 	addGateway,
 	checkGateway,
+	connectInput,
 	clearNewGatewayRequest,
 	forgetGateway,
 	gatewayStateLabel,
@@ -14,6 +15,7 @@ import {
 	useGatewayStore,
 } from "../gateways";
 import { BottomSheet } from "./BottomSheet";
+import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
 
 function toneOf(state: string): string {
 	if (state === "connected") return "ok";
@@ -36,7 +38,11 @@ export function CompactGateways({
 	const [connectOpen, setConnectOpen] = useState(() => hasNewGatewayRequest());
 	const [name, setName] = useState("");
 	const [address, setAddress] = useState("");
+	const [method, setMethod] = useState<"password" | "token">("password");
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
 	const [token, setToken] = useState("");
+	const passkeyAvailability = usePasskeyAvailability();
 	const [connectError, setConnectError] = useState<string | null>(null);
 	const [connecting, setConnecting] = useState(false);
 	const [checking, setChecking] = useState(false);
@@ -73,24 +79,31 @@ export function CompactGateways({
 	const submitConnect = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (connecting) return;
-		if (address.trim() === "") {
-			setConnectError("Address is required");
-			return;
-		}
-		if (!addressOnly && token.trim() === "") {
-			setConnectError("Token or setup code is required");
+		const prepared = connectInput({
+			name,
+			address,
+			method,
+			email,
+			password,
+			token,
+			addressOnly,
+		});
+		if (!prepared.ok) {
+			setConnectError(prepared.error);
 			return;
 		}
 		setConnecting(true);
 		setConnectError(null);
 		try {
-			const result = await addGateway({ name, address, token: addressOnly ? "" : token });
+			const result = await addGateway(prepared.input);
 			if (!result.ok) {
 				setConnectError(result.error);
 				return;
 			}
 			setName("");
 			setAddress("");
+			setEmail("");
+			setPassword("");
 			setToken("");
 			setSelectedId(result.id);
 			setConnectOpen(false);
@@ -388,19 +401,106 @@ export function CompactGateways({
 							/>
 						</div>
 						{addressOnly ? null : (
-							<div className="msheet-field">
-								<label htmlFor="gateway-token">Token or setup code</label>
-								<input
-									id="gateway-token"
-									className="msheet-input mono"
-									type="password"
-									aria-label="Token or setup code"
-									dir="ltr"
-									value={token}
-									onChange={(event) => setToken(event.target.value)}
-									autoComplete="off"
-								/>
-							</div>
+							<>
+								<div className="msheet-field">
+									<span className="field-label">Sign in with</span>
+									<div
+										className="row"
+										style={{ gap: 6 }}
+										role="group"
+										aria-label="Sign-in method"
+									>
+										<button
+											type="button"
+											className={`mbtn small${method === "password" ? " primary" : ""}`}
+											aria-pressed={method === "password"}
+											onClick={() => {
+												setMethod("password");
+												setConnectError(null);
+											}}
+											data-testid="gateway-connect-method-password"
+										>
+											Email and password
+										</button>
+										<button
+											type="button"
+											className={`mbtn small${method === "token" ? " primary" : ""}`}
+											aria-pressed={method === "token"}
+											onClick={() => {
+												setMethod("token");
+												setConnectError(null);
+											}}
+											data-testid="gateway-connect-method-token"
+										>
+											Install token or setup code
+										</button>
+									</div>
+								</div>
+								{method === "password" ? (
+									<>
+										<div className="msheet-field">
+											<label htmlFor="gateway-email">Email</label>
+											<input
+												id="gateway-email"
+												className="msheet-input mono"
+												type="email"
+												aria-label="Email"
+												dir="ltr"
+												value={email}
+												onChange={(event) => {
+													setEmail(event.target.value);
+													setConnectError(null);
+												}}
+												autoComplete="username"
+												spellCheck={false}
+												data-testid="gateway-connect-email"
+											/>
+										</div>
+										<div className="msheet-field">
+											<label htmlFor="gateway-password">Password</label>
+											<input
+												id="gateway-password"
+												className="msheet-input"
+												type="password"
+												aria-label="Password"
+												value={password}
+												onChange={(event) => {
+													setPassword(event.target.value);
+													setConnectError(null);
+												}}
+												autoComplete="current-password"
+												data-testid="gateway-connect-password"
+											/>
+										</div>
+									</>
+								) : (
+									<div className="msheet-field">
+										<label htmlFor="gateway-token">Token or setup code</label>
+										<input
+											id="gateway-token"
+											className="msheet-input mono"
+											type="password"
+											aria-label="Token or setup code"
+											dir="ltr"
+											value={token}
+											onChange={(event) => {
+												setToken(event.target.value);
+												setConnectError(null);
+											}}
+											autoComplete="off"
+											data-testid="gateway-connect-secret"
+										/>
+									</div>
+								)}
+								{passkeyAvailability === "unavailable" ? (
+									<div className="dim" data-testid="gateway-passkey-unavailable">
+										{passkeyUnavailableSentence(
+											desktopBridge().kind === "tauri",
+											"sign-in",
+										)}
+									</div>
+								) : null}
+							</>
 						)}
 						{connectError !== null ? (
 							<div className="merr" role="alert" data-testid="gateway-connect-error">
@@ -425,7 +525,11 @@ export function CompactGateways({
 								disabled={connecting}
 								data-testid="gateway-connect-submit"
 							>
-								{connecting ? "Connecting…" : "Connect"}
+								{connecting
+									? "Connecting…"
+									: !addressOnly && method === "password"
+										? "Sign in"
+										: "Connect"}
 							</button>
 						</div>
 					</form>
