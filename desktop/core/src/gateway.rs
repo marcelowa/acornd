@@ -11,6 +11,7 @@ use reqwest::blocking::{Client as HttpClient, Response};
 use reqwest::header::{ACCEPT, CONTENT_DISPOSITION, COOKIE, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::Digest;
 
 use crate::native::{
     check_upload_size, BytesUploadSource, CancelToken, UploadSource, ATTACHMENT_TOO_LARGE,
@@ -36,6 +37,12 @@ pub const LINKS_REDEEM_PATH: &str = "/api/links/redeem";
 pub const WORKSPACES_PATH: &str = "/api/workspaces";
 pub const SESSION_COOKIE: &str = "acornd_session";
 pub const SETUP_CLAIM_PATH: &str = "/api/setup/claim";
+/// Desktop browser passkey handoff routes (ADR 0045). The desktop only holds the verifier and
+/// exchanges the approved one-time code for a normal device session cookie.
+pub const HANDOFF_PATH: &str = "/api/desktop/handoff";
+pub const HANDOFF_POLL_PATH: &str = "/api/desktop/handoff/poll";
+pub const HANDOFF_CANCEL_PATH: &str = "/api/desktop/handoff/cancel";
+pub const HANDOFF_REDEEM_PATH: &str = "/api/desktop/handoff/redeem";
 /// The device client this shell reports for its own login sessions (display metadata only).
 pub const DESKTOP_CLIENT: &str = "desktop";
 /// The machine-readable refusal a sensitive route answers with when step-up is stale.
@@ -1148,6 +1155,177 @@ pub struct ClaimResult {
 pub struct SessionLogin {
     pub cookie: String,
     pub session: SessionInfo,
+}
+
+/// A newly created browser handoff: the public request id, the fixed gateway page fragment path
+/// and its five-minute expiry. The verifier that matches it stays inside the shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoffCreated {
+    pub request_id: String,
+    pub path: String,
+    pub expires_at: String,
+}
+
+/// One desktop handoff poll answer: pending, approved with a fresh one-time code, or cancelled
+/// by the person in the browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandoffPoll {
+    Pending { expires_at: String },
+    Approved { code: String, expires_at: String },
+    Cancelled,
+}
+
+/// A fresh 32-byte base64url verifier for one desktop handoff.
+pub fn new_handoff_verifier() -> Result<String, GatewayError> {
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|error| {
+        GatewayError::Protocol(format!(
+            "gateway: could not generate a desktop sign-in verifier: {error}"
+        ))
+    })?;
+    Ok(base64url(&raw))
+}
+
+/// The at-rest and wire hash of a verifier: base64url without padding of SHA-256.
+pub fn handoff_hash(verifier: &str) -> String {
+    let digest = sha2::Sha256::digest(verifier.as_bytes());
+    base64url(&digest)
+}
+
+fn base64url(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let a = chunk[0] as u32;
+        out.push(ALPHABET[(a >> 2) as usize] as char);
+        match chunk.len() {
+            1 => out.push(ALPHABET[((a & 0x03) << 4) as usize] as char),
+            2 => {
+                let b = chunk[1] as u32;
+                out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
+                out.push(ALPHABET[((b & 0x0f) << 2) as usize] as char);
+            }
+            _ => {
+                let b = chunk[1] as u32;
+                let c = chunk[2] as u32;
+                out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
+                out.push(ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char);
+                out.push(ALPHABET[(c & 0x3f) as usize] as char);
+            }
+        }
+    }
+    out
+}
+
+/// The browser URL for a created handoff: the gateway's own origin plus its fixed page path.
+/// The path must match the request id so a gateway answer cannot turn this into an open redirect.
+pub fn handoff_url(address: &str, created: &HandoffCreated) -> Result<String, GatewayError> {
+    let base = normalize_address(address);
+    if base.is_empty() {
+        return Err(GatewayError::Protocol(
+            "gateway: a desktop sign-in needs an address".to_string(),
+        ));
+    }
+    if created.request_id.is_empty()
+        || created.path != format!("/desktop/connect#{}", created.request_id)
+    {
+        return Err(GatewayError::Protocol(
+            "gateway: desktop sign-in answer had an unexpected page path".to_string(),
+        ));
+    }
+    Ok(format!("{base}{}", created.path))
+}
+
+/// Start a browser handoff without a credential. Only the verifier's hash is sent.
+pub fn begin_handoff(
+    address: &str,
+    verifier_hash: &str,
+    label: &str,
+) -> Result<HandoffCreated, GatewayError> {
+    let client = Client::anonymous(address);
+    let request = client
+        .http
+        .post(client.url(HANDOFF_PATH))
+        .json(&json!({"verifier_hash": verifier_hash, "label": label}));
+    let response = request.send().map_err(GatewayError::Transport)?;
+    let response = ensure_success(response)?;
+    response.json::<HandoffCreated>().map_err(|error| {
+        GatewayError::Protocol(format!("gateway: handoff answer was not JSON: {error}"))
+    })
+}
+
+#[derive(Deserialize)]
+struct HandoffPollAnswer {
+    status: String,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+}
+
+/// Ask whether the person approved, cancelled or has not answered the browser handoff yet.
+pub fn poll_handoff(
+    address: &str,
+    request_id: &str,
+    verifier: &str,
+) -> Result<HandoffPoll, GatewayError> {
+    let client = Client::anonymous(address);
+    let request = client
+        .http
+        .post(client.url(HANDOFF_POLL_PATH))
+        .json(&json!({"request_id": request_id, "verifier": verifier}));
+    let response = request.send().map_err(GatewayError::Transport)?;
+    let response = ensure_success(response)?;
+    let answer = response.json::<HandoffPollAnswer>().map_err(|error| {
+        GatewayError::Protocol(format!("gateway: handoff poll was not JSON: {error}"))
+    })?;
+    match answer.status.as_str() {
+        "pending" => Ok(HandoffPoll::Pending {
+            expires_at: answer.expires_at.unwrap_or_default(),
+        }),
+        "approved" => {
+            let code = answer.code.unwrap_or_default();
+            if code.is_empty() {
+                return Err(GatewayError::Protocol(
+                    "gateway: approved handoff answer had no code".to_string(),
+                ));
+            }
+            Ok(HandoffPoll::Approved {
+                code,
+                expires_at: answer.expires_at.unwrap_or_default(),
+            })
+        }
+        "cancelled" => Ok(HandoffPoll::Cancelled),
+        other => Err(GatewayError::Protocol(format!(
+            "gateway: unknown handoff status {other:?}"
+        ))),
+    }
+}
+
+/// Exchange the approved one-time code once for a normal desktop session cookie.
+pub fn redeem_handoff(
+    address: &str,
+    request_id: &str,
+    code: &str,
+    verifier: &str,
+) -> Result<SessionLogin, GatewayError> {
+    login_request(
+        address,
+        HANDOFF_REDEEM_PATH,
+        json!({"request_id": request_id, "code": code, "verifier": verifier}),
+    )
+}
+
+/// Best-effort cancel of a pending handoff with its verifier.
+pub fn cancel_handoff(address: &str, request_id: &str, verifier: &str) -> Result<(), GatewayError> {
+    let client = Client::anonymous(address);
+    let request = client
+        .http
+        .post(client.url(HANDOFF_CANCEL_PATH))
+        .json(&json!({"request_id": request_id, "verifier": verifier}));
+    let response = request.send().map_err(GatewayError::Transport)?;
+    let _response = ensure_success(response)?;
+    Ok(())
 }
 
 /// Probe the public session document without a credential. Setup mode answers `setup: true`.

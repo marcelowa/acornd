@@ -27,6 +27,8 @@ pub const NOT_CONNECTED: &str = "gateway: not connected";
 pub const NO_ADDRESS: &str = "gateway: no address";
 /// The workspace used by the legacy `snapshot` command when the caller names none.
 pub const DEFAULT_WORKSPACE: &str = "personal";
+/// Bound on simultaneously pending browser handoffs held in memory.
+const MAX_PENDING_HANDOFFS: usize = 8;
 
 /// What the view receives from `connect_gateway` and `restore_gateway`. It never includes the
 /// install token.
@@ -77,6 +79,38 @@ pub struct GatewayStoreView {
     pub active_id: Option<String>,
 }
 
+/// What the view receives when a desktop passkey handoff starts: the public request id, the
+/// browser URL to open, and its expiry. The verifier stays inside the shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoffStart {
+    pub id: String,
+    pub url: String,
+    pub expires_at: String,
+}
+
+/// What one poll returns to the view. Pending keeps waiting; cancelled and errors save nothing;
+/// connected carries the saved active gateway.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum HandoffPollResult {
+    Pending {
+        #[serde(rename = "expiresAt")]
+        expires_at: String,
+    },
+    Cancelled,
+    Connected {
+        gateway: GatewayInfo,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct PendingHandoff {
+    address: String,
+    name: String,
+    verifier: String,
+}
+
 #[derive(Debug, Clone, Default)]
 struct RuntimeGateway {
     state: GatewayState,
@@ -100,6 +134,7 @@ pub struct GatewayService {
     credentials: Box<dyn CredentialStore>,
     active: Mutex<Option<ActiveGateway>>,
     runtime: Mutex<HashMap<String, RuntimeGateway>>,
+    handoffs: Mutex<HashMap<String, PendingHandoff>>,
 }
 
 impl GatewayService {
@@ -112,7 +147,14 @@ impl GatewayService {
             credentials: Box::new(credentials),
             active: Mutex::new(None),
             runtime: Mutex::new(HashMap::new()),
+            handoffs: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn handoff_lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, PendingHandoff>> {
+        self.handoffs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn active_lock(&self) -> std::sync::MutexGuard<'_, Option<ActiveGateway>> {
@@ -260,25 +302,29 @@ impl GatewayService {
     where
         F: FnOnce(&str, &str) -> Result<gateway::SessionLogin, GatewayError>,
     {
+        let config = self.config.load()?;
+        let name = gateway_name(&config, address, label);
+        let login = login(address, &name).map_err(|error| error.to_string())?;
+        self.finish_connect_login(address, &name, login)
+    }
+
+    /// Verify a fresh login cookie, store it in the fresh keychain slot, save or update the
+    /// gateway at this address and make it active. Used by password, token and handoff logins.
+    fn finish_connect_login(
+        &self,
+        address: &str,
+        name: &str,
+        login: gateway::SessionLogin,
+    ) -> Result<GatewayInfo, String> {
         let mut config = self.config.load()?;
         let existing_index = config
             .gateways
             .iter()
             .position(|gateway| gateway.address == address);
-        let requested_label = label.map(str::trim).filter(|value| !value.is_empty());
-        let name = requested_label
-            .map(str::to_string)
-            .or_else(|| {
-                existing_index
-                    .and_then(|index| config.gateways[index].label.clone())
-                    .filter(|value| !value.trim().is_empty())
-            })
-            .unwrap_or_else(|| label_for_address(address));
         let id = existing_index
             .map(|index| config.gateways[index].id.clone())
-            .unwrap_or_else(|| unique_id(&config, &name));
+            .unwrap_or_else(|| unique_id(&config, name));
 
-        let login = login(address, &name).map_err(|error| error.to_string())?;
         let client = Client::with_cookie(address, &login.cookie);
         let session = verified_session(&client).map_err(|error| error.to_string())?;
         let previous_token = self.credentials.get_token(&id)?;
@@ -286,7 +332,7 @@ impl GatewayService {
         self.credentials.set_token(&id, &login.cookie)?;
         let saved = SavedGateway {
             id: id.clone(),
-            label: Some(name.clone()),
+            label: Some(name.to_string()),
             address: address.to_string(),
             credential: CredentialKind::Cookie,
         };
@@ -317,7 +363,103 @@ impl GatewayService {
             entry.email = email;
         }
         *self.active_lock() = Some(ActiveGateway { client });
-        Ok(info_from_session(id, name, address.to_string(), &session))
+        Ok(info_from_session(
+            id,
+            name.to_string(),
+            address.to_string(),
+            &session,
+        ))
+    }
+
+    /// Start a browser handoff for the desktop app: hold a fresh verifier locally, send only its
+    /// hash to the gateway, and return the gateway's own browser URL to open. Nothing is saved
+    /// until the browser approves and the code is redeemed on a later poll.
+    pub fn begin_passkey_handoff(
+        &self,
+        address: &str,
+        label: Option<&str>,
+    ) -> Result<HandoffStart, String> {
+        let address = gateway::normalize_address(address);
+        if address.is_empty() {
+            return Err(NO_ADDRESS.to_string());
+        }
+        let config = self.config.load()?;
+        let name = gateway_name(&config, &address, label);
+        let verifier = gateway::new_handoff_verifier().map_err(|error| error.to_string())?;
+        let created = gateway::begin_handoff(&address, &gateway::handoff_hash(&verifier), &name)
+            .map_err(|error| error.to_string())?;
+        let url = gateway::handoff_url(&address, &created).map_err(|error| error.to_string())?;
+        {
+            let mut pending = self.handoff_lock();
+            if pending.len() >= MAX_PENDING_HANDOFFS {
+                return Err(
+                    "gateway: too many desktop sign-ins are waiting: finish or cancel one first"
+                        .to_string(),
+                );
+            }
+            pending.insert(
+                created.request_id.clone(),
+                PendingHandoff {
+                    address,
+                    name,
+                    verifier,
+                },
+            );
+        }
+        Ok(HandoffStart {
+            id: created.request_id,
+            url,
+            expires_at: created.expires_at,
+        })
+    }
+
+    /// Poll one pending browser handoff. Approval redeems the one-time code once and saves the
+    /// resulting session cookie exactly like a password login; refusal, cancellation or expiry
+    /// returns a plain sentence and saves nothing.
+    pub fn poll_passkey_handoff(&self, id: &str) -> Result<HandoffPollResult, String> {
+        let pending = self
+            .handoff_lock()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| "gateway: no desktop sign-in is waiting".to_string())?;
+        let answer = match gateway::poll_handoff(&pending.address, id, &pending.verifier) {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.handoff_lock().remove(id);
+                return Err(error.to_string());
+            }
+        };
+        match answer {
+            gateway::HandoffPoll::Pending { expires_at } => {
+                Ok(HandoffPollResult::Pending { expires_at })
+            }
+            gateway::HandoffPoll::Cancelled => {
+                self.handoff_lock().remove(id);
+                Ok(HandoffPollResult::Cancelled)
+            }
+            gateway::HandoffPoll::Approved { code, .. } => {
+                let login =
+                    match gateway::redeem_handoff(&pending.address, id, &code, &pending.verifier) {
+                        Ok(login) => login,
+                        Err(error) => {
+                            self.handoff_lock().remove(id);
+                            return Err(error.to_string());
+                        }
+                    };
+                self.handoff_lock().remove(id);
+                let gateway = self.finish_connect_login(&pending.address, &pending.name, login)?;
+                Ok(HandoffPollResult::Connected { gateway })
+            }
+        }
+    }
+
+    /// Stop waiting for a pending handoff and ask the gateway to discard it. The request also
+    /// expires on its own, so an unreachable gateway does not trap the desktop.
+    pub fn cancel_passkey_handoff(&self, id: &str) -> Result<(), String> {
+        if let Some(pending) = self.handoff_lock().remove(id) {
+            let _ = gateway::cancel_handoff(&pending.address, id, &pending.verifier);
+        }
+        Ok(())
     }
 
     /// Sign the active saved gateway in with an email and password. The returned device session
@@ -1793,6 +1935,24 @@ fn display_name(saved: &SavedGateway) -> String {
         .filter(|label| !label.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| label_for_address(&saved.address))
+}
+
+/// The saved gateway name a shared login uses: a non-empty requested label, otherwise an
+/// existing saved label at the same address, otherwise the address host derived label.
+fn gateway_name(config: &GatewayConfig, address: &str, label: Option<&str>) -> String {
+    label
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            config
+                .gateways
+                .iter()
+                .find(|gateway| gateway.address == address)
+                .and_then(|gateway| gateway.label.clone())
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| label_for_address(address))
 }
 
 fn label_for_address(address: &str) -> String {
