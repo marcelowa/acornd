@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { DoorReport, ProviderInfo, RemotePreview, RemoteStatus } from "../bridge";
-import { addGateway } from "../gateways";
+import { addGateway, connectInput } from "../gateways";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
 import { WindowFrame } from "../components/WindowFrame";
 import { Button, Tag } from "../components/primitives";
@@ -24,6 +24,7 @@ import {
 	providerStatusText,
 } from "../providerData";
 import { useOnboardingProviderFlow } from "../useOnboardingProviderFlow";
+import { passkeyUnavailableSentence, usePasskeyAvailability } from "../usePasskeysAvailable";
 
 const WORKSPACE = "personal";
 
@@ -42,14 +43,24 @@ function OptionalTag() {
 	return <Tag tone="mute">optional</Tag>;
 }
 
-export function Onboarding({ compact = false }: { compact?: boolean | undefined }) {
+export function Onboarding({
+	compact = false,
+	touchTargets = false,
+}: {
+	compact?: boolean | undefined;
+	touchTargets?: boolean | undefined;
+}) {
 	const frame = (content: React.ReactNode) =>
 		compact ? (
 			<div className="compact compact-onboarding" data-testid="compact-onboarding">
 				{content}
 			</div>
 		) : (
-			<WindowFrame title="acornd" scoped={false}>
+			<WindowFrame
+				title="acornd"
+				scoped={false}
+				className={touchTargets ? "touch-targets" : ""}
+			>
 				{content}
 			</WindowFrame>
 		);
@@ -202,44 +213,49 @@ function ConnectStep({
 	onClaim: (code: string) => void;
 	onFinish: () => Promise<void>;
 }) {
+	const [method, setMethod] = useState<"password" | "token">("password");
+	const [email, setEmail] = useState("");
+	const [password, setPassword] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const passkeyAvailability = usePasskeyAvailability();
 
 	const submit = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
 		if (busy) return;
-		const value = address.trim();
-		const code = secret.trim();
-		if (value === "") {
-			setError("Address is required");
-			return;
-		}
-		if (code === "") {
-			setError("Token or setup code is required");
+		const prepared = connectInput({
+			name: "",
+			address,
+			method,
+			email,
+			password,
+			token: secret,
+			addressOnly: false,
+		});
+		if (!prepared.ok) {
+			setError(prepared.error);
 			return;
 		}
 		setBusy(true);
 		setError(null);
 		try {
-			const info = await desktopBridge().probeGateway(value);
+			const info = await desktopBridge().probeGateway(prepared.input.address);
 			if (info.setup) {
 				setBusy(false);
-				onClaim(code);
+				onClaim(method === "token" ? secret.trim() : "");
 				return;
 			}
-			const result = await addGateway({ name: "", address: value, token: code });
+			const result = await addGateway(prepared.input);
 			if (!result.ok) {
 				setError(result.error);
-				setBusy(false);
 				return;
 			}
 			await onFinish();
 		} catch (caught) {
 			setError(errorSentence(caught));
+		} finally {
 			setBusy(false);
-			return;
 		}
-		setBusy(false);
 	};
 
 	return (
@@ -266,31 +282,103 @@ function ConnectStep({
 						data-testid="onboarding-address"
 					/>
 				</div>
-				<div className="ob-field">
-					<label htmlFor="onboarding-secret">Token or setup code</label>
-					<input
-						id="onboarding-secret"
-						className="ob-input mono"
-						type="password"
-						dir="ltr"
-						value={secret}
-						placeholder="Paste a token or the setup code"
-						onChange={(event) => {
-							onSecret(event.target.value);
+				<div className="ob-alt" role="group" aria-label="Sign-in method">
+					<button
+						type="button"
+						className="ob-toggle"
+						aria-pressed={method === "password"}
+						disabled={busy}
+						onClick={() => {
+							setMethod("password");
 							setError(null);
 						}}
-						autoFocus={address !== ""}
-						autoComplete="off"
-						spellCheck={false}
+						data-testid="onboarding-connect-method-password"
+					>
+						Email and password
+					</button>
+					<button
+						type="button"
+						className="ob-toggle"
+						aria-pressed={method === "token"}
 						disabled={busy}
-						data-testid="onboarding-secret"
-					/>
-					{error !== null ? (
-						<div className="ob-err" role="alert" data-testid="onboarding-connect-error">
-							{error}
-						</div>
-					) : null}
+						onClick={() => {
+							setMethod("token");
+							setError(null);
+						}}
+						data-testid="onboarding-connect-method-token"
+					>
+						Install token or setup code
+					</button>
 				</div>
+				{method === "password" ? (
+					<>
+						<div className="ob-field">
+							<label htmlFor="onboarding-email">Email</label>
+							<input
+								id="onboarding-email"
+								className="ob-input"
+								type="email"
+								dir="ltr"
+								value={email}
+								placeholder="you@example.com"
+								onChange={(event) => {
+									setEmail(event.target.value);
+									setError(null);
+								}}
+								autoComplete="username"
+								spellCheck={false}
+								disabled={busy}
+								data-testid="onboarding-email"
+							/>
+						</div>
+						<div className="ob-field">
+							<label htmlFor="onboarding-password">Password</label>
+							<input
+								id="onboarding-password"
+								className="ob-input"
+								type="password"
+								value={password}
+								onChange={(event) => {
+									setPassword(event.target.value);
+									setError(null);
+								}}
+								autoComplete="current-password"
+								disabled={busy}
+								data-testid="onboarding-password"
+							/>
+						</div>
+					</>
+				) : (
+					<div className="ob-field">
+						<label htmlFor="onboarding-secret">Token or setup code</label>
+						<input
+							id="onboarding-secret"
+							className="ob-input mono"
+							type="password"
+							dir="ltr"
+							value={secret}
+							placeholder="Paste a token or the setup code"
+							onChange={(event) => {
+								onSecret(event.target.value);
+								setError(null);
+							}}
+							autoComplete="off"
+							spellCheck={false}
+							disabled={busy}
+							data-testid="onboarding-secret"
+						/>
+					</div>
+				)}
+				{passkeyAvailability === "unavailable" ? (
+					<div className="ob-meta" data-testid="onboarding-passkey-unavailable">
+						{passkeyUnavailableSentence(desktopBridge().kind === "tauri", "sign-in")}
+					</div>
+				) : null}
+				{error !== null ? (
+					<div className="ob-err" role="alert" data-testid="onboarding-connect-error">
+						{error}
+					</div>
+				) : null}
 				<Button
 					variant="primary"
 					type="submit"
@@ -298,7 +386,7 @@ function ConnectStep({
 					disabled={busy}
 					data-testid="onboarding-connect-submit"
 				>
-					{busy ? "Connecting…" : "Connect"}
+					{busy ? "Connecting…" : method === "password" ? "Sign in" : "Connect"}
 				</Button>
 			</form>
 		</div>

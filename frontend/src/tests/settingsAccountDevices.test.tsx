@@ -253,12 +253,15 @@ describe("Account passkeys", () => {
 		expect(screen.getByTestId("account-passkey-pk-laptop")).toBeInTheDocument();
 	});
 
-	it("hides passkey management when the host cannot run WebAuthn", async () => {
+	it("hides passkey management when the host cannot run WebAuthn and says where to add one", async () => {
 		const { RealAccountPane } = await freshPanes({ passkeysAvailable: false });
 		render(<RealAccountPane />);
 		expect(await screen.findByTestId("account-password-form")).toBeInTheDocument();
 		expect(screen.queryByTestId("account-passkeys")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("account-passkey-add")).not.toBeInTheDocument();
+		expect(await screen.findByTestId("account-passkeys-unavailable")).toHaveTextContent(
+			"HTTPS or localhost",
+		);
 	});
 
 	it("opens the step-up prompt for a sensitive passkey action and retries it once", async () => {

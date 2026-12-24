@@ -98,6 +98,8 @@ describe("secondary windows", () => {
 		expect(screen.getByText("Gateways", { selector: ".title" })).toBeInTheDocument();
 
 		await user.click(screen.getByTestId("connect-gateway"));
+		expect(screen.getByTestId("gateway-connect-email")).toBeInTheDocument();
+		await user.click(screen.getByTestId("gateway-connect-method-token"));
 		await user.type(screen.getByLabelText("Gateway name"), "lab");
 		await user.type(screen.getByLabelText("Gateway address"), "http://192.168.50.20:7777");
 		await user.type(screen.getByLabelText("Token or setup code"), "wrong");

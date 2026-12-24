@@ -315,6 +315,30 @@ fn connect_gateway(
     Ok(info)
 }
 
+/// Sign in with email and password, store the returned device session cookie in the fresh
+/// keychain slot, add or update the saved gateway, and make it active. A refused login saves
+/// nothing and returns the gateway's own sentence.
+#[tauri::command(async)]
+fn connect_gateway_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    address: String,
+    email: String,
+    password: String,
+    label: Option<String>,
+) -> Result<GatewayInfo, String> {
+    state.cancel_stream();
+    state.cancel_provider_auth();
+    let info = state
+        .shell
+        .connect_with_password(&address, &email, &password, label.as_deref())?;
+    if let Ok(store) = state.shell.gateways_state() {
+        emit_gateways_changed(&app, &store);
+    }
+    emit_gateway_changed(&app, Some(info.clone()));
+    Ok(info)
+}
+
 /// Probe the public session document without an active gateway. Fresh installs answer setup true.
 #[tauri::command(async)]
 fn probe_gateway(address: String) -> Result<SessionInfo, String> {
@@ -1744,6 +1768,7 @@ pub fn run() {
             probe_gateway,
             claim_gateway,
             connect_gateway,
+            connect_gateway_password,
             restore_gateway,
             switch_gateway,
             check_gateway,

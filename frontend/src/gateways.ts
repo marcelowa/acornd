@@ -49,6 +49,42 @@ export function addGateway(input: ConnectInput): Promise<ConnectResult> {
 	return desktopBridge().gateways.add(input);
 }
 
+export type ConnectMethod = "password" | "token";
+
+export function connectInput(fields: {
+	name: string;
+	address: string;
+	method: ConnectMethod;
+	email: string;
+	password: string;
+	token: string;
+	addressOnly: boolean;
+}): { ok: true; input: ConnectInput } | { ok: false; error: string } {
+	const address = fields.address.trim();
+	if (address === "") return { ok: false, error: "Address is required" };
+	if (fields.addressOnly) {
+		return { ok: true, input: { name: fields.name, address, token: "" } };
+	}
+	if (fields.method === "password") {
+		const email = fields.email.trim();
+		if (email === "") return { ok: false, error: "Email is required" };
+		if (fields.password === "") return { ok: false, error: "Password is required" };
+		return {
+			ok: true,
+			input: {
+				name: fields.name,
+				address,
+				token: "",
+				email,
+				password: fields.password,
+			},
+		};
+	}
+	const token = fields.token.trim();
+	if (token === "") return { ok: false, error: "Token or setup code is required" };
+	return { ok: true, input: { name: fields.name, address, token } };
+}
+
 export function updateGateway(id: string, patch: GatewayPatch): Promise<void> {
 	return desktopBridge().gateways.update(id, patch);
 }

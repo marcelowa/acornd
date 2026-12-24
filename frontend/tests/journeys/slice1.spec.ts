@@ -82,6 +82,7 @@ test("connects from the Gateways window, updates the main console and restores o
 	const popup = await popupPromise;
 	await popup.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(popup.getByRole("heading", { name: "Connect to an install" })).toBeVisible();
+	await popup.getByTestId("onboarding-connect-method-token").click();
 
 	await popup.getByLabel("Install address").fill("https://lab.example.ts.net");
 	await popup.getByLabel("Token or setup code").fill("wrong");

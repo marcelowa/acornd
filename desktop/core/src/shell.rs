@@ -226,7 +226,40 @@ impl GatewayService {
         if token.is_empty() {
             return Err(gateway::NO_TOKEN.to_string());
         }
+        self.connect_with_login(&address, label, |address, name| {
+            gateway::login_token(address, token, name)
+        })
+    }
 
+    /// Sign in to an install with email and password, verify the device session cookie, save or
+    /// update its saved gateway, and make it active. A refused login or unreachable address
+    /// returns the gateway's own sentence and changes nothing.
+    pub fn connect_with_password(
+        &self,
+        address: &str,
+        email: &str,
+        password: &str,
+        label: Option<&str>,
+    ) -> Result<GatewayInfo, String> {
+        let address = gateway::normalize_address(address);
+        if address.is_empty() {
+            return Err(NO_ADDRESS.to_string());
+        }
+        let email = email.trim();
+        self.connect_with_login(&address, label, |address, name| {
+            gateway::login_password(address, email, password, name)
+        })
+    }
+
+    fn connect_with_login<F>(
+        &self,
+        address: &str,
+        label: Option<&str>,
+        login: F,
+    ) -> Result<GatewayInfo, String>
+    where
+        F: FnOnce(&str, &str) -> Result<gateway::SessionLogin, GatewayError>,
+    {
         let mut config = self.config.load()?;
         let existing_index = config
             .gateways
@@ -240,14 +273,13 @@ impl GatewayService {
                     .and_then(|index| config.gateways[index].label.clone())
                     .filter(|value| !value.trim().is_empty())
             })
-            .unwrap_or_else(|| label_for_address(&address));
+            .unwrap_or_else(|| label_for_address(address));
         let id = existing_index
             .map(|index| config.gateways[index].id.clone())
             .unwrap_or_else(|| unique_id(&config, &name));
 
-        let login =
-            gateway::login_token(&address, token, &name).map_err(|error| error.to_string())?;
-        let client = Client::with_cookie(&address, &login.cookie);
+        let login = login(address, &name).map_err(|error| error.to_string())?;
+        let client = Client::with_cookie(address, &login.cookie);
         let session = verified_session(&client).map_err(|error| error.to_string())?;
         let previous_token = self.credentials.get_token(&id)?;
 
@@ -255,7 +287,7 @@ impl GatewayService {
         let saved = SavedGateway {
             id: id.clone(),
             label: Some(name.clone()),
-            address: address.clone(),
+            address: address.to_string(),
             credential: CredentialKind::Cookie,
         };
         match existing_index {
@@ -285,7 +317,7 @@ impl GatewayService {
             entry.email = email;
         }
         *self.active_lock() = Some(ActiveGateway { client });
-        Ok(info_from_session(id, name, address, &session))
+        Ok(info_from_session(id, name, address.to_string(), &session))
     }
 
     /// Sign the active saved gateway in with an email and password. The returned device session

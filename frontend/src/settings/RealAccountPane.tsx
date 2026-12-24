@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { AccountPasskey } from "../bridge";
 import { Button } from "../components/primitives";
-import { usePasskeysAvailable } from "../usePasskeysAvailable";
+import { usePasskeyAvailability, passkeyUnavailableSentence } from "../usePasskeysAvailable";
 import { SessionSection } from "./SessionSection";
 
 function passwordLength(value: string): number {
@@ -15,7 +15,8 @@ export function RealAccountPane() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [done, setDone] = useState<string | null>(null);
-	const passkeysAvailable = usePasskeysAvailable();
+	const passkeyAvailability = usePasskeyAvailability();
+	const passkeysAvailable = passkeyAvailability === "available";
 	const [passkeys, setPasskeys] = useState<AccountPasskey[] | null>(null);
 	const [passkeyBusy, setPasskeyBusy] = useState<string | null>(null);
 	const [passkeyError, setPasskeyError] = useState<string | null>(null);
@@ -452,6 +453,16 @@ export function RealAccountPane() {
 									{passkeyBusy === "add" ? "Waiting for passkey…" : "Add passkey"}
 								</Button>
 							</form>
+						</div>
+					) : passkeyAvailability === "unavailable" ? (
+						<div className="card" data-testid="account-passkeys-unavailable">
+							<h3 className="card-h">Passkeys</h3>
+							<div className="dim">
+								{passkeyUnavailableSentence(
+									desktopBridge().kind === "tauri",
+									"account",
+								)}
+							</div>
 						</div>
 					) : null}
 				</div>

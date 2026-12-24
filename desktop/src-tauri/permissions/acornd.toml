@@ -16,6 +16,7 @@ commands.allow = [
   "probe_gateway",
   "claim_gateway",
   "connect_gateway",
+  "connect_gateway_password",
   "restore_gateway",
   "switch_gateway",
   "check_gateway",

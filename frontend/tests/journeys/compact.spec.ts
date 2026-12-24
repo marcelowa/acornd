@@ -683,6 +683,8 @@ test("compact gateways list, detail, connect errors, switch and forget work", as
 	await expect(page.getByTestId("gateway-row-home")).toContainText("active");
 	await page.getByTestId("connect-gateway").click();
 	await expect(page.getByTestId("gateway-connect-sheet")).toBeVisible();
+	await expect(page.getByTestId("gateway-connect-email")).toBeVisible();
+	await page.getByTestId("gateway-connect-method-token").click();
 	await page.getByTestId("gateway-connect-submit").click();
 	await expect(page.getByTestId("gateway-connect-error")).toContainText("Address is required");
 	await page.getByLabel("Gateway name").fill("lab");
@@ -745,6 +747,7 @@ test("compact onboarding connects, claims with errors, connects provider and fin
 	});
 	await openApp(page, "/?view=onboarding");
 	await expect(page.getByTestId("compact-onboarding")).toBeVisible();
+	await page.getByTestId("onboarding-connect-method-token").click();
 	await page.getByLabel("Install address").fill("https://fresh.example.ts.net");
 	await page.getByLabel("Token or setup code").fill("K7QM-2XPD");
 	await page.getByTestId("onboarding-connect-submit").click();
@@ -784,6 +787,7 @@ test("compact onboarding reports connect wrong token and unreachable address", a
 	});
 	// Open onboarding directly: probe is bypassed by the compact route.
 	await openApp(page, "/?view=onboarding");
+	await page.getByTestId("onboarding-connect-method-token").click();
 	await page.getByLabel("Install address").fill("https://fresh.example.ts.net");
 	await page.getByLabel("Token or setup code").fill("wrong");
 	await page.getByTestId("onboarding-connect-submit").click();

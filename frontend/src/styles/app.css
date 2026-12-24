@@ -2452,6 +2452,8 @@ button.chip:hover {
 .ob-alt {
 	display: flex;
 	justify-content: center;
+	gap: var(--space-2);
+	flex-wrap: wrap;
 }
 .ob-toggle {
 	background: transparent;
@@ -2467,6 +2469,11 @@ button.chip:hover {
 }
 .ob-toggle:hover {
 	color: var(--fg);
+}
+.ob-toggle[aria-pressed="true"] {
+	color: var(--fg);
+	font-weight: 600;
+	text-decoration: none;
 }
 .ob-token {
 	border-top: var(--hairline) solid var(--line-soft);
@@ -3221,6 +3228,13 @@ button.chip:hover {
 }
 .app.touch-targets .gw-act {
 	min-height: 40px;
+}
+.app.touch-targets .gw-input,
+.app.touch-targets .gw-field input,
+.app.touch-targets .ob-input,
+.app.touch-targets .ob-select {
+	min-height: 40px;
+	height: auto;
 }
 .app.touch-targets .send {
 	width: 40px;
@@ -4369,7 +4383,8 @@ button.chip:hover {
 	flex: 1;
 }
 .compact .msheet-actions .mbtn,
-.compact .msheet-footer .mbtn {
+.compact .msheet-footer .mbtn,
+.compact .msheet-form .mbtn {
 	min-height: 42px;
 }
 .compact .mgrid2 {
@@ -4955,6 +4970,9 @@ button.chip:hover {
 }
 .compact .compact-onboarding .ob-alt {
 	margin-top: -4px;
+}
+.compact .compact-onboarding .ob-toggle {
+	min-height: 44px;
 }
 .compact .compact-onboarding .ob-foot {
 	margin-top: 4px;

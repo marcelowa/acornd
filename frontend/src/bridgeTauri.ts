@@ -366,13 +366,24 @@ export function createTauriBridge(): AppBridge {
 			}
 		}
 		const label = input.name.trim();
-		const args: Record<string, unknown> = {
-			address: input.address.trim(),
-			token: input.token.trim(),
-			label: label === "" ? null : label,
-		};
+		const passwordConnect = input.email !== undefined || input.password !== undefined;
+		const args: Record<string, unknown> = passwordConnect
+			? {
+					address: input.address.trim(),
+					email: (input.email ?? "").trim(),
+					password: input.password ?? "",
+					label: label === "" ? null : label,
+				}
+			: {
+					address: input.address.trim(),
+					token: input.token.trim(),
+					label: label === "" ? null : label,
+				};
 		try {
-			const raw = await tauriInvoke<unknown>("connect_gateway", args);
+			const raw = await tauriInvoke<unknown>(
+				passwordConnect ? "connect_gateway_password" : "connect_gateway",
+				args,
+			);
 			const info = normalizeGatewayInfo(raw);
 			if (info === null) return { ok: false, error: "gateway: invalid response" };
 			const gateways: Gateway[] = store.gateways.map((gateway) =>
