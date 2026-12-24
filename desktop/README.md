@@ -158,7 +158,8 @@ Connect probes `/api/session` anonymously: a fresh install routes to Claim (setu
 name, password; later own login adds passkeys on HTTPS) via `POST /api/setup/claim`; the session
 cookie is captured and stored in the Keychain as a cookie credential (`credential: "cookie"` in
 config; tokens/cookies never reach the view), then the gateway is saved active. A claimed install
-signs in with email/password, passkey where available, or the install token as break-glass. Optional
+signs in with email/password, **Passkey in browser** (ADR 0045 handoff), or the install token as
+break-glass. Optional
 steps:
 remote access (`remote_status`, `preview`, `apply`, `enable`, `check`), provider
 connect (reuses the provider auth flow/dialog), allow models + default model (writes allowlist and

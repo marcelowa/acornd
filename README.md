@@ -299,13 +299,16 @@ client.
   changing email or role.
 - Passwords are 12 to 256 characters; passphrases and Unicode are allowed and no symbols are
   forced. Login is email plus password or a passkey. Passkeys need HTTPS or `localhost` on a
-  hostname, work only on the address where they were registered, and are unavailable in the
-  desktop app; password and install token login remain first-class.
+  hostname and work only on the address where they were registered. The desktop app cannot run
+  WebAuthn in its own origin, so its connect forms offer **Passkey in browser** (ADR 0045):
+  sign in on the gateway's HTTPS/localhost origin in the system browser and approve the desktop
+  request; password and install token login remain first-class there.
 - **Create a passkey** in a browser on the gateway's HTTPS or `localhost` hostname (not an IP):
   sign in, open **Settings > Account**, type a name under **Passkeys**, press **Add passkey**,
   and complete the system prompt; confirm your password first if the session asks for it. The
-  claim, invite and reset pages also offer **Add a passkey** while setting a first credential. The
-  desktop app hides passkey controls and its Account pane says to use this browser flow.
+  claim, invite and reset pages also offer **Add a passkey** while setting a first credential.
+  Account passkey management stays browser-only; the desktop Account pane says to use this
+  browser flow, while desktop sign-in uses the browser handoff.
 - Every device gets its own session, lasting 180 days of inactivity and renewing while used.
   **Settings > Devices** lists devices and revokes one or signs out all; **Settings > Account**
   changes your password and manages passkeys. Reset and person removal sign out all of that
