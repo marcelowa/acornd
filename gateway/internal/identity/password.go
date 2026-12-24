@@ -127,6 +127,8 @@ func VerifyPassword(encoded, password string) (PasswordCheck, error) {
 	if err != nil {
 		return PasswordCheck{}, err
 	}
+	// #nosec G115 -- digest is the base64-decoded PHC field; hashes this gateway writes are
+	// argon2KeyLen (32) bytes, well inside uint32.
 	computed := argon2.IDKey([]byte(password), salt, params.time, params.memory, params.threads, uint32(len(digest)))
 	if subtle.ConstantTimeCompare(computed, digest) != 1 {
 		return PasswordCheck{}, nil
@@ -137,6 +139,8 @@ func VerifyPassword(encoded, password string) (PasswordCheck, error) {
 // DummyPasswordHash is a valid encoded hash with the current parameters and a digest nobody
 // knows. Login runs VerifyPassword against it when the email is unknown so the answer takes the
 // same work as a wrong password (plan D4/D7).
+// #nosec G101 -- a public dummy hash with no known preimage; unknown-account logins check
+// against it to spend the same argon2id work.
 const DummyPasswordHash = "$argon2id$v=19$m=65536,t=4,p=2$YWNvcm5kLWR1bW15LXNhbA$zB6VQhkapYI0M77uJq6aVPx2pzTjeEF8RUqOrw2VQqo"
 
 func (p argonParams) below(current argonParams) bool {
@@ -187,8 +191,11 @@ func parseArgonParams(spec string) (argonParams, error) {
 	if !ok {
 		return argonParams{}, fmt.Errorf("%w: malformed p parameter", ErrBadPasswordHash)
 	}
+	if threads > 255 {
+		return argonParams{}, fmt.Errorf("%w: parameter out of range", ErrBadPasswordHash)
+	}
 	params := argonParams{memory: memory, time: timeValue, threads: uint8(threads)}
-	if threads > 255 || !validArgonParams(params) {
+	if !validArgonParams(params) {
 		return argonParams{}, fmt.Errorf("%w: parameter out of range", ErrBadPasswordHash)
 	}
 	return params, nil
