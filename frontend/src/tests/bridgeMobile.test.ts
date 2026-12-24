@@ -267,8 +267,21 @@ describe("mobile webview password login", () => {
 });
 
 describe("mobile webview passkey login", () => {
+	it("reports passkeys unavailable on iOS because WKWebView needs associated domains", async () => {
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+		vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+		Object.defineProperty(navigator, "credentials", {
+			configurable: true,
+			value: { create: vi.fn(), get: vi.fn() },
+		});
+		tauriMocks.invoke.mockResolvedValue({ ...mobile, secureStore: "keychain" });
+		const bridge = createMobileBridge();
+		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
+	});
+
 	it("posts client mobile for passkey login and link redemption", async () => {
 		Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+		tauriMocks.invoke.mockResolvedValue(mobile);
 		vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
 		const buffer = (value: number) => new Uint8Array([value]).buffer;
 		const get = vi.fn(async () => ({
