@@ -240,6 +240,20 @@ async function installMockGateway(page: Page, gateway: MockGateway): Promise<voi
 			await json(route, sessionAnswer(gateway));
 			return;
 		}
+		if (url.pathname === "/api/session/passkey/begin" && method === "POST") {
+			await json(route, {
+				ceremony: "login-ceremony",
+				publicKey: { challenge: "AQID", rpId: "127.0.0.1" },
+			});
+			return;
+		}
+		if (url.pathname === "/api/session/passkey/finish" && method === "POST") {
+			gateway.setup = false;
+			gateway.signedIn = true;
+			gateway.owner = "ada@example.com";
+			await json(route, sessionAnswer(gateway));
+			return;
+		}
 		if (url.pathname === "/api/setup/claim" && method === "POST") {
 			const parsed = JSON.parse(body) as {
 				code?: string;
@@ -449,7 +463,7 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 	};
 	await installMockGateway(page, gateway);
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await page.goto("/?code=K7QM-2XPD");
+	await page.goto("/setup?code=K7QM-2XPD");
 	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 
 	await expect(page.getByTestId("web-claim-code")).toHaveValue("K7QM-2XPD");
@@ -465,6 +479,9 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 
 	await page.getByTestId("web-claim-code").fill("K7QM-2XPD");
 	await page.getByTestId("web-claim-submit").click();
+	await expect(page.getByRole("heading", { name: "Remote access" })).toBeVisible();
+	await page.goto("/");
+	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(page.getByTestId("transcript")).toContainText("Newest from SSE");
 
 	await page.getByTestId("attach-input").setInputFiles({
@@ -512,4 +529,135 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 	await expect(page.getByTestId("gateways")).toBeVisible();
 	await expect(page.getByTestId("connect-gateway")).toHaveCount(0);
 	await expect(page.getByTestId("gateway-form")).toHaveCount(0);
+});
+
+test("web bridge signs in with a passkey through browser credential glue", async ({ page }) => {
+	const gateway: MockGateway = {
+		setup: false,
+		signedIn: false,
+		owner: "ada@example.com",
+		requests: [],
+	};
+	await installMockGateway(page, gateway);
+	await page.addInitScript(() => {
+		Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+		Object.defineProperty(window, "PublicKeyCredential", {
+			configurable: true,
+			value: function PublicKeyCredential() {},
+		});
+		Object.defineProperty(navigator, "credentials", {
+			configurable: true,
+			value: {
+				create: async () => {
+					throw new Error("unexpected registration ceremony");
+				},
+				get: async () => ({
+					id: "AQID",
+					rawId: new Uint8Array([1, 2, 3]).buffer,
+					type: "public-key",
+					response: {
+						clientDataJSON: new Uint8Array([4]).buffer,
+						authenticatorData: new Uint8Array([5]).buffer,
+						signature: new Uint8Array([6]).buffer,
+						userHandle: new Uint8Array([7]).buffer,
+					},
+					getClientExtensionResults: () => ({}),
+				}),
+			},
+		});
+	});
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto("/");
+	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
+	await expect(page.getByTestId("web-sign-in-passkey")).toBeVisible();
+	await page.getByTestId("web-sign-in-passkey").click();
+	await expect(page.getByTestId("transcript")).toContainText("Newest from SSE");
+	const begin = gateway.requests.find(
+		(item) => item.path === "/api/session/passkey/begin" && item.method === "POST",
+	);
+	expect(begin).toBeDefined();
+	const finish = gateway.requests.find(
+		(item) => item.path === "/api/session/passkey/finish" && item.method === "POST",
+	);
+	expect(finish).toBeDefined();
+	expect(JSON.parse(finish?.body ?? "{}")).toEqual({
+		ceremony: "login-ceremony",
+		credential: {
+			id: "AQID",
+			rawId: "AQID",
+			type: "public-key",
+			response: {
+				clientDataJSON: "BA",
+				authenticatorData: "BQ",
+				signature: "Bg",
+				userHandle: "Bw",
+			},
+			clientExtensionResults: {},
+		},
+		client: "web",
+	});
+});
+
+test("mobile webview gate uses compact layout and posts the mobile client label", async ({
+	page,
+}) => {
+	const gateway: MockGateway = {
+		setup: false,
+		signedIn: false,
+		owner: "ada@example.com",
+		requests: [],
+	};
+	await page.addInitScript(() => {
+		(window as unknown as { __ACORND_MOBILE_HOST__?: boolean }).__ACORND_MOBILE_HOST__ = true;
+		let nextId = 1;
+		const internals = {
+			invoke: async (command: string) => {
+				if (command === "platform_capabilities") {
+					return {
+						host: "mobile",
+						nativeWindows: false,
+						multiGateway: true,
+						shortcuts: false,
+						tray: false,
+						nativeFilePicker: true,
+						shareSheet: true,
+						push: false,
+						backgroundStreams: false,
+						secureStore: "keychain",
+					};
+				}
+				if (command === "plugin:event|listen") return nextId++;
+				if (command === "plugin:notification|is_permission_granted") return false;
+				return null;
+			},
+			transformCallback: () => nextId++,
+			unregisterCallback: () => {},
+			convertFileSrc: (path: string) => path,
+		};
+		Object.defineProperty(window, "__TAURI_INTERNALS__", {
+			configurable: true,
+			value: internals,
+		});
+	});
+	await installMockGateway(page, gateway);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto("/");
+	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
+	await expect(page.getByTestId("web-session-gate")).toBeVisible();
+	await expect(page.locator(".compact.compact-onboarding")).toBeVisible();
+	await expect(page.getByTestId("web-session-gate")).toHaveClass(/touch-targets/);
+	await page.getByTestId("web-sign-in-email").fill("ada@example.com");
+	await page.getByTestId("web-sign-in-password").fill("ada password");
+	await page.getByTestId("web-sign-in-submit").click();
+	await expect(page.getByTestId("transcript")).toContainText("Newest from SSE");
+	await expect(page.getByTestId("compact-shell")).toBeVisible();
+	const signIn = gateway.requests.find(
+		(item) => item.path === "/api/session" && item.method === "POST",
+	);
+	expect(signIn).toBeDefined();
+	expect(JSON.parse(signIn?.body ?? "{}")).toEqual({
+		email: "ada@example.com",
+		password: "ada password",
+		client: "mobile",
+	});
 });
