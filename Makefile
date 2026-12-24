@@ -445,13 +445,18 @@ release-branch: ## tag origin/<BRANCH> as V (V must carry a -suffix; NOTES=relea
 	@test "$$(git rev-parse '$(V)^{commit}')" = "$$(git rev-parse origin/$(BRANCH))" || (echo "tag missed origin/$(BRANCH)"; exit 2)
 	git push origin $(V)
 
-build-check: ## validate build workflows, release scripts and version helpers
+build-check: ## validate build workflows, release scripts, selection rules and version helpers
 	@if command -v actionlint >/dev/null 2>&1; then actionlint .github/workflows/*.yml; \
 	else echo "actionlint: not installed"; fi
 	@for script in .github/scripts/*.sh; do bash -n "$$script" || exit 1; done
+	@bash .github/scripts/test-select-builds.sh
 	@EVENT_NAME=pull_request PR_NUMBER=1 SHA=0123456789abcdef REF_NAME=refs/pull/1/merge REF_TYPE=branch \
 		bash .github/scripts/version.sh >/dev/null
 	@EVENT_NAME=push REF_NAME=v0.1.0 REF_TYPE=tag SHA=0123456789abcdef \
+		bash .github/scripts/version.sh >/dev/null
+	@EVENT_NAME=push REF_NAME=main REF_TYPE=branch SHA=0123456789abcdef \
+		bash .github/scripts/version.sh >/dev/null
+	@EVENT_NAME=workflow_dispatch SHA=0123456789abcdef \
 		bash .github/scripts/version.sh >/dev/null
 	@echo "build-check: workflows and scripts are valid"
 

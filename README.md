@@ -374,8 +374,8 @@ cookies are refused once and require a sign-in.
 - **Mobile** loads the gateway frontend in its WebView (client label `mobile`) and keeps the
   session cookie across close; sign-out or 401 clears only the browser session and keeps the saved
   gateway address.
-- **macOS signing:** release and pull-request builds sign with a stable self-signed certificate when
-  three GitHub Actions secrets exist (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+- **macOS signing:** release, main-push and pull-request builds sign with a stable self-signed
+  certificate when three GitHub Actions secrets exist (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
   `APPLE_SIGNING_IDENTITY`); no Apple Developer Program account is needed. Builds are not notarized
   and Gatekeeper still warns on first open (right-click, Open). The stable identity keeps the
   keychain trusted across launches and updates; local Mac builds need the same certificate in the
