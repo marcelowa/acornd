@@ -145,33 +145,6 @@ const initialSecrets: SecretRow[] = [
 	{ name: "OPENAI_API_KEY", scope: "install", delivery: "env", hosts: "api.openai.com" },
 ];
 
-const peopleSeed = [
-	{
-		email: "marcelo@example.com",
-		name: "Marcelo",
-		role: "admin",
-		state: "active",
-		models: "all models",
-		canCreate: true,
-	},
-	{
-		email: "sofia@example.com",
-		name: "Sofia",
-		role: "member",
-		state: "active",
-		models: "4 models",
-		canCreate: true,
-	},
-	{
-		email: "guest@example.com",
-		name: "Guest",
-		role: "member",
-		state: "invited",
-		models: "none",
-		canCreate: false,
-	},
-];
-
 type RealCountKey = "agents" | "secrets" | "people" | "updates";
 
 export function Settings({
@@ -471,15 +444,11 @@ export function Settings({
 							)
 						) : null}
 						{visiblePane === "people" && admin ? (
-							realMode ? (
-								<RealPeoplePane
-									gatewayId={gatewayId}
-									workspace={workspace}
-									onCount={countPeople}
-								/>
-							) : (
-								<PeoplePane />
-							)
+							<RealPeoplePane
+								gatewayId={gatewayId}
+								workspace={workspace}
+								onCount={countPeople}
+							/>
 						) : null}
 						{visiblePane === "remote" ? (
 							realMode ? (
@@ -1963,84 +1932,6 @@ function SecretsPane() {
 												}
 											>
 												Delete
-											</Button>
-										</div>
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			</div>
-		</>
-	);
-}
-
-function PeoplePane() {
-	const [people, setPeople] = useState(peopleSeed);
-	return (
-		<>
-			<PaneHead title="People">
-				<Button variant="primary" className="btn-sm">
-					Add person
-				</Button>
-			</PaneHead>
-			<div className="pane-b">
-				<div className="card table-card" style={{ padding: 0 }}>
-					<table className="mtbl">
-						<thead>
-							<tr>
-								<th>Email</th>
-								<th>Role</th>
-								<th>State</th>
-								<th>Models</th>
-								<th style={{ width: 100 }} />
-							</tr>
-						</thead>
-						<tbody>
-							{people.map((person) => (
-								<tr key={person.email}>
-									<td>
-										<div style={{ color: "var(--fg)" }}>{person.name}</div>
-										<div className="mono dim" style={{ fontSize: 11 }}>
-											{person.email}
-										</div>
-									</td>
-									<td>
-										<Tag tone={person.role === "admin" ? "ok" : "mute"}>
-											{person.role}
-										</Tag>
-									</td>
-									<td>
-										<Tag tone={person.state === "active" ? "ok" : "warn"}>
-											{person.state}
-										</Tag>
-									</td>
-									<td className="mono">{person.models}</td>
-									<td>
-										<div
-											className="row"
-											style={{ gap: 5, justifyContent: "flex-end" }}
-										>
-											<Button
-												className="btn-sm"
-												onClick={() =>
-													setPeople((list) =>
-														list.map((row) =>
-															row.email === person.email
-																? {
-																		...row,
-																		state:
-																			row.state === "revoked"
-																				? "active"
-																				: "revoked",
-																	}
-																: row,
-														),
-													)
-												}
-											>
-												{person.state === "revoked" ? "Restore" : "Revoke"}
 											</Button>
 										</div>
 									</td>

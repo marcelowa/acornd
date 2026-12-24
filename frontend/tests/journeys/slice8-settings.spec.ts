@@ -490,6 +490,11 @@ test("people list real records and support add, models, create and revoke action
 				can_create: false,
 			},
 		});
+	await expect(page.getByTestId("person-link-dialog")).toBeVisible();
+	await expect(page.getByTestId("person-link-url")).toContainText("/invite#");
+	await expect(page.getByTestId("person-link-code")).toContainText(/^[A-Z0-9]{4}-/);
+	await page.getByTestId("person-link-done").click();
+	await expect(page.getByTestId("person-link-dialog")).toHaveCount(0);
 	await expect(page.getByTestId("person-row-ana@example.com")).toContainText("invited");
 	await expect(page.getByTestId("person-row-ana@example.com")).toContainText(
 		"may run every model",
@@ -545,7 +550,7 @@ test("people list real records and support add, models, create and revoke action
 					?.args[0],
 		)
 		.toEqual({ email: "sofia@example.com" });
-	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("active");
+	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("invited");
 });
 
 test("people show gateway error sentences and keep the row", async ({ page }) => {

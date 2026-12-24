@@ -623,7 +623,7 @@ describe("preview slice 8 bridge", () => {
 			(await bridge.restorePerson("ana@example.com")).people.find(
 				(person) => person.email === "ana@example.com",
 			)?.state,
-		).toBe("active");
+		).toBe("invited");
 		expect(
 			(await bridge.setPersonModels("ana@example.com", ["anthropic/sonnet-4.5"])).people.find(
 				(person) => person.email === "ana@example.com",

@@ -983,6 +983,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: true,
 			created: "2026-11-01",
 			last_seen: "2026-12-17",
+			has_password: true,
 		},
 		{
 			email: "sofia@example.com",
@@ -993,6 +994,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: true,
 			created: "2026-11-20",
 			last_seen: "2026-12-16",
+			has_password: true,
 		},
 		{
 			email: "guest@example.com",
@@ -1003,6 +1005,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			can_create: false,
 			created: "2026-12-15",
 			last_seen: undefined,
+			has_password: false,
 		},
 	];
 	let updateStatusData: UpdateStatus = {
@@ -1794,13 +1797,29 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {
 			people = people.map((person) =>
-				person.email === email ? { ...person, state: "revoked" } : person,
+				person.email === email
+					? {
+							...person,
+							state: "revoked",
+							has_password: false,
+							passkeys: undefined,
+							link: undefined,
+						}
+					: person,
 			);
 			return previewClone({ people });
 		},
 		async restorePerson(email: string): Promise<PeopleAnswer> {
 			people = people.map((person) =>
-				person.email === email ? { ...person, state: "active" } : person,
+				person.email === email
+					? {
+							...person,
+							state: "invited",
+							has_password: false,
+							passkeys: undefined,
+							link: undefined,
+						}
+					: person,
 			);
 			return previewClone({ people });
 		},

@@ -6176,6 +6176,24 @@ html.preview-fixture .think-copy {
 .settings {
 	position: relative;
 }
+.people-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	justify-content: flex-end;
+}
+.people-actions .btn {
+	height: auto;
+	min-height: 26px;
+	padding: 3px 10px;
+	white-space: normal;
+}
+.compact .compact-pane .people-actions {
+	justify-content: flex-start;
+}
+.person-credential {
+	margin-top: var(--space-1);
+}
 .settings-progress {
 	position: absolute;
 	top: 0;

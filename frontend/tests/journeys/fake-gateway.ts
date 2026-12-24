@@ -190,6 +190,9 @@ export type FakeSlice8Method =
 	| "deleteSecret"
 	| "listPeople"
 	| "addPerson"
+	| "createInviteLink"
+	| "createResetLink"
+	| "revokePersonSessions"
 	| "revokePerson"
 	| "restorePerson"
 	| "setPersonModels"
@@ -726,6 +729,7 @@ export const defaultSlice8People: Person[] = [
 		can_create: true,
 		created: "2026-11-01",
 		last_seen: "2026-12-17",
+		has_password: true,
 	},
 	{
 		email: "sofia@example.com",
@@ -736,6 +740,7 @@ export const defaultSlice8People: Person[] = [
 		can_create: true,
 		created: "2026-11-20",
 		last_seen: "2026-12-16",
+		has_password: true,
 	},
 	{
 		email: "guest@example.com",
@@ -745,6 +750,7 @@ export const defaultSlice8People: Person[] = [
 		models: ["anthropic/haiku-4.5"],
 		can_create: false,
 		created: "2026-12-15",
+		has_password: false,
 	},
 ];
 
@@ -3513,14 +3519,24 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			record("revoke_person", { email });
 			await s8Prepare("revokePerson");
 			const person = s8FindPerson(email);
-			if (person !== undefined) person.state = "revoked";
+			if (person !== undefined) {
+				person.state = "revoked";
+				person.has_password = false;
+				person.passkeys = undefined;
+				person.link = undefined;
+			}
 			return s8PeopleAnswer();
 		},
 		async restorePerson(email: string): Promise<PeopleAnswer> {
 			record("restore_person", { email });
 			await s8Prepare("restorePerson");
 			const person = s8FindPerson(email);
-			if (person !== undefined) person.state = "active";
+			if (person !== undefined) {
+				person.state = "invited";
+				person.has_password = false;
+				person.passkeys = undefined;
+				person.link = undefined;
+			}
 			return s8PeopleAnswer();
 		},
 		async setPersonModels(email: string, models: string[]): Promise<PeopleAnswer> {

@@ -25,8 +25,8 @@ describe("secondary windows", () => {
 		expect(screen.getByText("5 models · 3 allowed")).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: /People/ }));
-		await user.click(screen.getAllByRole("button", { name: "Revoke" })[0]!);
-		expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
+		await user.click(await screen.findByTestId("person-revoke-sofia@example.com"));
+		expect(await screen.findByTestId("person-restore-sofia@example.com")).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: /Updates/ }));
 		expect(screen.getByText("v0.14.4")).toBeInTheDocument();
