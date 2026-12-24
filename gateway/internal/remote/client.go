@@ -338,13 +338,7 @@ func reason(envelope response) string {
 	for _, e := range envelope.Errors {
 		parts = append(parts, fmt.Sprintf("%s (%d)", e.Message, e.Code))
 	}
-	return ": " + join(parts, "; ")
-}
-
-func join(parts []string, sep string) string {
-	// strings.Join, not a builder of our own: the standard library's version does the same thing with one
-	// allocation, and a hand-written one here was only ever a slower spelling of it.
-	return strings.Join(parts, sep)
+	return ": " + strings.Join(parts, "; ")
 }
 
 // ErrNoToken is a run that has nowhere to get a token from.

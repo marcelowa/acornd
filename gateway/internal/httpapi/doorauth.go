@@ -162,7 +162,7 @@ func (s *Server) renewSessionCookie(w http.ResponseWriter, r *http.Request, auth
 	if auth.proof != proofSession || auth.session == nil || auth.rawToken == "" || s.gate.Sessions == nil {
 		return
 	}
-	if auth.needsRenewal || s.gate.Sessions.NeedsRenewal(*auth.session) {
+	if auth.needsRenewal {
 		s.setSessionCookie(w, r, auth.rawToken)
 	}
 }

@@ -5,7 +5,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/control"
@@ -121,11 +120,7 @@ func (s *Server) allowLinkRedeem(w http.ResponseWriter, r *http.Request, token s
 
 // beginLinkRedeem is the password redemption's token check, shared with passkey redemption.
 func (s *Server) beginLinkRedeem(w http.ResponseWriter, r *http.Request, body linkBody) (string, string, bool) {
-	token := body.Token
-	if strings.TrimSpace(token) == "" {
-		token = body.Code
-	}
-	normalized, _, codeKey, ok := s.allowLinkRedeem(w, r, token)
+	normalized, _, codeKey, ok := s.allowLinkRedeem(w, r, linkTokenValue(body.Token, body.Code))
 	if !ok {
 		return "", "", false
 	}

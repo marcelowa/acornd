@@ -148,7 +148,7 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 		connect: preview !== undefined,
 		address: zone !== "" && target !== "",
 		tunnel: configured,
-		open: configured && !needsOpening && status?.restartRequired !== true,
+		open: configured && status?.restartRequired !== true,
 	};
 	const currentStep = !done.connect
 		? "connect"

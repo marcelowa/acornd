@@ -182,8 +182,6 @@ export function RealPeoplePane({
 		);
 	};
 
-	const rows = people;
-
 	return (
 		<>
 			<div className="pane-h">
@@ -308,7 +306,7 @@ export function RealPeoplePane({
 				) : null}
 				{resource.loading && data === null ? (
 					<PaneLoading testId="people-loading" />
-				) : data === null ? null : rows.length === 0 ? (
+				) : data === null ? null : people.length === 0 ? (
 					<div className="card" data-testid="people-empty">
 						<div style={{ fontSize: 13, marginBottom: 8 }}>
 							This install has no admin yet. Claim it from the machine that runs it,
@@ -330,7 +328,7 @@ export function RealPeoplePane({
 								</tr>
 							</thead>
 							<tbody>
-								{rows.map((person) => {
+								{people.map((person) => {
 									const revoked = person.state === "revoked";
 									const admin = person.role === "admin";
 									const credentialLine = personCredentialLine(person);
@@ -387,9 +385,7 @@ export function RealPeoplePane({
 														tone={
 															person.state === "active"
 																? "ok"
-																: revoked
-																	? "warn"
-																	: "warn"
+																: "warn"
 														}
 													>
 														{person.state}

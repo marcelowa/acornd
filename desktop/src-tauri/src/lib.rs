@@ -471,7 +471,7 @@ fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<SessionInfo, S
 }
 
 /// Sign in the active saved gateway with an email and password. The returned device session
-/// cookie is stored in the fresh next-to keychain slot and sent as Cookie from now on.
+/// cookie is stored in the fresh session keychain slot and sent as Cookie from now on.
 #[tauri::command(async)]
 fn sign_in_password(
     app: AppHandle,

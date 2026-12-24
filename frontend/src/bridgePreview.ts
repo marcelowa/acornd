@@ -601,6 +601,28 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 		if (!passkeysEnabled) throw new Error("passkeys are not available on this host");
 	}
 	const sessionLostHandlers = new Set<() => void>();
+	async function finishClaim(address: string, email: string, name: string): Promise<GatewayInfo> {
+		const value = address.trim();
+		if (value === "") throw new Error("Address is required");
+		await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
+		if (value.includes("unreachable")) {
+			throw new Error("No answer from this address");
+		}
+		const label = name.trim() || nameFromAddress(value);
+		previewSession = {
+			setup: false,
+			email: email.trim(),
+			signedIn: true,
+			verified: true,
+		};
+		return {
+			id: nameFromAddress(value),
+			name: label,
+			address: value,
+			email: email.trim(),
+			setup: false,
+		};
+	}
 	function tokenLogin(secret: string): SessionInfo {
 		const value = secret.trim();
 		if (value === "") throw new Error("Token or setup code is required");
@@ -1211,26 +1233,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			name: string,
 			_password: string,
 		): Promise<GatewayInfo> {
-			const value = address.trim();
-			if (value === "") throw new Error("Address is required");
-			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
-			if (value.includes("unreachable")) {
-				throw new Error("No answer from this address");
-			}
-			const label = name.trim() || nameFromAddress(value);
-			previewSession = {
-				setup: false,
-				email: email.trim(),
-				signedIn: true,
-				verified: true,
-			};
-			return {
-				id: nameFromAddress(value),
-				name: label,
-				address: value,
-				email: email.trim(),
-				setup: false,
-			};
+			return await finishClaim(address, email, name);
 		},
 		async claimGatewayPasskey(
 			address: string,
@@ -1240,26 +1243,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			_options?: PasskeyCredentialOptions,
 		): Promise<GatewayInfo> {
 			requirePreviewPasskeys();
-			const value = address.trim();
-			if (value === "") throw new Error("Address is required");
-			await new Promise((resolve) => window.setTimeout(resolve, CONNECT_DELAY_MS));
-			if (value.includes("unreachable")) {
-				throw new Error("No answer from this address");
-			}
-			const label = name.trim() || nameFromAddress(value);
-			previewSession = {
-				setup: false,
-				email: email.trim(),
-				signedIn: true,
-				verified: true,
-			};
-			return {
-				id: nameFromAddress(value),
-				name: label,
-				address: value,
-				email: email.trim(),
-				setup: false,
-			};
+			return await finishClaim(address, email, name);
 		},
 		async signIn(secret: string): Promise<SessionInfo> {
 			return tokenLogin(secret);
@@ -1919,8 +1903,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			);
 			return previewLinkAnswer("reset", expires);
 		},
-		async revokePersonSessions(email: string): Promise<PeopleAnswer> {
-			void email;
+		async revokePersonSessions(_email: string): Promise<PeopleAnswer> {
 			return previewClone({ people });
 		},
 		async revokePerson(email: string): Promise<PeopleAnswer> {

@@ -54,7 +54,7 @@ func (s *Server) setupClaimPasskeyBegin(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, passkeyStartFailureText, http.StatusInternalServerError)
 		return
 	}
-	s.putChallenge(passkeyKey(passkeyClaimPrefix, identity.HashLinkToken(body.Code)), *session)
+	s.putChallenge(passkeyClaimPrefix+identity.HashLinkToken(body.Code), *session)
 	writeJSON(w, http.StatusOK, passkeyBeginAnswer{PublicKey: creation.Response})
 }
 
@@ -87,7 +87,7 @@ func (s *Server) setupClaimPasskeyFinish(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	session, ok := s.takeChallenge(passkeyKey(passkeyClaimPrefix, identity.HashLinkToken(body.Code)))
+	session, ok := s.takeChallenge(passkeyClaimPrefix + identity.HashLinkToken(body.Code))
 	if !ok {
 		http.Error(w, passkeyExpiredText, http.StatusBadRequest)
 		return
@@ -171,7 +171,7 @@ func (s *Server) linkRedeemPasskeyBegin(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, passkeyStartFailureText, http.StatusInternalServerError)
 		return
 	}
-	s.putChallenge(passkeyKey(passkeyRedeemPrefix, identity.HashLinkToken(token)), *session)
+	s.putChallenge(passkeyRedeemPrefix+identity.HashLinkToken(token), *session)
 	writeJSON(w, http.StatusOK, passkeyBeginAnswer{PublicKey: creation.Response})
 }
 
@@ -203,7 +203,7 @@ func (s *Server) linkRedeemPasskeyFinish(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	session, ok := s.takeChallenge(passkeyKey(passkeyRedeemPrefix, identity.HashLinkToken(token)))
+	session, ok := s.takeChallenge(passkeyRedeemPrefix + identity.HashLinkToken(token))
 	if !ok {
 		http.Error(w, passkeyExpiredText, http.StatusBadRequest)
 		return

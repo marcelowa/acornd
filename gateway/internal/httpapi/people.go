@@ -242,14 +242,11 @@ func (s *Server) peopleCanCreate(w http.ResponseWriter, r *http.Request) {
 	s.peopleAnswer(w)
 }
 
-// peopleStatus says what went wrong in the book's terms: an address it does not hold is not there, and a
-// record that already exists is a conflict rather than a refusal of the person asking.
+// peopleStatus says what went wrong in the book's terms: an address it does not hold is not there, and
+// everything else — an address that already exists or a refused change — is a conflict.
 func peopleStatus(err error) int {
 	if _, unknown := errors.AsType[people.ErrUnknown](err); unknown {
 		return http.StatusNotFound
-	}
-	if errors.Is(err, people.ErrExists) {
-		return http.StatusConflict
 	}
 	return http.StatusConflict
 }

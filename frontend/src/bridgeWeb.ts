@@ -146,8 +146,7 @@ function answersItsOwnRefusal(path: string): boolean {
 		path.startsWith("/api/session/passkey/") ||
 		path.startsWith("/api/session/verify/passkey/") ||
 		path.startsWith("/api/setup/") ||
-		path.startsWith("/api/links/redeem") ||
-		path === LINK_REDEEM_PATH
+		path.startsWith("/api/links/redeem")
 	);
 }
 
@@ -1279,12 +1278,9 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			return info;
 		},
 		async changePassword(password: string): Promise<SessionInfo> {
-			const info = parseSessionInfo(await requestPost(ACCOUNT_PASSWORD_PATH, { password }));
-			if (info.signedIn) {
-				resetSessionLost();
-				applyGatewayState("connected", info.email);
-			}
-			return info;
+			return rememberSession(
+				parseSessionInfo(await requestPost(ACCOUNT_PASSWORD_PATH, { password })),
+			);
 		},
 		async redeemLink(token: string, password: string): Promise<SessionInfo> {
 			const info = parseSessionInfo(

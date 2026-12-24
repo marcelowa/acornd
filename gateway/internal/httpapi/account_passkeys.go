@@ -85,7 +85,7 @@ func (s *Server) accountPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, passkeyStartFailureText, http.StatusInternalServerError)
 		return
 	}
-	s.putChallenge(passkeyKey(passkeyAccountPrefix, ceremony), *session)
+	s.putChallenge(passkeyAccountPrefix+ceremony, *session)
 	writeJSON(w, http.StatusOK, passkeyBeginAnswer{Ceremony: ceremony, PublicKey: creation.Response})
 }
 
@@ -114,7 +114,7 @@ func (s *Server) accountPasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	if !s.limitRequest(w, registerRequestPrefix+s.clientAddress(r), limitLoginRequests) {
 		return
 	}
-	session, ok := s.takeChallenge(passkeyKey(passkeyAccountPrefix, body.Ceremony))
+	session, ok := s.takeChallenge(passkeyAccountPrefix + body.Ceremony)
 	if !ok {
 		http.Error(w, passkeyExpiredText, http.StatusBadRequest)
 		return

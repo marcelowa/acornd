@@ -152,8 +152,6 @@ func (s *Server) takeChallenge(key string) (identity.PasskeySession, bool) {
 	return s.challenges.take(key)
 }
 
-func passkeyKey(prefix, value string) string { return prefix + value }
-
 func newPasskeyCeremony() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -291,7 +289,7 @@ func (s *Server) sessionPasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, passkeyStartFailureText, http.StatusInternalServerError)
 		return
 	}
-	s.putChallenge(passkeyKey(passkeyLoginPrefix, ceremony), *session)
+	s.putChallenge(passkeyLoginPrefix+ceremony, *session)
 	writeJSON(w, http.StatusOK, passkeyBeginAnswer{Ceremony: ceremony, PublicKey: assertion.Response})
 }
 
@@ -364,7 +362,7 @@ func (s *Server) passkeyLoginGate(w http.ResponseWriter, r *http.Request, ceremo
 	if !s.settleFailure(w, addrKey) {
 		return identity.PasskeyContext{}, identity.PasskeySession{}, "", false
 	}
-	session, ok := s.takeChallenge(passkeyKey(passkeyLoginPrefix, ceremony))
+	session, ok := s.takeChallenge(passkeyLoginPrefix + ceremony)
 	if !ok {
 		s.failLimit(addrKey, limitFailedLogin)
 		http.Error(w, passkeyExpiredText, http.StatusUnauthorized)
@@ -507,7 +505,7 @@ func (s *Server) sessionVerifyPasskeyBegin(w http.ResponseWriter, r *http.Reques
 		http.Error(w, passkeyStartFailureText, http.StatusInternalServerError)
 		return
 	}
-	s.putChallenge(passkeyKey(passkeyVerifyPrefix, ceremony), *session)
+	s.putChallenge(passkeyVerifyPrefix+ceremony, *session)
 	writeJSON(w, http.StatusOK, passkeyBeginAnswer{Ceremony: ceremony, PublicKey: assertion.Response})
 }
 
@@ -538,7 +536,7 @@ func (s *Server) sessionVerifyPasskeyFinish(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	session, ok := s.takeChallenge(passkeyKey(passkeyVerifyPrefix, body.Ceremony))
+	session, ok := s.takeChallenge(passkeyVerifyPrefix + body.Ceremony)
 	if !ok {
 		s.refusePasskeyStepUp(w, keys)
 		return

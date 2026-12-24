@@ -187,8 +187,8 @@ func parseArgonParams(spec string) (argonParams, error) {
 	if !ok {
 		return argonParams{}, fmt.Errorf("%w: malformed p parameter", ErrBadPasswordHash)
 	}
-	params := argonParams{memory: memory, time: timeValue, threads: uint8(min(threads, 255))}
-	if !validArgonParams(params) || threads > 255 {
+	params := argonParams{memory: memory, time: timeValue, threads: uint8(threads)}
+	if threads > 255 || !validArgonParams(params) {
 		return argonParams{}, fmt.Errorf("%w: parameter out of range", ErrBadPasswordHash)
 	}
 	return params, nil
