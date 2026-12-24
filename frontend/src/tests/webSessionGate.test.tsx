@@ -58,6 +58,16 @@ function installGatewayFetch(phase: SessionPhase): FetchCall[] {
 					: {};
 			calls.push({ url, method, body });
 			if (url === "/api/session" && method === "GET") return json(session());
+			if (url === "/api/session" && method === "POST") {
+				if (
+					body.email !== "ada@example.com" ||
+					body.password !== "a long enough password"
+				) {
+					return text("that email address and password do not match", 401);
+				}
+				phase.mode = "signedin";
+				return json(session());
+			}
 			if (url === "/api/setup/claim" && method === "POST") {
 				const normalized = String(body.code ?? "")
 					.toUpperCase()
@@ -105,15 +115,92 @@ beforeEach(() => {
 	vi.resetModules();
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
 	window.history.replaceState({}, "", "/");
+	Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+	Reflect.deleteProperty(window, "matchMedia");
 });
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
 	window.history.replaceState({}, "", "/");
+	Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+	Reflect.deleteProperty(window, "matchMedia");
 });
 
 describe("web session gate", () => {
+	it("signs in with email and password as the primary form", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		const calls = installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+		expect(screen.queryByTestId("web-sign-in-secret")).not.toBeInTheDocument();
+		await user.type(screen.getByLabelText("Email"), "ada@example.com");
+		await user.type(screen.getByLabelText("Password"), "a long enough password");
+		await user.click(screen.getByTestId("web-sign-in-submit"));
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+		expect(
+			calls.find((call) => call.url === "/api/session" && call.method === "POST")?.body,
+		).toEqual({
+			email: "ada@example.com",
+			password: "a long enough password",
+			client: "web",
+		});
+	});
+
+	it("shows the server sentence for a refused password login", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		await user.type(await screen.findByLabelText("Email"), "ada@example.com");
+		await user.type(screen.getByLabelText("Password"), "wrong password value");
+		await user.click(screen.getByTestId("web-sign-in-submit"));
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
+			"that email address and password do not match",
+		);
+		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
+	});
+
+	it("reveals the install token option and signs in with the break-glass token", async () => {
+		const phase: SessionPhase = { mode: "signedout" };
+		const calls = installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		const toggle = await screen.findByTestId("web-sign-in-token-toggle");
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByTestId("web-sign-in-secret")).not.toBeInTheDocument();
+		await user.click(toggle);
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+		const secret = await screen.findByTestId("web-sign-in-secret");
+		await user.type(secret, "wrong");
+		await user.click(screen.getByTestId("web-sign-in-token-submit"));
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent("wrong secret");
+		await user.clear(secret);
+		await user.type(secret, "install-token");
+		await user.click(screen.getByTestId("web-sign-in-token-submit"));
+		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
+		expect(calls.filter((call) => call.url === "/api/session/token").at(-1)?.body).toEqual({
+			secret: "install-token",
+			client: "web",
+		});
+	});
+
 	it("claims a fresh install with an old ?code link and drops it from the URL", async () => {
 		const phase: SessionPhase = { mode: "setup" };
 		const calls = installGatewayFetch(phase);
@@ -272,14 +359,19 @@ describe("web session gate", () => {
 
 		phase.mode = "signedout";
 		fireEvent(window, new Event("acornd:session-changed"));
-		const secret = await screen.findByTestId("web-sign-in-secret");
+		const email = await screen.findByLabelText("Email");
 		expect(screen.queryByLabelText(/address/i)).not.toBeInTheDocument();
-		await user.type(secret, "wrong");
+		await user.clear(email);
+		await user.type(email, "ada@example.com");
+		const password = screen.getByLabelText("Password");
+		await user.type(password, "wrong password value");
 		await user.click(screen.getByTestId("web-sign-in-submit"));
-		expect(await screen.findByTestId("web-session-error")).toHaveTextContent("wrong secret");
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
+			"that email address and password do not match",
+		);
 
-		await user.clear(secret);
-		await user.type(secret, "install-token");
+		await user.clear(password);
+		await user.type(password, "a long enough password");
 		await user.click(screen.getByTestId("web-sign-in-submit"));
 		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
 
@@ -288,7 +380,7 @@ describe("web session gate", () => {
 		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
 			"Your session ended. Sign in again.",
 		);
-		await waitFor(() => expect(screen.getByTestId("web-sign-in-secret")).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByLabelText("Email")).toBeInTheDocument());
 	});
 
 	it("signs out from the session changed event without keeping the console", async () => {
@@ -303,6 +395,64 @@ describe("web session gate", () => {
 		expect(await screen.findByTestId("console-inside")).toBeInTheDocument();
 		await bridge.signOut();
 		fireEvent(window, new Event("acornd:session-changed"));
-		expect(await screen.findByTestId("web-sign-in-secret")).toBeInTheDocument();
+		expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+	});
+
+	it("uses the compact onboarding shell and touch targets for a narrow touch host", async () => {
+		Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: (query: string) => ({
+				matches:
+					query === "(pointer: coarse)" ||
+					query === "(any-pointer: coarse)" ||
+					query === "(hover: none)",
+				media: query,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => true,
+			}),
+		});
+		const phase: SessionPhase = { mode: "signedout" };
+		installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		const gate = await screen.findByTestId("web-session-gate");
+		expect(gate.closest(".compact.compact-onboarding")).not.toBeNull();
+		expect(gate).toHaveClass("touch-targets");
+	});
+
+	it("stays in the wide layout without touch targets for a wide pointer host", async () => {
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: (query: string) => ({
+				matches: query === "(pointer: fine)" || query === "(hover: hover)",
+				media: query,
+				onchange: null,
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				addListener: () => {},
+				removeListener: () => {},
+				dispatchEvent: () => true,
+			}),
+		});
+		const phase: SessionPhase = { mode: "signedout" };
+		installGatewayFetch(phase);
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		const gate = await screen.findByTestId("web-session-gate");
+		expect(gate.closest(".compact")).toBeNull();
+		expect(gate).not.toHaveClass("touch-targets");
 	});
 });

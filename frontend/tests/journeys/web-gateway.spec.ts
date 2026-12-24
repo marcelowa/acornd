@@ -121,8 +121,9 @@ test.describe("web host against a real gateway", () => {
 			timeout: 15_000,
 		});
 		await page.getByTestId("web-sign-out").click();
-		await expect(page.getByTestId("web-sign-in-secret")).toBeVisible({ timeout: 10_000 });
-		await page.getByTestId("web-sign-in-secret").fill(token);
+		await expect(page.getByTestId("web-sign-in-email")).toBeVisible({ timeout: 10_000 });
+		await page.getByTestId("web-sign-in-email").fill("web-journey@example.com");
+		await page.getByTestId("web-sign-in-password").fill("web journey password");
 		await page.getByTestId("web-sign-in-submit").click();
 		await expect(page.getByTestId("settings")).toBeVisible({ timeout: 15_000 });
 

@@ -208,6 +208,17 @@ async function installMockGateway(page: Page, gateway: MockGateway): Promise<voi
 			await json(route, sessionAnswer(gateway));
 			return;
 		}
+		if (url.pathname === "/api/session" && method === "POST") {
+			const parsed = JSON.parse(body) as { email?: string; password?: string };
+			if (parsed.email !== gateway.owner || parsed.password !== "ada password") {
+				await text(route, "that email address and password do not match", 401);
+				return;
+			}
+			gateway.setup = false;
+			gateway.signedIn = true;
+			await json(route, sessionAnswer(gateway));
+			return;
+		}
 		if (url.pathname === "/api/session/token" && method === "POST") {
 			const parsed = JSON.parse(body) as { secret?: string };
 			if (parsed.secret !== "install-token") {
@@ -351,6 +362,7 @@ async function installMockGateway(page: Page, gateway: MockGateway): Promise<voi
 						state: "active",
 						models: [],
 						can_create: true,
+						has_password: true,
 					},
 				],
 			});
@@ -392,14 +404,16 @@ test("web bridge signs in, streams SSE, pages earlier entries, sends and hides g
 	await page.goto("/");
 	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 
-	expect(await page.getByTestId("web-sign-in-secret").isVisible()).toBe(true);
-	await page.getByTestId("web-sign-in-secret").fill("wrong");
+	expect(await page.getByTestId("web-sign-in-email").isVisible()).toBe(true);
+	expect(await page.getByTestId("web-sign-in-secret").count()).toBe(0);
+	await page.getByTestId("web-sign-in-email").fill("ada@example.com");
+	await page.getByTestId("web-sign-in-password").fill("wrong password value");
 	await page.getByTestId("web-sign-in-submit").click();
 	await expect(page.getByTestId("web-session-error")).toContainText(
-		"that is not this install's token",
+		"that email address and password do not match",
 	);
 
-	await page.getByTestId("web-sign-in-secret").fill("install-token");
+	await page.getByTestId("web-sign-in-password").fill("ada password");
 	await page.getByTestId("web-sign-in-submit").click();
 	await expect(page.getByTestId("transcript")).toContainText("Newest from SSE");
 	await expect(page.getByTestId("gateway-switcher")).toBeDisabled();
@@ -485,7 +499,7 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 	await page.getByRole("button", { name: /People/ }).click();
 	await expect(page.getByText("ada@example.com")).toBeVisible();
 	await page.getByTestId("web-sign-out").click();
-	await expect(page.getByTestId("web-sign-in-secret")).toBeVisible();
+	await expect(page.getByTestId("web-sign-in-email")).toBeVisible();
 
 	gateway.signedIn = true;
 	await page.goto("/runs");

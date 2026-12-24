@@ -9,6 +9,7 @@ import {
 	isTauriRuntime,
 	selectBridgeKind,
 } from "./tauriHost";
+import { withStepUp } from "./stepUp";
 
 export * from "./bridgeContract";
 export * from "./capabilities";
@@ -45,17 +46,19 @@ function previewRequested(): boolean {
 export function desktopBridge(): AppBridge {
 	if (activeBridge !== null) return activeBridge;
 	const injected = typeof window === "undefined" ? undefined : window.__ACORND_TEST_BRIDGE__;
+	let base: AppBridge;
 	if (injected !== undefined) {
-		activeBridge = injected;
+		base = injected;
 	} else {
 		const tauri = isTauriRuntime();
 		const asset = typeof window !== "undefined" && isTauriAssetLocation(window.location);
 		const mobile = tauri && isTauriMobileHost(window.location);
 		const kind = selectBridgeKind({ tauri, mobile, asset, preview: previewRequested() });
-		if (kind === "tauri") activeBridge = createTauriBridge();
-		else if (kind === "preview") activeBridge = createPreviewBridge();
-		else if (tauri) activeBridge = createMobileBridge();
-		else activeBridge = createWebBridge();
+		if (kind === "tauri") base = createTauriBridge();
+		else if (kind === "preview") base = createPreviewBridge();
+		else if (tauri) base = createMobileBridge();
+		else base = createWebBridge();
 	}
+	activeBridge = withStepUp(base);
 	return activeBridge;
 }

@@ -29,6 +29,7 @@ import { Gateways } from "./views/Gateways";
 import { Onboarding } from "./views/Onboarding";
 import { Gallery } from "./Gallery";
 import { WebSessionGate } from "./views/WebSessionGate";
+import { StepUpDialog } from "./components/StepUpDialog";
 import { MobileGatewaySetup } from "./views/MobileGatewaySetup";
 import { WideShell } from "./shells/WideShell";
 import { CompactShell } from "./shells/CompactShell";
@@ -179,9 +180,12 @@ export function App() {
 	}, [bridgeKind]);
 	if (bridgeKind === "web") {
 		return (
-			<WebSessionGate>
-				<AppBody />
-			</WebSessionGate>
+			<>
+				<WebSessionGate>
+					<AppBody />
+				</WebSessionGate>
+				<StepUpDialog />
+			</>
 		);
 	}
 	if (
@@ -191,9 +195,19 @@ export function App() {
 			asset: isTauriAssetLocation(window.location),
 		})
 	) {
-		return <MobileGatewaySetup />;
+		return (
+			<>
+				<MobileGatewaySetup />
+				<StepUpDialog />
+			</>
+		);
 	}
-	return <AppBody />;
+	return (
+		<>
+			<AppBody />
+			<StepUpDialog />
+		</>
+	);
 }
 
 function AppBody() {

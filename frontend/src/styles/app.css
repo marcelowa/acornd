@@ -2431,6 +2431,46 @@ button.chip:hover {
 	width: 100%;
 	height: 34px;
 }
+.ob-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4);
+}
+.ob-alt {
+	display: flex;
+	justify-content: center;
+}
+.ob-toggle {
+	background: transparent;
+	border: 0;
+	padding: var(--space-1) var(--space-2);
+	border-radius: var(--radius-sm);
+	color: var(--fg-dim);
+	font-family: var(--font-ui);
+	font-size: var(--text-meta);
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.ob-toggle:hover {
+	color: var(--fg);
+}
+.ob-token {
+	border-top: var(--hairline) solid var(--line-soft);
+	padding-top: var(--space-4);
+}
+.ob-page.touch-targets .ob-input,
+.ob-page.touch-targets .ob-select {
+	min-height: 44px;
+	height: auto;
+}
+.ob-page.touch-targets .ob-btn {
+	min-height: 44px;
+	height: auto;
+}
+.ob-page.touch-targets .ob-toggle {
+	min-height: 44px;
+}
 .ob-stack {
 	display: flex;
 	flex-direction: column;
@@ -4890,6 +4930,12 @@ button.chip:hover {
 	gap: 6px;
 	margin-bottom: 4px;
 }
+.compact .compact-onboarding .ob-form {
+	gap: 14px;
+}
+.compact .compact-onboarding .ob-alt {
+	margin-top: -4px;
+}
 .compact .compact-onboarding .ob-foot {
 	margin-top: 4px;
 	gap: 8px;
@@ -4998,6 +5044,76 @@ button.chip:hover {
 .compact .pdlg-notice .btn,
 .compact .pdlg-prompt .btn {
 	min-height: 40px;
+}
+.pdlg.pdlg-sheet {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	top: auto;
+	transform: none;
+	width: auto;
+	max-height: 86dvh;
+	z-index: 41;
+	border-radius: 22px 22px 0 0;
+	background: var(--panel);
+	border: 1px solid var(--line);
+	border-bottom: 0;
+	box-shadow: 0 -20px 60px color-mix(in srgb, var(--bg) 55%, transparent);
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.pdlg.pdlg-sheet::before {
+	content: "";
+	width: 36px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--fg-faint);
+	opacity: 0.5;
+	margin: 8px auto 0;
+	flex: none;
+}
+.pdlg.pdlg-sheet .pdlg-head {
+	min-height: 48px;
+	padding: 4px 14px 6px;
+	font-size: 15px;
+	font-weight: 600;
+}
+.pdlg.pdlg-sheet .pdlg-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 6px 16px 10px;
+}
+.pdlg.pdlg-sheet .pdlg-foot {
+	border-top: 1px solid var(--line-soft);
+	padding: 10px 16px;
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+}
+.pdlg.pdlg-sheet .pdlg-foot .btn {
+	min-height: 42px;
+}
+.pdlg.pdlg-sheet > form {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1;
+}
+.stepup-dlg form {
+	margin: 0;
+}
+.stepup-dlg .gw-input {
+	width: 100%;
+	min-height: 40px;
+	height: auto;
+}
+.stepup-dlg.stepup-touch .gw-input,
+.stepup-dlg.stepup-touch .pdlg-foot .btn {
+	min-height: 44px;
+	height: auto;
 }
 
 /* ---------- markdown pipeline, fences, charts, sparks and diagrams ---------- */
