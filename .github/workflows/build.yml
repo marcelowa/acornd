@@ -386,9 +386,37 @@ jobs:
           set -o pipefail
           signed=false
           if [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
-            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
-            export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
-            if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
+            if [ -z "$SECRET_APPLE_CERTIFICATE_PASSWORD" ] || [ -z "$SECRET_APPLE_SIGNING_IDENTITY" ]; then
+              echo "::error::APPLE_CERTIFICATE needs APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY"
+              exit 1
+            fi
+            # Tauri's APPLE_CERTIFICATE import resolves only Apple-style identity
+            # prefixes, so a self-signed certificate never matches there. Import
+            # it into a temporary keychain and hand Tauri only the identity name.
+            keychain="$RUNNER_TEMP/acornd-signing.keychain-db"
+            cert_path="$RUNNER_TEMP/acornd-signing.p12"
+            keychain_password=$(openssl rand -hex 24)
+            cleanup_signing() {
+              rm -f "$cert_path"
+              security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            }
+            trap cleanup_signing EXIT
+            node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from(process.env.SECRET_APPLE_CERTIFICATE.replace(/\s+/g, ""), "base64"))' "$cert_path"
+            chmod 600 "$cert_path"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security import "$cert_path" -f pkcs12 -t agg -P "$SECRET_APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild -k "$keychain"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+            search_list=("$keychain")
+            while IFS= read -r line; do
+              line="${line#"${line%%[![:space:]]*}"}"
+              line="${line%\"}"
+              line="${line#\"}"
+              if [ -n "$line" ]; then search_list+=("$line"); fi
+            done < <(security list-keychains -d user)
+            security list-keychains -d user -s "${search_list[@]}"
+            export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"
             if [ -n "$SECRET_APPLE_ID" ]; then export APPLE_ID="$SECRET_APPLE_ID"; fi
             if [ -n "$SECRET_APPLE_PASSWORD" ]; then export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"; fi
             if [ -n "$SECRET_APPLE_TEAM_ID" ]; then export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"; fi
@@ -505,9 +533,37 @@ jobs:
           set -o pipefail
           signed=false
           if [ -n "$SECRET_APPLE_CERTIFICATE" ]; then
-            export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
-            export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
-            if [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"; fi
+            if [ -z "$SECRET_APPLE_CERTIFICATE_PASSWORD" ] || [ -z "$SECRET_APPLE_SIGNING_IDENTITY" ]; then
+              echo "::error::APPLE_CERTIFICATE needs APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY"
+              exit 1
+            fi
+            # Tauri's APPLE_CERTIFICATE import resolves only Apple-style identity
+            # prefixes, so a self-signed certificate never matches there. Import
+            # it into a temporary keychain and hand Tauri only the identity name.
+            keychain="$RUNNER_TEMP/acornd-signing.keychain-db"
+            cert_path="$RUNNER_TEMP/acornd-signing.p12"
+            keychain_password=$(openssl rand -hex 24)
+            cleanup_signing() {
+              rm -f "$cert_path"
+              security delete-keychain "$keychain" >/dev/null 2>&1 || true
+            }
+            trap cleanup_signing EXIT
+            node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from(process.env.SECRET_APPLE_CERTIFICATE.replace(/\s+/g, ""), "base64"))' "$cert_path"
+            chmod 600 "$cert_path"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security import "$cert_path" -f pkcs12 -t agg -P "$SECRET_APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/pkgbuild -T /usr/bin/productbuild -k "$keychain"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+            search_list=("$keychain")
+            while IFS= read -r line; do
+              line="${line#"${line%%[![:space:]]*}"}"
+              line="${line%\"}"
+              line="${line#\"}"
+              if [ -n "$line" ]; then search_list+=("$line"); fi
+            done < <(security list-keychains -d user)
+            security list-keychains -d user -s "${search_list[@]}"
+            export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"
             if [ -n "$SECRET_APPLE_ID" ]; then export APPLE_ID="$SECRET_APPLE_ID"; fi
             if [ -n "$SECRET_APPLE_PASSWORD" ]; then export APPLE_PASSWORD="$SECRET_APPLE_PASSWORD"; fi
             if [ -n "$SECRET_APPLE_TEAM_ID" ]; then export APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"; fi
