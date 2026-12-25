@@ -4,6 +4,7 @@ import {
 	fakeGatewayCalls,
 	installFakeGateway,
 	openApp,
+	releaseFakeGate,
 	type FakeGatewayOptions,
 } from "./fake-gateway";
 
@@ -164,7 +165,6 @@ test("running composer shows Stop, Queue and Steer and merges optimistic rows wi
 	await openRealConsole(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		sendDelayMs: 30,
 		sendScripts: {
 			c1: [
 				{
@@ -279,7 +279,7 @@ test("queued inbox rows cancel with withdraw, disable while pending and keep fai
 				},
 			],
 		},
-		withdrawDelayMs: 120,
+		gates: ["withdraw_submission"],
 		withdrawErrors: { u2: "gateway: withdraw refused" },
 	});
 	await expect(page.getByTestId("queued-u1")).toContainText("queued");
@@ -290,7 +290,8 @@ test("queued inbox rows cancel with withdraw, disable while pending and keep fai
 
 	await page.getByTestId("queued-cancel-u1").click();
 	await expect(page.getByTestId("queued-cancel-u1")).toBeDisabled();
-	await expect(page.getByTestId("queued-u1")).toHaveCount(0, { timeout: 2000 });
+	await releaseFakeGate(page, "withdraw_submission");
+	await expect(page.getByTestId("queued-u1")).toHaveCount(0);
 	let calls = await fakeGatewayCalls(page);
 	expect(calls.find((call) => call.method === "withdraw_submission")?.args[0]).toEqual({
 		workspace: "personal",
@@ -299,10 +300,8 @@ test("queued inbox rows cancel with withdraw, disable while pending and keep fai
 	});
 
 	await page.getByTestId("queued-cancel-u2").click();
-	await expect(page.getByTestId("conversation-error")).toContainText(
-		"gateway: withdraw refused",
-		{ timeout: 2000 },
-	);
+	await releaseFakeGate(page, "withdraw_submission");
+	await expect(page.getByTestId("conversation-error")).toContainText("gateway: withdraw refused");
 	await expect(page.getByTestId("queued-u2")).toBeVisible();
 	calls = await fakeGatewayCalls(page);
 	expect(
@@ -366,7 +365,7 @@ test("uploads multiple attachments with chips, removes one, drafts metadata and 
 	await openRealConsole(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		uploadDelayMs: 120,
+		gates: ["upload_attachment:photo.png", "upload_attachment:notes.md"],
 	});
 	const input = page.getByTestId("composer-input");
 	await page.getByTestId("attach-input").setInputFiles([
@@ -387,7 +386,9 @@ test("uploads multiple attachments with chips, removes one, drafts metadata and 
 	await expect(page.getByTestId("composer-status")).toHaveText("Uploading…");
 	await expect(page.getByTestId("send")).toBeDisabled();
 
-	await expect(page.locator(".att-uploading")).toHaveCount(0, { timeout: 2500 });
+	await releaseFakeGate(page, "upload_attachment:photo.png");
+	await releaseFakeGate(page, "upload_attachment:notes.md");
+	await expect(page.locator(".att-uploading")).toHaveCount(0);
 	await expect(page.locator(".att").filter({ hasText: "photo.png" })).toContainText("4 B");
 	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("5 B");
 	await expect(page.getByTestId("send")).toBeEnabled();
@@ -466,8 +467,7 @@ test("restores draft attachments without upload, fails a bad file and sends atta
 			}),
 		},
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		uploadDelayMs: 40,
-		uploadDelays: { "slow.png": 220 },
+		gates: ["upload_attachment:slow.png"],
 		uploadErrors: { "bad.txt": "empty files carry nothing" },
 	});
 	await expect(page.locator(".att")).toContainText("notes.md");
@@ -500,6 +500,7 @@ test("restores draft attachments without upload, fails a bad file and sends atta
 	await expect(page.locator(".att").filter({ hasText: "slow.png" })).toContainText("uploading");
 	await page.locator(".att").filter({ hasText: "slow.png" }).getByRole("button").click();
 	await expect(page.locator(".att").filter({ hasText: "slow.png" })).toHaveCount(0);
+	await releaseFakeGate(page, "upload_attachment:slow.png");
 	await page.waitForTimeout(300);
 	await expect(page.locator(".att").filter({ hasText: "slow.png" })).toHaveCount(0);
 	await expect(page.locator(".att")).toHaveCount(1);
@@ -770,10 +771,11 @@ test("real inspector shows state values, updates with inbox and pins and toggles
 			personal: state,
 		},
 		entries: { "personal/c1": entries },
+		gates: ["stream_event:personal/c1:1"],
 		streamEvents: {
 			"personal/c1": [
 				{
-					delayMs: 30,
+					delayMs: 0,
 					kind: "frame",
 					data: {
 						type: "view",
@@ -800,7 +802,7 @@ test("real inspector shows state values, updates with inbox and pins and toggles
 					},
 				},
 				{
-					delayMs: 900,
+					delayMs: 0,
 					kind: "state",
 					data: idleState,
 				},
@@ -849,5 +851,6 @@ test("real inspector shows state values, updates with inbox and pins and toggles
 	await expect(page.getByTestId("inspector")).toHaveCount(0);
 	await page.getByTestId("inspector-toggle").click();
 	await expect(page.getByTestId("inspector")).toBeVisible();
-	await expect(run).toContainText("idle", { timeout: 3000 });
+	await releaseFakeGate(page, "stream_event:personal/c1:1");
+	await expect(run).toContainText("idle");
 });

@@ -6,6 +6,7 @@ import {
 	fakeGatewayCalls,
 	installFakeGateway,
 	openApp,
+	releaseFakeGate,
 	type FakeGatewayOptions,
 } from "./fake-gateway";
 
@@ -148,9 +149,10 @@ test("compact console shows waking, empty and workspace error states", async ({ 
 	await openCompact(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing transcript")] },
-		loadWorkspaceDelays: { personal: 500 },
+		gates: ["load_workspace:personal"],
 	});
 	await expect(page.getByTestId("workspace-waking")).toContainText("Opening Personal");
+	await releaseFakeGate(page, "load_workspace:personal");
 	await expect(page.getByTestId("transcript")).toContainText("Existing transcript");
 
 	await installFakeGateway(page, {
@@ -324,13 +326,14 @@ test("compact console runs, queues, steers, cancels queued rows, stops and wraps
 				},
 			],
 		},
-		withdrawDelayMs: 60,
+		gates: ["withdraw_submission"],
 	});
 	const input = page.getByTestId("composer-input");
 	await expect(page.getByTestId("composer-stop")).toBeVisible();
 	await expect(page.getByTestId("queued-cancel-u1")).toBeVisible();
 	await page.getByTestId("queued-cancel-u1").click();
 	await expect.poll(async () => (await callsWith(page, "withdraw_submission")).length).toBe(1);
+	await releaseFakeGate(page, "withdraw_submission");
 	await expect(page.getByTestId("queued-u1")).toHaveCount(0);
 
 	await input.fill("Steer this");
@@ -423,7 +426,7 @@ test("compact attachments upload, save draft and send", async ({ page }) => {
 	await openCompact(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		uploadDelayMs: 80,
+		gates: ["upload_attachment:notes.md"],
 	});
 	await page.getByTestId("attach-input").setInputFiles({
 		name: "notes.md",
@@ -431,9 +434,8 @@ test("compact attachments upload, save draft and send", async ({ page }) => {
 		buffer: Buffer.from("hello"),
 	});
 	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("uploading");
-	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("5 B", {
-		timeout: 2500,
-	});
+	await releaseFakeGate(page, "upload_attachment:notes.md");
+	await expect(page.locator(".att").filter({ hasText: "notes.md" })).toContainText("5 B");
 	const input = page.getByTestId("composer-input");
 	await input.fill("See notes");
 	await expect

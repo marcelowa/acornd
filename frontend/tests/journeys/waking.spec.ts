@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { GatewayInfo } from "../../src/bridge";
-import { fakeGatewayCalls, installFakeGateway, openApp } from "./fake-gateway";
+import { fakeGatewayCalls, installFakeGateway, openApp, releaseFakeGate } from "./fake-gateway";
 
 function textEntry(id: number, text: string) {
 	return {
@@ -78,7 +78,7 @@ test("wakes a stopped personal workspace on startup with list and stage updates"
 				{ status: "opening", stage: "loading workspace" },
 			],
 		},
-		loadWorkspaceDelays: { personal: 1100 },
+		gates: ["load_workspace:personal"],
 		entries: { "personal/welcome": [textEntry(1, "Wake transcript")] },
 	});
 	await openApp(page);
@@ -98,13 +98,14 @@ test("wakes a stopped personal workspace on startup with list and stage updates"
 	await expect(page.getByTestId("workspace-popover")).toHaveCount(0);
 
 	await expect(wake.locator(".waking-stage")).toHaveText("loading workspace", {
-		timeout: 2500,
+		timeout: 10_000,
 	});
 	await expect(page.locator(".conv-head .cm")).toContainText("opening · loading workspace");
 	const calls = await fakeGatewayCalls(page);
 	expect(calls.some((call) => call.method === "list_workspaces")).toBe(true);
 
-	await expect(page.getByTestId("conversation-welcome")).toBeVisible({ timeout: 3000 });
+	await releaseFakeGate(page, "load_workspace:personal");
+	await expect(page.getByTestId("conversation-welcome")).toBeVisible();
 	await expect(page.getByTestId("transcript")).toContainText("Wake transcript");
 	await expect(page.getByTestId("workspace-waking")).toHaveCount(0);
 });
@@ -140,7 +141,7 @@ test("shows stages while switching workspaces and keeps the switcher usable", as
 				{ status: "opening", stage: "starting sandbox" },
 			],
 		},
-		loadWorkspaceDelays: { team: 900 },
+		gates: ["load_workspace:team"],
 		entries: {
 			"personal/personal-chat": [textEntry(1, "Personal transcript")],
 			"team/team-chat": [textEntry(1, "Team transcript")],
@@ -155,7 +156,7 @@ test("shows stages while switching workspaces and keeps the switcher usable", as
 	await expect(wake.locator(".waking-heading")).toHaveText("Opening Team room");
 	await expect(wake.locator(".waking-stage")).toHaveText("pulling image");
 	await expect(wake.locator(".waking-stage")).toHaveText("starting sandbox", {
-		timeout: 1500,
+		timeout: 10_000,
 	});
 	await expect(page.getByTestId("transcript")).toHaveCount(0);
 
@@ -166,7 +167,8 @@ test("shows stages while switching workspaces and keeps the switcher usable", as
 	await expect(page.getByTestId("workspace-option-personal")).toContainText("ready");
 	await page.keyboard.press("Escape");
 
-	await expect(page.getByTestId("conversation-team-chat")).toBeVisible({ timeout: 3000 });
+	await releaseFakeGate(page, "load_workspace:team");
+	await expect(page.getByTestId("conversation-team-chat")).toBeVisible();
 	await expect(page.getByTestId("transcript")).toContainText("Team transcript");
 	await expect(page.getByTestId("workspace-waking")).toHaveCount(0);
 	const calls = await fakeGatewayCalls(page);
@@ -207,7 +209,7 @@ test("switching away while waking ignores stale completion and stops polling", a
 		workspaceStatuses: {
 			team: [{ status: "opening", stage: "pulling image" }],
 		},
-		loadWorkspaceDelays: { team: 700 },
+		gates: ["load_workspace:team"],
 		entries: {
 			"personal/personal-chat": [textEntry(1, "Personal transcript")],
 			"team/team-chat": [textEntry(1, "Team transcript")],
@@ -228,6 +230,7 @@ test("switching away while waking ignores stale completion and stops polling", a
 	await expect(page.getByTestId("workspace-switcher")).toContainText("Personal");
 	await expect(page.getByTestId("transcript")).toContainText("Personal transcript");
 	await expect(page.getByTestId("transcript")).not.toContainText("Team transcript");
+	await releaseFakeGate(page, "load_workspace:team");
 	const teamStatusBefore = (await fakeGatewayCalls(page)).filter(
 		(call) =>
 			call.method === "workspace_status" &&

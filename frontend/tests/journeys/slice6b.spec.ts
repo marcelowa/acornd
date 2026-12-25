@@ -4,6 +4,7 @@ import {
 	fakeGatewayCalls,
 	installFakeGateway,
 	openApp,
+	releaseFakeGate,
 	type FakeGatewayOptions,
 } from "./fake-gateway";
 
@@ -197,11 +198,16 @@ test("shows an optimistic user message and immediate feedback through delayed se
 	await openRealConsole(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		sendDelayMs: 700,
+		gates: [
+			"send_message:personal/c1",
+			"conversation_event:personal/c1:0",
+			"conversation_event:personal/c1:1",
+			"conversation_event:personal/c1:2",
+		],
 		sendScripts: {
 			c1: [
 				{
-					delayMs: 350,
+					delayMs: 0,
 					kind: "frame",
 					value: {
 						entries: [textEntry(1, "Existing"), textEntry(2, "Hello")],
@@ -209,7 +215,7 @@ test("shows an optimistic user message and immediate feedback through delayed se
 					},
 				},
 				{
-					delayMs: 750,
+					delayMs: 0,
 					kind: "frame",
 					value: {
 						entries: [
@@ -220,7 +226,7 @@ test("shows an optimistic user message and immediate feedback through delayed se
 						docs: {},
 					},
 				},
-				{ delayMs: 1000, kind: "state", statePatch: { running: false } },
+				{ delayMs: 0, kind: "state", statePatch: { running: false } },
 			],
 		},
 	});
@@ -237,23 +243,26 @@ test("shows an optimistic user message and immediate feedback through delayed se
 	await expect(page.getByTestId("composer-status")).toHaveText("Sending…");
 	await expect(page.getByTestId("composer-stop")).toBeVisible();
 
-	await expect(pending.locator(".msg-user")).toHaveAttribute("data-pending", "queued", {
-		timeout: 3000,
-	});
+	await releaseFakeGate(page, "send_message:personal/c1");
+	await expect(pending.locator(".msg-user")).toHaveAttribute("data-pending", "queued");
 	await expect(page.getByTestId("composer-status")).toHaveText("Working…");
 	await expect(page.getByTestId("run-working")).toBeVisible();
 	await expect(page.getByTestId("composer-stop")).toBeVisible();
 	await expect(page.getByTestId("conversation-c1").locator(".dot.run")).toBeVisible();
 
-	await expect(page.getByTestId("entry-pending-1")).toHaveCount(0, { timeout: 3000 });
+	await releaseFakeGate(page, "conversation_event:personal/c1:0");
+	await expect(page.getByTestId("entry-pending-1")).toHaveCount(0);
 	await expect(
 		page.getByTestId("transcript").locator(".msg-user").filter({ hasText: "Hello" }),
 	).toHaveCount(1);
 	await expect(page.getByTestId("run-working")).toBeVisible();
 
-	await expect(page.getByTestId("transcript")).toContainText("Reply", { timeout: 3000 });
+	await releaseFakeGate(page, "conversation_event:personal/c1:1");
+	await expect(page.getByTestId("transcript")).toContainText("Reply");
+
+	await releaseFakeGate(page, "conversation_event:personal/c1:2");
 	await expect(page.getByTestId("run-working")).toHaveCount(0);
-	await expect(page.getByTestId("composer-stop")).toHaveCount(0, { timeout: 3000 });
+	await expect(page.getByTestId("composer-stop")).toHaveCount(0);
 	await expect(page.getByTestId("composer-status")).toHaveCount(0);
 	await expect(page.getByTestId("conversation-c1").locator(".dot.idle")).toBeVisible();
 });
@@ -263,7 +272,7 @@ test("removes the optimistic entry and restores text when send fails", async ({ 
 	await openRealConsole(page, {
 		workspaceStates: { personal: workspaceState([first]) },
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
-		sendDelayMs: 300,
+		gates: ["send_message:personal/c1"],
 		sendErrors: { c1: "gateway: send refused" },
 	});
 	const input = page.getByTestId("composer-input");
@@ -274,9 +283,8 @@ test("removes the optimistic entry and restores text when send fails", async ({ 
 	await expect(page.getByTestId("composer-status")).toHaveText("Sending…");
 	await expect(page.getByTestId("composer-stop")).toBeVisible();
 
-	await expect(page.getByTestId("conversation-error")).toContainText("gateway: send refused", {
-		timeout: 2000,
-	});
+	await releaseFakeGate(page, "send_message:personal/c1");
+	await expect(page.getByTestId("conversation-error")).toContainText("gateway: send refused");
 	await expect(page.getByTestId("entry-pending-1")).toHaveCount(0);
 	await expect(input).toHaveValue("Will fail");
 	await expect(page.getByTestId("composer-status")).toHaveCount(0);

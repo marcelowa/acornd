@@ -5,6 +5,7 @@ import {
 	fakeGatewayCalls,
 	installFakeGateway,
 	openApp,
+	releaseFakeGate,
 	type FakeGatewayOptions,
 } from "./fake-gateway";
 
@@ -606,7 +607,7 @@ test("switching workspaces on compact and wide clears old sessions and shows loa
 				"personal/personal-chat": [textEntry(1, "Personal transcript")],
 				"team/team-chat": [textEntry(1, "Team transcript")],
 			},
-			loadWorkspaceDelays: { team: 500 },
+			gates: ["load_workspace:team"],
 		},
 		"/",
 	);
@@ -618,7 +619,8 @@ test("switching workspaces on compact and wide clears old sessions and shows loa
 	await expect(page.getByTestId("sessions-loading")).toBeVisible();
 	await expect(page.getByTestId("conversation-personal-chat")).toHaveCount(0);
 	await expect(page.getByTestId("compact-workspace-switcher")).toContainText("Team room");
-	await expect(page.getByTestId("conversation-team-chat")).toBeVisible({ timeout: 3000 });
+	await releaseFakeGate(page, "load_workspace:team");
+	await expect(page.getByTestId("conversation-team-chat")).toBeVisible();
 	await expect(page.getByTestId("sessions-loading")).toHaveCount(0);
 	await expect(page.getByTestId("conversation-personal-chat")).toHaveCount(0);
 
@@ -632,7 +634,7 @@ test("switching workspaces on compact and wide clears old sessions and shows loa
 			"personal/personal-chat": [textEntry(1, "Personal transcript")],
 			"team/team-chat": [textEntry(1, "Team transcript")],
 		},
-		loadWorkspaceDelays: { team: 500 },
+		gates: ["load_workspace:team"],
 	});
 	await page.evaluate(() => window.localStorage.clear());
 	await openApp(page, "/");
@@ -642,7 +644,8 @@ test("switching workspaces on compact and wide clears old sessions and shows loa
 	await expect(page.getByTestId("workspace-popover")).toHaveCount(0);
 	await expect(page.getByTestId("rail-sessions-loading")).toBeVisible();
 	await expect(page.getByTestId("conversation-personal-chat")).toHaveCount(0);
-	await expect(page.getByTestId("conversation-team-chat")).toBeVisible({ timeout: 3000 });
+	await releaseFakeGate(page, "load_workspace:team");
+	await expect(page.getByTestId("conversation-team-chat")).toBeVisible();
 	await expect(page.getByTestId("transcript")).toContainText("Team transcript");
 
 	await page.setViewportSize({ width: 390, height: 844 });
