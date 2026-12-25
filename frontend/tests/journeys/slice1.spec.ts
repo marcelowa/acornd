@@ -56,6 +56,15 @@ const savedGateway: GatewayInfo = {
 	setup: false,
 };
 
+async function clickLoadEarlier(page: Parameters<typeof openApp>[0]): Promise<void> {
+	// Playwright scrolls the top-of-transcript button into view, and that scroll reaches the
+	// transcript's auto-load threshold, so the click races the load it just started. Dispatch
+	// the click without scrolling to exercise the button itself.
+	await page.getByTestId("load-earlier").evaluate((button) => {
+		(button as HTMLButtonElement).click();
+	});
+}
+
 test("connects from the Gateways window, updates the main console and restores on reload", async ({
 	page,
 }) => {
@@ -164,7 +173,7 @@ test("opens a long session with the newest window and loads earlier pages on dem
 		),
 	).toBe(true);
 
-	await page.getByTestId("load-earlier").click();
+	await clickLoadEarlier(page);
 	await expect(page.getByTestId("transcript")).toContainText("Entry 100");
 	await expect(page.getByTestId("transcript")).not.toContainText("Entry 50");
 	expect(
@@ -231,7 +240,7 @@ test("merges a live frame without dropping loaded earlier entries", async ({ pag
 	await openApp(page);
 	await expect(page.getByTestId("transcript")).toContainText("Entry 61");
 	await expect(page.getByTestId("transcript")).toContainText("Entry 60");
-	await page.getByTestId("load-earlier").click();
+	await clickLoadEarlier(page);
 	await expect(page.getByTestId("transcript")).toContainText("Entry 1");
 	await expect(page.getByTestId("transcript")).toContainText("Entry 61");
 	const calls = await fakeGatewayCalls(page);

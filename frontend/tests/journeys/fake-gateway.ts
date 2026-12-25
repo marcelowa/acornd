@@ -289,13 +289,13 @@ export interface FakeGatewayConfig {
 	switchDelayMs: number;
 	addDelayMs: number;
 	checkDelayMs: number;
+	gates: string[];
 	workspaceList: unknown | null;
 	workspaceStates: Record<string, unknown>;
 	gatewayWorkspaceStates: Record<string, Record<string, unknown>>;
 	gatewayWorkspaceLists: Record<string, unknown>;
 	gatewayEntries: Record<string, Record<string, unknown[]>>;
 	workspaceStatuses: Record<string, unknown | unknown[]>;
-	loadWorkspaceDelays: Record<string, number>;
 	loadWorkspaceErrors: Record<string, string>;
 	updateErrors: Record<string, string>;
 	providerCatalog: unknown | null;
@@ -307,18 +307,12 @@ export interface FakeGatewayConfig {
 	providerErrors: Record<string, string>;
 	providerStartErrors: Record<string, string>;
 	providerAuthDelayMs: number;
-	providerLoadDelayMs: number;
 	sendScripts: Record<string, FakeConversationEvent[]>;
-	sendDelayMs: number;
-	sendDelays: Record<string, number>;
 	abortScripts: Record<string, FakeConversationEvent[]>;
 	conversationErrors: Record<string, string>;
 	sendErrors: Record<string, string>;
 	abortErrors: Record<string, string>;
-	uploadDelayMs: number;
-	uploadDelays: Record<string, number>;
 	uploadErrors: Record<string, string>;
-	withdrawDelayMs: number;
 	withdrawErrors: Record<string, string>;
 	entries: Record<string, unknown[]>;
 	windowSize: number;
@@ -342,6 +336,7 @@ interface FakeGatewayControl {
 	setLayout(mode: LayoutMode): void;
 	setInputCapabilities(input: Partial<InputCapabilities>): void;
 	emitBack(): void;
+	releaseGate(name: string): boolean;
 }
 
 export interface FakeGatewayOptions {
@@ -361,13 +356,13 @@ export interface FakeGatewayOptions {
 	switchDelayMs?: number;
 	addDelayMs?: number;
 	checkDelayMs?: number;
+	gates?: string[];
 	workspaceList?: unknown;
 	workspaceStates?: Record<string, unknown>;
 	gatewayWorkspaceStates?: Record<string, Record<string, unknown>>;
 	gatewayWorkspaceLists?: Record<string, unknown>;
 	gatewayEntries?: Record<string, Record<string, unknown[]>>;
 	workspaceStatuses?: Record<string, unknown | unknown[]>;
-	loadWorkspaceDelays?: Record<string, number>;
 	loadWorkspaceErrors?: Record<string, string>;
 	updateErrors?: Record<string, string>;
 	providerCatalog?: unknown;
@@ -379,18 +374,12 @@ export interface FakeGatewayOptions {
 	providerErrors?: Record<string, string>;
 	providerStartErrors?: Record<string, string>;
 	providerAuthDelayMs?: number;
-	providerLoadDelayMs?: number;
 	sendScripts?: Record<string, FakeConversationEvent[]>;
-	sendDelayMs?: number;
-	sendDelays?: Record<string, number>;
 	abortScripts?: Record<string, FakeConversationEvent[]>;
 	conversationErrors?: Record<string, string>;
 	sendErrors?: Record<string, string>;
 	abortErrors?: Record<string, string>;
-	uploadDelayMs?: number;
-	uploadDelays?: Record<string, number>;
 	uploadErrors?: Record<string, string>;
-	withdrawDelayMs?: number;
 	withdrawErrors?: Record<string, string>;
 	entries?: Record<string, unknown[]>;
 	windowSize?: number;
@@ -1088,6 +1077,25 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 
 	function record(method: string, ...args: unknown[]): void {
 		calls.push({ method, args });
+	}
+
+	const gateWaiters = new Map<string, Array<() => void>>();
+
+	async function passGate(name: string): Promise<void> {
+		if (!config.gates.includes(name)) return;
+		await new Promise<void>((resolve) => {
+			const waiters = gateWaiters.get(name) ?? [];
+			waiters.push(resolve);
+			gateWaiters.set(name, waiters);
+		});
+	}
+
+	function releaseGateWaiters(name: string): boolean {
+		const waiters = gateWaiters.get(name);
+		if (waiters === undefined || waiters.length === 0) return false;
+		gateWaiters.delete(name);
+		for (const resolve of waiters) resolve();
+		return true;
 	}
 
 	let remoteStatusData: unknown = clone(config.remote.status ?? { configured: false });
@@ -2191,38 +2199,43 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 	): void {
 		const key = conversationRunKey(workspace, conversation);
 		const handles = runTimers.get(key) ?? [];
-		for (const event of events) {
+		for (const [eventIndex, event] of events.entries()) {
 			const handle = window.setTimeout(() => {
 				const current = runTimers.get(key);
 				if (current !== undefined) {
 					const index = current.indexOf(handle);
 					if (index >= 0) current.splice(index, 1);
 				}
-				if (event.statePatch !== undefined) {
-					patchConversationInState(workspace, conversation, event.statePatch);
-				}
-				if (event.kind === "state") {
-					const data =
-						event.data !== undefined
-							? event.data
-							: clone(workspaceStatesForActive()[workspace]);
-					emitGatewayStreamEvent(workspace, conversation, "state", data);
-					return;
-				}
-				const data =
-					event.data !== undefined
-						? event.data
-						: {
-								type: "view",
-								conversationId: conversation,
-								seq: ++scheduledFrameSeq,
-								pages: true,
-								value: event.value ?? { entries: [], docs: {} },
-								...(event.acornd === undefined
-									? {}
-									: { acornd: clone(event.acornd) }),
-							};
-				emitGatewayStreamEvent(workspace, conversation, "frame", data);
+				void passGate(`conversation_event:${workspace}/${conversation}:${eventIndex}`).then(
+					() => {
+						if (runTimers.get(key) !== handles) return;
+						if (event.statePatch !== undefined) {
+							patchConversationInState(workspace, conversation, event.statePatch);
+						}
+						if (event.kind === "state") {
+							const data =
+								event.data !== undefined
+									? event.data
+									: clone(workspaceStatesForActive()[workspace]);
+							emitGatewayStreamEvent(workspace, conversation, "state", data);
+							return;
+						}
+						const data =
+							event.data !== undefined
+								? event.data
+								: {
+										type: "view",
+										conversationId: conversation,
+										seq: ++scheduledFrameSeq,
+										pages: true,
+										value: event.value ?? { entries: [], docs: {} },
+										...(event.acornd === undefined
+											? {}
+											: { acornd: clone(event.acornd) }),
+									};
+						emitGatewayStreamEvent(workspace, conversation, "frame", data);
+					},
+				);
 			}, event.delayMs ?? 0);
 			handles.push(handle);
 		}
@@ -2824,12 +2837,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async loadWorkspace(workspace: string): Promise<unknown> {
 			record("load_workspace", { workspace });
-			const delay = config.loadWorkspaceDelays[workspace] ?? 0;
-			if (delay > 0) {
-				await new Promise<void>((resolve) => {
-					window.setTimeout(resolve, delay);
-				});
-			}
+			await passGate(`load_workspace:${workspace}`);
 			const error = config.loadWorkspaceErrors[workspace];
 			if (error !== undefined) throw new Error(error);
 			refreshProviderDataFromStorage();
@@ -2901,7 +2909,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			const subscriptionIndex = (streamSubscriptionCounts.get(key) ?? 0) + 1;
 			streamSubscriptionCounts.set(key, subscriptionIndex);
 			const scripts = config.streamEvents[key] ?? config.streamEvents[conversation] ?? [];
-			for (const script of scripts) {
+			for (const [eventIndex, script] of scripts.entries()) {
 				if (script.once === true && subscriptionIndex > 1) continue;
 				if (
 					script.minSubscription !== undefined &&
@@ -2910,16 +2918,19 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 					continue;
 				}
 				delay += script.delayMs;
-				schedule(
-					() =>
-						handler({
-							kind: script.kind,
-							workspace,
-							conversation,
-							data: clone(script.data),
-						}),
-					delay,
-				);
+				schedule(() => {
+					void passGate(`stream_event:${workspace}/${conversation}:${eventIndex}`).then(
+						() => {
+							if (token !== activeStreamToken) return;
+							handler({
+								kind: script.kind,
+								workspace,
+								conversation,
+								data: clone(script.data),
+							});
+						},
+					);
+				}, delay);
 			}
 			return async () => {
 				if (token !== activeStreamToken) return;
@@ -2966,13 +2977,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 				whenBusy: whenBusy ?? null,
 				attachments: attachments ?? [],
 			});
-			const delay =
-				config.sendDelays[conversation] ?? config.sendDelays["*"] ?? config.sendDelayMs;
-			if (delay > 0) {
-				await new Promise<void>((resolve) => {
-					window.setTimeout(resolve, delay);
-				});
-			}
+			await passGate(`send_message:${workspace}/${conversation}`);
 			const error =
 				config.sendErrors[conversation] ??
 				config.sendErrors["*"] ??
@@ -3007,12 +3012,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			bytes: number[],
 		): Promise<{ id: string; name: string; size: number; mime: string }> {
 			record("upload_attachment", { workspace, name, mime, bytes });
-			const delay = config.uploadDelays[name] ?? config.uploadDelayMs;
-			if (delay > 0) {
-				await new Promise<void>((resolve) => {
-					window.setTimeout(resolve, delay);
-				});
-			}
+			await passGate(`upload_attachment:${name}`);
 			const error = config.uploadErrors[name] ?? config.uploadErrors["*"];
 			if (error !== undefined) throw new Error(error);
 			const id = `att-${++uploadCounter}`;
@@ -3031,11 +3031,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 			submissionId: string,
 		): Promise<unknown> {
 			record("withdraw_submission", { workspace, conversation, submissionId });
-			if (config.withdrawDelayMs > 0) {
-				await new Promise<void>((resolve) => {
-					window.setTimeout(resolve, config.withdrawDelayMs);
-				});
-			}
+			await passGate("withdraw_submission");
 			const error = config.withdrawErrors[submissionId] ?? config.withdrawErrors["*"];
 			if (error !== undefined) throw new Error(error);
 			return { status: "withdrawn" };
@@ -3253,11 +3249,7 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 		},
 		async providerCatalog(workspace: string): Promise<unknown> {
 			record("provider_catalog", { workspace });
-			if (config.providerLoadDelayMs > 0) {
-				await new Promise<void>((resolve) => {
-					window.setTimeout(resolve, config.providerLoadDelayMs);
-				});
-			}
+			await passGate("provider_catalog");
 			providerError("catalog");
 			return clone(providerCatalogData ?? { providers: [] });
 		},
@@ -4493,6 +4485,9 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 
 	const control: FakeGatewayControl = {
 		calls,
+		releaseGate(name: string): boolean {
+			return releaseGateWaiters(name);
+		},
 		emitMenu(name: string): void {
 			for (const handler of [...menuHandlers]) handler(name);
 		},
@@ -4567,13 +4562,13 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 		switchDelayMs: options.switchDelayMs ?? 150,
 		addDelayMs: options.addDelayMs ?? 80,
 		checkDelayMs: options.checkDelayMs ?? 60,
+		gates: options.gates ?? [],
 		workspaceList: options.workspaceList ?? null,
 		workspaceStates: options.workspaceStates ?? {},
 		gatewayWorkspaceStates: options.gatewayWorkspaceStates ?? {},
 		gatewayWorkspaceLists: options.gatewayWorkspaceLists ?? {},
 		gatewayEntries: options.gatewayEntries ?? {},
 		workspaceStatuses: options.workspaceStatuses ?? {},
-		loadWorkspaceDelays: options.loadWorkspaceDelays ?? {},
 		loadWorkspaceErrors: options.loadWorkspaceErrors ?? {},
 		updateErrors: options.updateErrors ?? {},
 		providerCatalog: options.providerCatalog ?? null,
@@ -4585,18 +4580,12 @@ export function createFakeGatewayConfig(options: FakeGatewayOptions = {}): FakeG
 		providerErrors: options.providerErrors ?? {},
 		providerStartErrors: options.providerStartErrors ?? {},
 		providerAuthDelayMs: options.providerAuthDelayMs ?? 10,
-		providerLoadDelayMs: options.providerLoadDelayMs ?? 0,
 		sendScripts: options.sendScripts ?? {},
-		sendDelayMs: options.sendDelayMs ?? 0,
-		sendDelays: options.sendDelays ?? {},
 		abortScripts: options.abortScripts ?? {},
 		conversationErrors: options.conversationErrors ?? {},
 		sendErrors: options.sendErrors ?? {},
 		abortErrors: options.abortErrors ?? {},
-		uploadDelayMs: options.uploadDelayMs ?? 0,
-		uploadDelays: options.uploadDelays ?? {},
 		uploadErrors: options.uploadErrors ?? {},
-		withdrawDelayMs: options.withdrawDelayMs ?? 0,
 		withdrawErrors: options.withdrawErrors ?? {},
 		entries: options.entries ?? {},
 		windowSize: options.windowSize ?? 50,
@@ -4691,5 +4680,16 @@ export async function emitFakeMenu(page: Page, name: string): Promise<void> {
 			}
 		).__ACORND_TEST_GATEWAY__;
 		control?.emitMenu?.(menuName);
+	}, name);
+}
+
+export async function releaseFakeGate(page: Page, name: string): Promise<void> {
+	await page.waitForFunction((gateName) => {
+		const control = (
+			window as unknown as {
+				__ACORND_TEST_GATEWAY__?: { releaseGate?: (value: string) => boolean };
+			}
+		).__ACORND_TEST_GATEWAY__;
+		return control?.releaseGate?.(gateName) === true;
 	}, name);
 }

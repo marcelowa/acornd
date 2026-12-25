@@ -4,6 +4,7 @@ import {
 	fakeGatewayCalls,
 	installFakeGateway,
 	openApp,
+	releaseFakeGate,
 	type FakeGatewayOptions,
 } from "./fake-gateway";
 
@@ -546,12 +547,13 @@ test("shows loading and provider catalog error with Retry", async ({ page }) => 
 		providerCatalog: makeCatalog(),
 		providerAllowlist: { anthropic: ["sonnet-4.5"] },
 		providerState: makeState(),
-		providerLoadDelayMs: 350,
+		gates: ["provider_catalog"],
 		providerErrors: { catalog: "gateway: provider catalog failed: 502" },
 	});
 	await openApp(page, "/?view=settings");
 	await expect(page.getByTestId("settings")).toBeVisible();
 	await expect(page.getByTestId("settings-loading")).toBeVisible();
+	await releaseFakeGate(page, "provider_catalog");
 	await expect(page.getByTestId("settings-error")).toContainText(
 		"gateway: provider catalog failed: 502",
 	);
@@ -563,6 +565,7 @@ test("shows loading and provider catalog error with Retry", async ({ page }) => 
 					.length,
 		)
 		.toBe(2);
+	await releaseFakeGate(page, "provider_catalog");
 	await expect(page.getByTestId("settings-error")).toContainText(
 		"gateway: provider catalog failed: 502",
 	);

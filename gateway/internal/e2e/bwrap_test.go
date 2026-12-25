@@ -164,7 +164,7 @@ func TestBwrapWorkspaceInstallsIntoItsOwnImage(t *testing.T) {
 				Match: "install it",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					"command": `id -u; cat /etc/os-release | head -1; ` +
-						`apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq less >/dev/null 2>&1; ` +
+						`if ! ((` + aptGet + ` update -qq || true) && ` + aptGet + ` install -y -qq less) >/tmp/apt.log 2>&1; then command -v less >/dev/null 2>&1 || cat /tmp/apt.log; fi; ` +
 						`printf 'installed:%s' "$(command -v less)"`,
 				}}},
 				// The reply is a word the command does not contain: the stream's text is the whole

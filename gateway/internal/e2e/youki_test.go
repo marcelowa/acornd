@@ -172,7 +172,7 @@ func TestYoukiWorkspaceInstallsIntoItsOwnImage(t *testing.T) {
 				Match: "install it",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					"command": `id -u; cat /etc/os-release | head -1; ` +
-						`apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq less >/dev/null 2>&1; ` +
+						`(` + aptGet + ` update -qq >/dev/null 2>&1 || true) && ` + aptGet + ` install -y -qq less >/dev/null 2>&1; ` +
 						`printf 'installed:%s' "$(command -v less)"`,
 				}}},
 				// The reply is a word the command does not contain: the stream's text is the whole
@@ -247,8 +247,8 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 					// that the upstream saw the value and the guest never did.
 					"command": `printf 'in-the-sandbox:[%s] ' "$E2E_TOKEN"; ` +
 						`(command -v curl >/dev/null 2>&1 || (` +
-						`apt-get -o Acquire::http::Proxy="DIRECT" update -qq >/dev/null 2>&1 && ` +
-						`apt-get -o Acquire::http::Proxy="DIRECT" install -y -qq curl >/dev/null 2>&1)); ` +
+						`(` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq >/dev/null 2>&1 || true) && ` +
+						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl >/dev/null 2>&1)); ` +
 						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
 				}}},
 				Reply: "the request ran",

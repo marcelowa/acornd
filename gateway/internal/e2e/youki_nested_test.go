@@ -128,7 +128,7 @@ func copyInnerInstall(t *testing.T, workspace string) {
 func installInnerTools(t *testing.T, socket string) {
 	t.Helper()
 	out, code := youkiRun(t, socket,
-		"export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq bubblewrap ca-certificates curl >/dev/null 2>&1",
+		"export DEBIAN_FRONTEND=noninteractive; ("+aptGet+" update -qq || true) && "+aptGet+" install -y -qq bubblewrap ca-certificates curl >/dev/null 2>&1",
 		10*time.Minute)
 	if code != 0 {
 		t.Fatalf("install the inner engine's tools: exit %d\n%s", code, out)
