@@ -44,8 +44,8 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 					// that could fail for a reason of its own.
 					"command": `printf 'in-the-sandbox:[%s] ' "$E2E_TOKEN"; ` +
 						`(command -v curl >/dev/null 2>&1 || (` +
-						`if ! (` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq && ` +
-						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq curl) >/tmp/apt.log 2>&1; then cat /tmp/apt.log; fi)); ` +
+						`if ! ((` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq || true) && ` +
+						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl) >/tmp/apt.log 2>&1; then command -v curl >/dev/null 2>&1 || cat /tmp/apt.log; fi)); ` +
 						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
 				}}},
 				Reply: "the request ran",
