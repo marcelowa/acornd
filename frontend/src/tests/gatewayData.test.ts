@@ -20,6 +20,7 @@ import {
 	parseWorkspaceState,
 	parseWorkspaceStatus,
 	thinkingLevelsFor,
+	workspaceNameAfterListing,
 } from "../gatewayData";
 
 describe("gateway data parsing", () => {
@@ -265,6 +266,20 @@ describe("gateway data parsing", () => {
 		expect(updated[1]).toMatchObject({ status: "opening", stage: "waking" });
 		const settled = mergeWorkspaceLists(updated, listed, "team", false);
 		expect(settled[1]?.status).toBe("opening");
+	});
+
+	it("falls back to the caller's personal workspace when the remembered name is not listed", () => {
+		const listed = parseWorkspaceList({
+			workspaces: [
+				{ name: "ilansr", title: "Personal", kind: "personal", personal: true },
+				{ name: "team", title: "Team", kind: "room" },
+			],
+		});
+		expect(workspaceNameAfterListing(listed, "personal")).toBe("ilansr");
+		expect(workspaceNameAfterListing(listed, "ilansr")).toBe("ilansr");
+		expect(workspaceNameAfterListing(listed, "team")).toBe("team");
+		expect(workspaceNameAfterListing(listed.slice(1), "personal")).toBe("team");
+		expect(workspaceNameAfterListing([], "personal")).toBe("personal");
 	});
 
 	it("parses draft, inheritance, agents, permissions, subagent and requested thinking", () => {

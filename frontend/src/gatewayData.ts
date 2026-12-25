@@ -520,6 +520,17 @@ export function parseWorkspaceList(raw: unknown): WorkspaceInfo[] {
 	return workspaces;
 }
 
+// The remembered or default name can be the admin's "personal", which a member cannot see: their own
+// workspace is named after their address and is marked personal in the listing.
+export function workspaceNameAfterListing(
+	workspaces: WorkspaceInfo[],
+	selectedName: string,
+): string {
+	if (workspaces.length === 0) return selectedName;
+	if (workspaces.some((item) => item.name === selectedName)) return selectedName;
+	return workspaces.find((item) => item.personal)?.name ?? workspaces[0]?.name ?? selectedName;
+}
+
 export function parseWorkspaceStatus(raw: unknown): WorkspaceStatusInfo {
 	if (typeof raw === "string") {
 		return { status: raw, stage: undefined, error: undefined };
@@ -2070,7 +2081,12 @@ export function useGatewayConsoleData(
 				if (!alive) return;
 				const listed = parseWorkspaceList(raw);
 				if (listed.length === 0) return;
-				const selectedName = workspaceNameRef.current;
+				const previousName = workspaceNameRef.current;
+				const selectedName = workspaceNameAfterListing(listed, previousName);
+				if (selectedName !== previousName) {
+					workspaceNameRef.current = selectedName;
+					setWorkspaceName(selectedName);
+				}
 				const selectedLoading = loadingWorkspaceRef.current;
 				setWorkspaces((previous) =>
 					mergeWorkspaceLists(previous, listed, selectedName, selectedLoading),
