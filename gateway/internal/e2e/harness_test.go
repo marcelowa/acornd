@@ -213,6 +213,13 @@ func withUpdateURL(url string) func(*settings) {
 // milliseconds of the run appearing.
 const slowTokensPerSecond = 20
 
+// aptGet runs apt-get with the repository clock check off. These tests install into an
+// ephemeral sandbox from a moving mirror, and a mirror whose stable-updates InRelease is past
+// its Valid-Until date makes apt-get update exit non-zero even though the package lists are
+// usable. What the tests prove is the sandbox's root, resolver and persistence, not Debian's
+// signing clock.
+const aptGet = "apt-get -o Acquire::Check-Valid-Until=false"
+
 // withSlowModel streams slowly enough that a turn is still running while the test acts.
 func withSlowModel() func(*settings) {
 	return func(s *settings) { s.slow = true }
