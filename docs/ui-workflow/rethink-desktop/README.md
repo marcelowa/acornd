@@ -27,15 +27,15 @@ Gallery structure:
 - `index.html` is the current design gallery only, in three tabs: **Wide**, **Compact** and
   **Side by side** (the default tab). The **Wide** tab groups current wide specs by journey/state
   (Console & transcript; Composer, drafts & prompts; Sessions & actions; Settings; Workspaces &
-  runs; Gateways; Onboarding; Shell & system). The **Compact** tab groups the 31 dark-only phone
+  runs; Gateways; Onboarding; Shell & system). The **Compact** tab groups the 32 dark-only phone
   sheets by journey (Console and composer; Sheets and prompts; Settings; Workspaces, runs and
   gateways; Onboarding; System states). Top navigation is the three tabs plus Archive; tab hashes
   (`#wide`, `#compact`, `#side-by-side`) are deep-linkable. Clicking any shot focuses it in an
   overlay with Previous / Next / Close controls and ←/→/Esc keys, in all three tabs (Side by side
   focuses a journey row with both columns). `side-by-side.html` redirects to the Side by side tab.
 - Clicking **open live mock** from any tab opens the mock with the same previous / count / next / ×
-  Gallery controls. From the Wide tab, wide live mocks follow the 40-card Wide order and close to
-  `index.html#wide`; from the Compact tab, compact live mocks follow the 31-card Compact order and
+  Gallery controls. From the Wide tab, wide live mocks follow the 41-card Wide order and close to
+  `index.html#wide`; from the Compact tab, compact live mocks follow the 32-card Compact order and
   close to `index.html#compact`. From a Side by side row, navigation follows the side-by-side order:
   the row-major sequence of all wide and compact shots (wide shots then compact shots for each
   journey), with its own count and close to `index.html#side-by-side`. All rails stay hidden from
@@ -252,6 +252,11 @@ Coverage map (see `index.html` compact section for every live link and screensho
 - Mobile system states: `mob-system-notifications` (notification permission prompt, lock-screen
   preview with type and IDs only, foreground banner), `mob-system-lifecycle` (foreground resume +
   reconnect strip, native share sheet for `acornd-support.tar.gz`, and the Saved to Files state).
+
+Console shell fixes (2026-12-26):
+
+- Wide `ff-rail-controls`: Settings in the rail head beside the workspace switcher; open rail X and closed rail hamburger at the same top-left position; session menu with Rename, Compact…, Secrets, Hide and Stop run, and no Gateways entry. `wide · mouse/keyboard · desktop host`.
+- Compact `mob-rail-controls`: console header hamburger and sessions rail X at the same top-left; Settings in the sessions rail; session menu with the same session controls and no Gateways entry. `compact · touch · mobile host`.
 
 Shared conventions: header is sessions button + title/workspace + ScanSearch icon (aria-label `Inspector`) + ··· on console;
 pushed screens carry back; bottom sheets carry the grabber and home indicator; touch targets are

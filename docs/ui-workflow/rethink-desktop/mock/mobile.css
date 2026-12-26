@@ -1776,3 +1776,104 @@
 .mgnav-arrow { display: inline-block; width: 6px; height: 6px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; }
 .mgnav-arrow.prev { transform: rotate(45deg); }
 .mgnav-arrow.next { transform: rotate(-135deg); }
+
+/* ---------- shell rail controls and session menu ---------- */
+.mdesk {
+	position: relative;
+}
+.mdesk .sheet-axes {
+	position: absolute;
+	left: 22px;
+	top: 14px;
+	color: rgba(230, 237, 242, 0.55);
+}
+.compact-sessions-head {
+	gap: 6px;
+}
+.compact-sessions-head .mws {
+	flex: 1 1 auto;
+	justify-content: flex-start;
+	min-width: 0;
+	width: auto;
+}
+.compact-sessions-head .mws > span:not(.mav):not(.tri) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.compact-sessions-head .micon {
+	flex: none;
+}
+.msrow-wrap {
+	position: relative;
+	display: flex;
+	align-items: stretch;
+}
+.msrow-wrap .msrow {
+	flex: 1;
+	min-width: 0;
+	padding-right: 46px;
+}
+.msrow-wrap.sel .msrow,
+.msrow-wrap .msrow.sel {
+	background: var(--accent-soft);
+	box-shadow: inset 3px 0 0 var(--accent);
+}
+.msrow-more {
+	position: absolute;
+	right: 3px;
+	top: 8px;
+	width: 40px;
+	height: 40px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--fg-faint);
+}
+.mcontext {
+	position: absolute;
+	z-index: 30;
+	padding: 6px 0;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--panel);
+	color: var(--fg);
+	box-shadow: 0 18px 42px color-mix(in srgb, var(--bg) 55%, transparent);
+}
+.mcontext-head {
+	padding: 8px 14px 4px;
+	font-size: 12px;
+	color: var(--fg-faint);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.mcontext-row {
+	width: 100%;
+	min-height: 48px;
+	padding: 0 14px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	border: 0;
+	background: transparent;
+	color: var(--fg);
+	font-family: Inter, system-ui, sans-serif;
+	font-size: 14px;
+	text-align: left;
+}
+.mcontext-row + .mcontext-row {
+	border-top: 1px solid var(--line-soft);
+}
+.mcontext-row.danger {
+	color: var(--err);
+}
+.mcontext-sep {
+	height: 1px;
+	margin: 4px 0;
+	background: var(--line-soft);
+}
