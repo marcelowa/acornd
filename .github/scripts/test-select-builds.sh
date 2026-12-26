@@ -132,9 +132,6 @@ assert_selection "PR build:publish alone does not publish or build" \
   $'docs/engineering/builds.md' \
   "$none" EVENT_NAME=pull_request PR_LABELS=build:publish
 
-assert_selection "push to main runs the full matrix without publishing" \
-  "" "$full" EVENT_NAME=push REF_TYPE=branch REF_NAME=main
-
 assert_selection "push of a v* tag runs the full matrix and publishes" \
   "" "$full_publish" EVENT_NAME=push REF_TYPE=tag REF_NAME=v1.2.3
 
@@ -159,6 +156,14 @@ assert_selection "manual dispatch none skips all builds" \
 if env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
   EVENT_NAME=workflow_dispatch DISPATCH_PLATFORM=windows bash "$selector" >/dev/null 2>&1; then
   echo "FAIL: unknown dispatch platform was accepted" >&2
+  failures=$((failures + 1))
+else
+  checks=$((checks + 1))
+fi
+
+if env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+  EVENT_NAME=push REF_TYPE=branch REF_NAME=main bash "$selector" >/dev/null 2>&1; then
+  echo "FAIL: branch push was accepted" >&2
   failures=$((failures + 1))
 else
   checks=$((checks + 1))

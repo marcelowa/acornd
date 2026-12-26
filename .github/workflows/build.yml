@@ -1,10 +1,9 @@
-# One build workflow for selective pull request builds, main validation builds and
-# v* version releases. It stays separate from ci.yml so platform builds run
-# beside the tests.
+# One build workflow for selective pull request builds and v* version releases.
+# It stays separate from ci.yml so platform builds run beside the tests.
 #
 # Pull requests run only the selected targets (see select-builds.sh and
-# docs/engineering/builds.md). Push to main runs the full matrix without
-# publishing; v* tags run the full matrix and publish one version release.
+# docs/engineering/builds.md). A push to main runs no build; v* tags run the
+# full matrix and publish one version release.
 #
 # Artifact rules (docs/engineering/builds.md):
 # - handoff artifacts stay 1 day and are deleted by the cleanup job after publish;
@@ -18,7 +17,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:

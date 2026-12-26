@@ -454,8 +454,6 @@ build-check: ## validate build workflows, release scripts, selection rules and v
 		bash .github/scripts/version.sh >/dev/null
 	@EVENT_NAME=push REF_NAME=v0.1.0 REF_TYPE=tag SHA=0123456789abcdef \
 		bash .github/scripts/version.sh >/dev/null
-	@EVENT_NAME=push REF_NAME=main REF_TYPE=branch SHA=0123456789abcdef \
-		bash .github/scripts/version.sh >/dev/null
 	@EVENT_NAME=workflow_dispatch SHA=0123456789abcdef \
 		bash .github/scripts/version.sh >/dev/null
 	@echo "build-check: workflows and scripts are valid"
