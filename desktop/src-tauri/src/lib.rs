@@ -1764,6 +1764,8 @@ pub fn run() {
     });
     let builder = builder
         .setup(move |app| {
+            #[cfg(all(mobile, target_os = "android"))]
+            android_jni::init_platform_tls_verifier().map_err(std::io::Error::other)?;
             let config_dir = app
                 .path()
                 .app_config_dir()

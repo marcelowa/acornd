@@ -204,6 +204,53 @@ describe("mobile gateway setup page", () => {
 		expect(add).not.toHaveBeenCalled();
 	});
 
+	it("saves a first gateway when the native probe confirms an opaque answer", async () => {
+		const Setup = await freshSetup();
+		const add = vi.fn(async () => ({ ok: true as const, id: "mobile" }));
+		installAddGateway(add);
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "mobile_gateway_get") return null;
+			if (command === "probe_gateway") {
+				return {
+					setup: false,
+					owner: "",
+					email: "",
+					signedIn: false,
+					verified: false,
+				};
+			}
+			return undefined;
+		});
+		const opaque = {
+			type: "opaque",
+			status: 0,
+			ok: false,
+			headers: new Headers(),
+		} as Response;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => opaque),
+		);
+		const user = userEvent.setup();
+		render(<Setup />);
+		await screen.findByTestId("mobile-gateway-setup");
+		await user.type(
+			screen.getByTestId("mobile-gateway-address"),
+			"https://proxy.example.ts.net",
+		);
+		await user.click(screen.getByTestId("mobile-gateway-submit"));
+		await waitFor(() =>
+			expect(add).toHaveBeenCalledWith({
+				name: "",
+				address: "https://proxy.example.ts.net",
+				token: "",
+			}),
+		);
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("probe_gateway", {
+			address: "https://proxy.example.ts.net",
+		});
+	});
+
 	it("opens a reachable saved gateway after showing loading", async () => {
 		const Setup = await freshSetup();
 		savedGateway("https://home.example.ts.net");

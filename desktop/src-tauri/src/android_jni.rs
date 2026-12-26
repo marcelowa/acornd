@@ -29,6 +29,18 @@ pub fn with_env<T>(f: impl FnOnce(&mut Env<'_>) -> Result<T, String>) -> Result<
     result
 }
 
+/// Give rustls the JVM context and class loader it needs for Android's system certificate
+/// verifier before any HTTPS request runs.
+pub fn init_platform_tls_verifier() -> Result<(), String> {
+    let context = ndk_context::android_context();
+    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
+    vm.attach_current_thread(|env| {
+        let context = unsafe { JObject::from_raw(env, context.context().cast()) };
+        rustls_platform_verifier::android::init_with_env(env, context)
+    })
+    .map_err(|error| format!("android: tls verifier: {error}"))
+}
+
 /// Opens the Android share sheet for one private cache file through the app's FileProvider.
 ///
 /// Device audit: the generated Android manifest must declare a FileProvider with authority
