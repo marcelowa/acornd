@@ -15,7 +15,7 @@ type StartupPhase =
 	| { kind: "checking" }
 	| { kind: "setup" }
 	| { kind: "opening"; origin: string }
-	| { kind: "unreachable"; origin: string; message: string };
+	| { kind: "unreachable"; origin: string; message: string; firstConnect: boolean };
 
 function Brand() {
 	return (
@@ -32,25 +32,59 @@ function hostLabel(origin: string): string {
 	return new URL(origin).host;
 }
 
+function unreachableMessage(origin: string): string {
+	return `Could not reach ${origin}. Check the connection, then try again.`;
+}
+
 function openGatewayUrl(url: string): void {
 	window.location.replace(url);
 }
 
-/** Bundled mobile start page: opens the saved gateway when reachable, otherwise shows a local
- * loading or error state with Retry and Change gateway. Navigation and the saved-origin read stay
- * out of the Android page-load callback so the main thread never waits on a native plugin call. */
+/** Bundled mobile start page: opens the saved gateway when reachable and probes a newly entered
+ * gateway before saving, otherwise shows a local loading or error state with Retry and Change
+ * gateway. Navigation and the saved-origin read stay out of the Android page-load callback so the
+ * main thread never waits on a native plugin call. */
 export function MobileGatewaySetup({
 	navigate = openGatewayUrl,
 }: { navigate?: ((url: string) => void) | undefined } = {}) {
 	useThemePreference();
 	const [phase, setPhase] = useState<StartupPhase>({ kind: "checking" });
-	const [attempt, setAttempt] = useState(0);
 	const [changing, setChanging] = useState(false);
 	const [address, setAddress] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const navigateRef = useRef(navigate);
 	navigateRef.current = navigate;
+
+	const openCandidate = async (origin: string, firstConnect: boolean): Promise<void> => {
+		const reachable = await probeMobileGateway(origin);
+		if (!reachable) {
+			setBusy(false);
+			setPhase({
+				kind: "unreachable",
+				origin,
+				message: unreachableMessage(origin),
+				firstConnect,
+			});
+			return;
+		}
+		if (!firstConnect) {
+			navigateRef.current(gatewayStartUrl(origin));
+			return;
+		}
+		try {
+			const result = await addGateway({ name: "", address: origin, token: "" });
+			if (!result.ok) {
+				setBusy(false);
+				setPhase({ kind: "setup" });
+				setError(result.error);
+			}
+		} catch (caught) {
+			setBusy(false);
+			setPhase({ kind: "setup" });
+			setError(errorSentence(caught));
+		}
+	};
 
 	useEffect(() => {
 		let alive = true;
@@ -81,14 +115,15 @@ export function MobileGatewaySetup({
 			setPhase({
 				kind: "unreachable",
 				origin: saved,
-				message: `Could not reach ${saved}. Check the connection, then try again.`,
+				message: unreachableMessage(saved),
+				firstConnect: false,
 			});
 		})();
 		return () => {
 			alive = false;
 			controller.abort();
 		};
-	}, [attempt]);
+	}, []);
 
 	const submit = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
@@ -100,38 +135,32 @@ export function MobileGatewaySetup({
 		}
 		setBusy(true);
 		setError(null);
-		try {
-			const result = await addGateway({ name: "", address: parsed.origin, token: "" });
-			if (!result.ok) {
-				setError(result.error);
-				setBusy(false);
-			}
-		} catch (caught) {
-			setError(errorSentence(caught));
-			setBusy(false);
-		}
+		await openCandidate(parsed.origin, true);
 	};
 
 	const retry = (): void => {
 		if (phase.kind !== "unreachable") return;
-		setPhase({ kind: "opening", origin: phase.origin });
-		setAttempt((value) => value + 1);
+		const { origin, firstConnect } = phase;
+		setPhase({ kind: "opening", origin });
+		void openCandidate(origin, firstConnect);
 	};
 
 	const changeGateway = async (): Promise<void> => {
 		if (phase.kind !== "unreachable" || changing) return;
-		const origin = phase.origin;
+		const { origin, firstConnect } = phase;
 		setChanging(true);
 		try {
 			await clearSavedMobileGateway();
 			setAddress("");
 			setError(null);
+			setBusy(false);
 			setPhase({ kind: "setup" });
 		} catch (caught) {
 			setPhase({
 				kind: "unreachable",
 				origin,
 				message: `Could not forget the saved gateway: ${errorSentence(caught)}`,
+				firstConnect,
 			});
 		} finally {
 			setChanging(false);

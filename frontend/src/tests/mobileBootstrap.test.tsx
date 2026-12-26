@@ -65,6 +65,10 @@ describe("mobile gateway setup page", () => {
 		expect(add).not.toHaveBeenCalled();
 
 		await user.clear(screen.getByTestId("mobile-gateway-address"));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(null, { status: 200 })),
+		);
 		await user.type(
 			screen.getByTestId("mobile-gateway-address"),
 			"https://home.example.ts.net/",
@@ -86,6 +90,10 @@ describe("mobile gateway setup page", () => {
 			error: "gateway address: no route",
 		}));
 		installAddGateway(add);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(null, { status: 200 })),
+		);
 		const user = userEvent.setup();
 		render(<Setup />);
 		await screen.findByTestId("mobile-gateway-setup");
@@ -98,6 +106,102 @@ describe("mobile gateway setup page", () => {
 			"gateway address: no route",
 		);
 		expect(screen.getByTestId("mobile-gateway-submit")).not.toBeDisabled();
+	});
+
+	it("probes the first gateway before saving and keeps Retry when it is refused", async () => {
+		const Setup = await freshSetup();
+		const add = vi.fn(async () => ({ ok: true as const, id: "mobile" }));
+		installAddGateway(add);
+		let reachable = false;
+		const fetchMock = vi.fn(async () => {
+			if (!reachable) throw new TypeError("Failed to fetch");
+			return new Response(null, { status: 200 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const user = userEvent.setup();
+		render(<Setup />);
+		await screen.findByTestId("mobile-gateway-setup");
+		await user.type(screen.getByTestId("mobile-gateway-address"), "https://127.0.0.1:18443");
+		await user.click(screen.getByTestId("mobile-gateway-submit"));
+		expect(await screen.findByTestId("mobile-gateway-unreachable")).toHaveTextContent(
+			"Can't reach the gateway",
+		);
+		expect(screen.getByTestId("mobile-gateway-unreachable-error")).toHaveTextContent(
+			"Could not reach https://127.0.0.1:18443",
+		);
+		expect(screen.getByTestId("mobile-gateway-retry")).toBeInTheDocument();
+		expect(screen.getByTestId("mobile-gateway-change")).toBeInTheDocument();
+		expect(add).not.toHaveBeenCalled();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		reachable = true;
+		await user.click(screen.getByTestId("mobile-gateway-retry"));
+		expect(await screen.findByTestId("mobile-gateway-opening")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(add).toHaveBeenCalledWith({
+				name: "",
+				address: "https://127.0.0.1:18443",
+				token: "",
+			}),
+		);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("lets a refused first gateway change address without saving it", async () => {
+		const Setup = await freshSetup();
+		const add = vi.fn();
+		installAddGateway(add);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				throw new TypeError("Failed to fetch");
+			}),
+		);
+		const user = userEvent.setup();
+		render(<Setup />);
+		await screen.findByTestId("mobile-gateway-setup");
+		await user.type(screen.getByTestId("mobile-gateway-address"), "https://127.0.0.1:18443");
+		await user.click(screen.getByTestId("mobile-gateway-submit"));
+		await screen.findByTestId("mobile-gateway-unreachable");
+		await user.click(screen.getByTestId("mobile-gateway-change"));
+		expect(await screen.findByTestId("mobile-gateway-setup")).toBeInTheDocument();
+		expect(screen.getByTestId("mobile-gateway-address")).toHaveValue("");
+		expect(add).not.toHaveBeenCalled();
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_clear", undefined);
+	});
+
+	it("uses the native probe for an opaque first gateway answer before saving", async () => {
+		const Setup = await freshSetup();
+		const add = vi.fn();
+		installAddGateway(add);
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "mobile_gateway_get") return null;
+			if (command === "probe_gateway") throw "the gateway is down";
+			return undefined;
+		});
+		const opaque = {
+			type: "opaque",
+			status: 0,
+			ok: false,
+			headers: new Headers(),
+		} as Response;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => opaque),
+		);
+		const user = userEvent.setup();
+		render(<Setup />);
+		await screen.findByTestId("mobile-gateway-setup");
+		await user.type(
+			screen.getByTestId("mobile-gateway-address"),
+			"https://proxy.example.ts.net",
+		);
+		await user.click(screen.getByTestId("mobile-gateway-submit"));
+		expect(await screen.findByTestId("mobile-gateway-unreachable")).toBeInTheDocument();
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("probe_gateway", {
+			address: "https://proxy.example.ts.net",
+		});
+		expect(add).not.toHaveBeenCalled();
 	});
 
 	it("opens a reachable saved gateway after showing loading", async () => {
