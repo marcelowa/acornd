@@ -264,7 +264,8 @@ fn mobile_gateway_clear(app: AppHandle) -> Result<(), String> {
 }
 
 /// Save the mobile gateway origin and move the main webview to it. The gateway-served page
-/// then uses the web bridge; no Rust gateway client runs on mobile.
+/// then uses the web bridge; only the bundled setup page runs the unauthenticated probe_gateway
+/// check on mobile, and the remote view never reaches the Rust gateway client.
 #[tauri::command(async)]
 fn mobile_gateway_set(app: AppHandle, address: String) -> Result<String, String> {
     let store = mobile_gateway_store(&app)?;

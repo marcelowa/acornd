@@ -1895,6 +1895,10 @@ fn gateway_error_state(error: &GatewayError) -> GatewayState {
         if status.status == 401 || status.status == 403 {
             return GatewayState::Unauthorized;
         }
+        if status.status >= 500 || status.code.as_deref() == Some(gateway::GATEWAY_DOWN_CODE) {
+            return GatewayState::Offline;
+        }
+        return failure_state(&status.message);
     }
     failure_state(&error.to_string())
 }
@@ -2070,5 +2074,11 @@ mod tests {
             message: "server exploded".to_string(),
         });
         assert_eq!(gateway_error_state(&server), GatewayState::Offline);
+        let down = GatewayError::Status(crate::gateway::HttpError {
+            status: 200,
+            code: Some(crate::gateway::GATEWAY_DOWN_CODE.to_string()),
+            message: "auth token".to_string(),
+        });
+        assert_eq!(gateway_error_state(&down), GatewayState::Offline);
     }
 }

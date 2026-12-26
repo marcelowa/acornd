@@ -1735,3 +1735,63 @@ fn withdraw_submission_uses_cookie_auth_and_preserves_error_sentence() {
         serde_json::from_str(requests[0].body()).expect("request body json");
     assert_eq!(body, serde_json::json!({}));
 }
+
+const HTML_PROXY_ERROR: &str = "<!DOCTYPE html><html><head><title>Error</title></head>\
+<body><h1>This site can't be reached</h1><p>Cloudflare token auth sign in</p></body></html>";
+
+#[test]
+fn html_proxy_errors_become_gateway_down_without_the_markup() {
+    let gateway = FakeGateway::start(|_request| Reply::html("502 Bad Gateway", HTML_PROXY_ERROR));
+    let client = Client::with_cookie(&gateway.address, TOKEN);
+
+    for result in [
+        client.session().map(|_| ()),
+        client.workspaces().map(|_| ()),
+    ] {
+        match result {
+            Err(GatewayError::Status(error)) => {
+                assert_eq!(error.status, 502);
+                assert_eq!(error.code(), Some(acornd_core::gateway::GATEWAY_DOWN_CODE));
+                assert_eq!(error.message, acornd_core::gateway::GATEWAY_DOWN_MESSAGE);
+                assert_eq!(
+                    error.to_string(),
+                    acornd_core::gateway::GATEWAY_DOWN_MESSAGE
+                );
+                assert!(!error.to_string().contains("Cloudflare"));
+            }
+            other => panic!("expected gateway down, got {other:?}"),
+        }
+    }
+    match client.open_stream("personal", "7", true) {
+        Err(GatewayError::Status(error)) => {
+            assert_eq!(error.message, acornd_core::gateway::GATEWAY_DOWN_MESSAGE);
+            assert_eq!(error.code(), Some(acornd_core::gateway::GATEWAY_DOWN_CODE));
+        }
+        Err(other) => panic!("expected gateway down, got {other:?}"),
+        Ok(_) => panic!("expected gateway down, got an open stream"),
+    }
+}
+
+#[test]
+fn html_success_bodies_and_empty_server_errors_are_gateway_down() {
+    let html_ok = FakeGateway::start(|_request| Reply::html("200 OK", HTML_PROXY_ERROR));
+    let client = Client::with_cookie(&html_ok.address, TOKEN);
+    match client.session() {
+        Err(GatewayError::Status(error)) => {
+            assert_eq!(error.message, acornd_core::gateway::GATEWAY_DOWN_MESSAGE);
+            assert_eq!(error.code(), Some(acornd_core::gateway::GATEWAY_DOWN_CODE));
+        }
+        other => panic!("expected gateway down, got {other:?}"),
+    }
+
+    let empty_server_error =
+        FakeGateway::start(|_request| Reply::text("500 Internal Server Error", ""));
+    let client = Client::with_cookie(&empty_server_error.address, TOKEN);
+    match client.workspaces() {
+        Err(GatewayError::Status(error)) => {
+            assert_eq!(error.status, 500);
+            assert_eq!(error.message, acornd_core::gateway::GATEWAY_DOWN_MESSAGE);
+        }
+        other => panic!("expected gateway down, got {other:?}"),
+    }
+}

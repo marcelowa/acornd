@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use reqwest::blocking::multipart::{Form, Part};
 use reqwest::blocking::{Client as HttpClient, Response};
-use reqwest::header::{ACCEPT, CONTENT_DISPOSITION, COOKIE, SET_COOKIE};
+use reqwest::header::{ACCEPT, CONTENT_DISPOSITION, CONTENT_TYPE, COOKIE, SET_COOKIE};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Digest;
@@ -19,6 +20,9 @@ use crate::native::{
 };
 
 pub const NO_TOKEN: &str = "gateway: no install token";
+/// The code and sentence a gateway-down refusal carries to the view.
+pub const GATEWAY_DOWN_CODE: &str = "gateway_down";
+pub const GATEWAY_DOWN_MESSAGE: &str = "the gateway is down";
 pub const DEFAULT_ENTRY_LIMIT: usize = 50;
 pub const MAX_ENTRY_LIMIT: usize = 100;
 
@@ -226,28 +230,26 @@ impl Client {
 
     fn post_json(&self, path: &str, body: Value) -> Result<Value, GatewayError> {
         let response = self.send_json(reqwest::Method::POST, path, &body)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     fn put_json(&self, path: &str, body: Value) -> Result<Value, GatewayError> {
         let response = self.send_json(reqwest::Method::PUT, path, &body)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     fn delete_json(&self, path: &str) -> Result<Value, GatewayError> {
         let request = self.authorize(self.http.request(reqwest::Method::DELETE, self.url(path)))?;
         let response = request.send().map_err(GatewayError::Transport)?;
         let response = ensure_success(response)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read the session document: whether the install still needs setup and who it belongs to.
     /// With a bearer install token this is also the cheapest token check.
     pub fn session(&self) -> Result<SessionInfo, GatewayError> {
         let response = self.get(SESSION_PATH)?;
-        response
-            .json::<SessionInfo>()
-            .map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Sign out the current session and read the signed-out session document. The gateway
@@ -259,9 +261,7 @@ impl Client {
         )?;
         let response = request.send().map_err(GatewayError::Transport)?;
         let response = ensure_success(response)?;
-        response
-            .json::<SessionInfo>()
-            .map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Step up with the password for a sensitive action. Answers with the updated session document.
@@ -271,9 +271,7 @@ impl Client {
             SESSION_VERIFY_PATH,
             &json!({"password": password}),
         )?;
-        response
-            .json::<SessionInfo>()
-            .map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Change the signed-in person's own password. The current device stays signed in.
@@ -283,15 +281,13 @@ impl Client {
             ACCOUNT_PASSWORD_PATH,
             &json!({"password": password}),
         )?;
-        response
-            .json::<SessionInfo>()
-            .map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// List this person's device sessions. The gateway answers {"devices":[...]} with no hashes.
     pub fn session_devices(&self) -> Result<Value, GatewayError> {
         let response = self.get(SESSION_DEVICES_PATH)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Revoke one of this person's device sessions, returning the remaining device list.
@@ -304,27 +300,25 @@ impl Client {
     pub fn sign_out_all(&self) -> Result<SessionInfo, GatewayError> {
         let response =
             self.send_json(reqwest::Method::POST, SESSION_SIGN_OUT_ALL_PATH, &json!({}))?;
-        response
-            .json::<SessionInfo>()
-            .map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read the workspace listing and engine list.
     pub fn workspaces(&self) -> Result<Value, GatewayError> {
         let response = self.get(WORKSPACES_PATH)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read one workspace's state document.
     pub fn workspace_state(&self, workspace: &str) -> Result<Value, GatewayError> {
         let response = self.get(&workspace_state_path(workspace))?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read one workspace's wake progress without starting it.
     pub fn workspace_status(&self, workspace: &str) -> Result<Value, GatewayError> {
         let response = self.get(&workspace_status_path(workspace))?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Create a workspace with the listing body the gateway accepts, returning the updated listing.
@@ -369,7 +363,7 @@ impl Client {
     pub fn workspace_support_preview(&self, workspace: &str) -> Result<Value, GatewayError> {
         let path = workspace_scoped_path(workspace, "support/preview");
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Download a workspace support bundle: its suggested filename and raw gzip bytes.
@@ -379,6 +373,9 @@ impl Client {
     ) -> Result<SupportBundle, GatewayError> {
         let path = workspace_scoped_path(workspace, "support/bundle");
         let response = self.get(&path)?;
+        if is_html_response(&html_content_type(response.headers()), "") {
+            return Err(gateway_down(response.status().as_u16()));
+        }
         let filename = support_filename(response.headers(), workspace);
         let bytes = response.bytes().map_err(GatewayError::Transport)?.to_vec();
         Ok(SupportBundle { filename, bytes })
@@ -387,7 +384,7 @@ impl Client {
     /// Read the cross-workspace runs table.
     pub fn list_runs(&self) -> Result<Value, GatewayError> {
         let response = self.get("/api/runs")?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read every provider with every model it has, unfiltered by the allowlist. An empty
@@ -402,13 +399,13 @@ impl Client {
             )
         };
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read the install-wide model allowlist.
     pub fn provider_allowlist(&self) -> Result<Value, GatewayError> {
         let response = self.get("/api/providers/allowlist")?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Replace one provider's install-wide allowlist. An empty list means every model.
@@ -552,7 +549,7 @@ impl Client {
     pub fn workspace_agents(&self, workspace: &str) -> Result<Value, GatewayError> {
         let path = workspace_scoped_path(workspace, "agents");
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Ask the worker to re-read agents, skills, commands and rules for a workspace.
@@ -565,7 +562,7 @@ impl Client {
     pub fn fetch_commands(&self, workspace: &str) -> Result<Value, GatewayError> {
         let path = workspace_scoped_path(workspace, "commands");
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Create a conversation in a workspace and select it. The gateway answers with the new state.
@@ -668,7 +665,7 @@ impl Client {
             }
         };
         let response = ensure_success(response)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Withdraw one queued submission from a conversation's inbox.
@@ -789,7 +786,7 @@ impl Client {
     /// Read what the install recorded for remote access.
     pub fn remote_status(&self) -> Result<Value, GatewayError> {
         let response = self.get("/api/remote")?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Ask what a pasted Cloudflare token can see. The token is sent and not stored.
@@ -824,7 +821,7 @@ impl Client {
     pub fn list_secrets(&self, workspace: &str) -> Result<Value, GatewayError> {
         let path = workspace_scoped_path(workspace, "secrets");
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Save or update a secret at the requested scope, passing the body through unchanged.
@@ -891,7 +888,7 @@ impl Client {
     /// Read the book of people.
     pub fn list_people(&self) -> Result<Value, GatewayError> {
         let response = self.get("/api/people")?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Add a person, passing the body through unchanged.
@@ -949,7 +946,7 @@ impl Client {
     /// Read the gateway update status document.
     pub fn update_status(&self) -> Result<Value, GatewayError> {
         let response = self.get("/api/update/status")?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Force the gateway to check for a newer release now.
@@ -1015,14 +1012,14 @@ impl Client {
         }
         let path = format!("/api/update/releases?{}", query.join("&"));
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read one release by its tag.
     pub fn update_release(&self, tag: &str) -> Result<Value, GatewayError> {
         let path = format!("/api/update/releases/{}", encode_component(tag));
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read the notes for several release tags in one request. No tags means no request.
@@ -1035,7 +1032,7 @@ impl Client {
             encode_component(&tags.join(","))
         );
         let response = self.get(&path)?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Read one page of a conversation's entries. `before` is the entry id cursor; omitting it
@@ -1048,7 +1045,7 @@ impl Client {
         limit: usize,
     ) -> Result<Value, GatewayError> {
         let response = self.get(&entries_url(workspace, conversation, before, limit))?;
-        response.json::<Value>().map_err(GatewayError::Transport)
+        read_json_body(response)
     }
 
     /// Open the workspace stream and return a handle whose reader thread forwards events. The
@@ -1067,6 +1064,9 @@ impl Client {
         )?;
         let response = request.send().map_err(GatewayError::Transport)?;
         let response = ensure_success(response)?;
+        if is_html_response(&html_content_type(response.headers()), "") {
+            return Err(gateway_down(response.status().as_u16()));
+        }
 
         let cancel = Arc::new(AtomicBool::new(false));
         let thread_cancel = cancel.clone();
@@ -1249,7 +1249,8 @@ pub fn begin_handoff(
         .json(&json!({"verifier_hash": verifier_hash, "label": label}));
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;
-    response.json::<HandoffCreated>().map_err(|error| {
+    let raw = read_response_text(response)?;
+    serde_json::from_str::<HandoffCreated>(&raw).map_err(|error| {
         GatewayError::Protocol(format!("gateway: handoff answer was not JSON: {error}"))
     })
 }
@@ -1276,7 +1277,8 @@ pub fn poll_handoff(
         .json(&json!({"request_id": request_id, "verifier": verifier}));
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;
-    let answer = response.json::<HandoffPollAnswer>().map_err(|error| {
+    let raw = read_response_text(response)?;
+    let answer = serde_json::from_str::<HandoffPollAnswer>(&raw).map_err(|error| {
         GatewayError::Protocol(format!("gateway: handoff poll was not JSON: {error}"))
     })?;
     match answer.status.as_str() {
@@ -1339,7 +1341,8 @@ fn login_request(address: &str, path: &str, body: Value) -> Result<SessionLogin,
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;
     let cookie = session_cookie(response.headers())?;
-    let session = response.json::<SessionInfo>().map_err(|error| {
+    let raw = read_response_text(response)?;
+    let session = serde_json::from_str::<SessionInfo>(&raw).map_err(|error| {
         GatewayError::Protocol(format!("gateway: login response was not JSON: {error}"))
     })?;
     Ok(SessionLogin { cookie, session })
@@ -1438,7 +1441,8 @@ pub fn claim_gateway_labeled(
     let response = request.send().map_err(GatewayError::Transport)?;
     let response = ensure_success(response)?;
     let cookie = session_cookie(response.headers())?;
-    let person = response.json::<Value>().map_err(|error| {
+    let raw = read_response_text(response)?;
+    let person = serde_json::from_str::<Value>(&raw).map_err(|error| {
         GatewayError::Protocol(format!("gateway: claim response was not JSON: {error}"))
     })?;
     let person_email = person
@@ -1773,13 +1777,58 @@ fn ensure_success(response: Response) -> Result<Response, GatewayError> {
     if status.is_success() {
         return Ok(response);
     }
+    let content_type = html_content_type(response.headers());
     let raw = response.text().unwrap_or_default().trim().to_string();
+    if is_html_response(&content_type, &raw) || (status.is_server_error() && raw.is_empty()) {
+        return Err(gateway_down(status.as_u16()));
+    }
     let (code, message) = parse_error_body(&raw);
     Err(GatewayError::Status(HttpError {
         status: status.as_u16(),
         code,
         message,
     }))
+}
+
+fn html_content_type(headers: &reqwest::header::HeaderMap) -> String {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+/// A proxy answer (Cloudflare, nginx) is an HTML document rather than a gateway sentence.
+fn is_html_response(content_type: &str, raw: &str) -> bool {
+    if content_type.contains("text/html") || content_type.contains("application/xhtml+xml") {
+        return true;
+    }
+    let start = raw.trim_start().to_ascii_lowercase();
+    start.starts_with("<!doctype html") || start.starts_with("<html")
+}
+
+fn gateway_down(status: u16) -> GatewayError {
+    GatewayError::Status(HttpError {
+        status,
+        code: Some(GATEWAY_DOWN_CODE.to_string()),
+        message: GATEWAY_DOWN_MESSAGE.to_string(),
+    })
+}
+
+fn read_response_text(response: Response) -> Result<String, GatewayError> {
+    let status = response.status().as_u16();
+    let content_type = html_content_type(response.headers());
+    let raw = response.text().map_err(GatewayError::Transport)?;
+    if is_html_response(&content_type, &raw) {
+        return Err(gateway_down(status));
+    }
+    Ok(raw)
+}
+
+fn read_json_body<T: DeserializeOwned>(response: Response) -> Result<T, GatewayError> {
+    let raw = read_response_text(response)?;
+    serde_json::from_str::<T>(&raw)
+        .map_err(|error| GatewayError::Protocol(format!("gateway: response was not JSON: {error}")))
 }
 
 /// Parse a JSON refusal body carrying `{"error":"code","message":"sentence"}`. Plain text and

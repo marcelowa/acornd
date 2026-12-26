@@ -133,3 +133,10 @@ commands.allow = [
   "mobile_gateway_set",
   "mobile_gateway_clear"
 ]
+
+[[permission]]
+identifier = "allow-mobile-setup-commands"
+description = "Allows the bundled mobile setup page to run the unauthenticated gateway reachability probe."
+commands.allow = [
+  "probe_gateway"
+]

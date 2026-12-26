@@ -1,4 +1,4 @@
-import { BridgeError } from "./bridgeContract";
+import { BridgeError, GATEWAY_DOWN_CODE, GATEWAY_DOWN_MESSAGE } from "./bridgeContract";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
@@ -12,11 +12,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function structuredInvokeError(error: unknown): unknown {
 	const text =
 		typeof error === "string"
-			? error
-			: error instanceof Error && error.message.trim().startsWith("{")
-				? error.message
+			? error.trim()
+			: error instanceof Error
+				? error.message.trim()
 				: undefined;
-	if (text !== undefined) {
+	if (text !== undefined && text.startsWith("{")) {
 		try {
 			const parsed: unknown = JSON.parse(text);
 			if (
@@ -33,6 +33,9 @@ function structuredInvokeError(error: unknown): unknown {
 		} catch {
 			// A plain sentence is not an encoded refusal.
 		}
+	}
+	if (text === GATEWAY_DOWN_MESSAGE || text?.startsWith("gateway request failed:") === true) {
+		return new BridgeError(GATEWAY_DOWN_MESSAGE, { code: GATEWAY_DOWN_CODE });
 	}
 	if (
 		isRecord(error) &&
