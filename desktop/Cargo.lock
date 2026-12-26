@@ -25,6 +25,7 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "objc2-ui-kit",
+ "rustls-platform-verifier",
  "security-framework",
  "security-framework-sys",
  "serde",
