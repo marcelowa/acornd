@@ -4,9 +4,8 @@
 # Pull request builds get a human label `pr-<n>+<sha>`. Tauri requires a
 # semver version, so the config value is `<base>-pr.<n>+<sha>` where <base>
 # is the version in desktop/src-tauri/tauri.conf.json. Tag builds use the
-# tag without the leading `v`, matching the release name. Main branch and
-# manual builds are validation builds: they need a unique semver label but
-# never create a release.
+# tag without the leading `v`, matching the release name. Manual builds are
+# validation builds: they need a unique semver label but never create a release.
 set -euo pipefail
 
 : "${EVENT_NAME:?EVENT_NAME is required}"
@@ -58,19 +57,6 @@ case "$EVENT_NAME" in
           *) prerelease="false" ;;
         esac
         release_title="acornd ${app_version}"
-        ;;
-      branch)
-        if [ "$REF_NAME" != "main" ]; then
-          echo "version.sh: push validation builds are for main; got '$REF_NAME'" >&2
-          exit 1
-        fi
-        human_version="main+${short_sha}"
-        app_version="${base_version}-main.${short_sha}"
-        gateway_version="$human_version"
-        release_tag=""
-        channel="main"
-        prerelease="false"
-        release_title="acornd ${human_version} (main)"
         ;;
       *)
         echo "version.sh: unsupported push ref type '$REF_TYPE'" >&2

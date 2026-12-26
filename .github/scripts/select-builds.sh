@@ -3,9 +3,9 @@
 #
 # Pull requests are selective: changed paths choose a Linux desktop smoke build,
 # Android, iOS, or both mobile builds, and labels can add targets or opt into a
-# test pre-release. Push to main, v* tags and manual "all" dispatches run the
-# full matrix; only tag releases publish a version release. The script is a pure
-# function of its inputs so the workflow and the tests use the same rules.
+# test pre-release. v* tags and manual "all" dispatches run the full matrix;
+# only tag releases publish a version release. The script is a pure function of
+# its inputs so the workflow and the tests use the same rules.
 set -euo pipefail
 
 : "${EVENT_NAME:?EVENT_NAME is required}"
@@ -121,13 +121,6 @@ case "$EVENT_NAME" in
             exit 1
             ;;
         esac
-        ;;
-      branch)
-        if [ "${REF_NAME:-}" != "main" ]; then
-          echo "select-builds: expected the main branch, got '${REF_NAME:-}'" >&2
-          exit 1
-        fi
-        enable_full
         ;;
       *)
         echo "select-builds: unsupported push ref type '${REF_TYPE:-}'" >&2
