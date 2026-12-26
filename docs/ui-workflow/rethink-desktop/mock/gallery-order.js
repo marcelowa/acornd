@@ -68,4 +68,6 @@ window.GALLERY_SIDE_ORDER = [
 	"cc-shell.html",
 	"mob-system-notifications.html",
 	"mob-system-lifecycle.html",
+	"ff-rail-controls.html",
+	"mob-rail-controls.html",
 ];

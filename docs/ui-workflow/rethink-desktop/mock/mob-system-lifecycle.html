@@ -76,15 +76,15 @@
 <!-- gallery-nav -->
 <nav class="mgnav t-dark" aria-label="Sheet navigation">
 <a class="mgnav-btn" data-nav-prev href="mob-system-notifications.html" aria-label="Previous sheet" title="Previous sheet (left arrow)"><span class="mgnav-arrow prev" aria-hidden="true"></span></a>
-<span class="mgnav-count" data-nav-count aria-label="Sheet 31 of 31">31/31</span>
-<a class="mgnav-btn disabled" data-nav-next  aria-disabled="true" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
+<span class="mgnav-count" data-nav-count aria-label="Sheet 31 of 32">31/32</span>
+<a class="mgnav-btn" data-nav-next href="mob-rail-controls.html" aria-label="Next sheet" title="Next sheet (right arrow)"><span class="mgnav-arrow next" aria-hidden="true"></span></a>
 <span class="mgnav-sep"></span>
 <span class="mgnav-exit-wrap"><a class="mgnav-btn mgnav-exit" data-nav-exit href="../index.html#compact" aria-label="Back to gallery" title="Back to gallery (Escape)">&times;</a><span class="mgnav-exit-label">Gallery</span></span>
 </nav>
 <script src="gallery-order.js"></script>
 <script>
 (function () {
-  var prev = 'mob-system-notifications.html', next = '', exitHref = '../index.html#compact';
+  var prev = 'mob-system-notifications.html', next = 'mob-rail-controls.html', exitHref = '../index.html#compact';
   var order = window.GALLERY_SIDE_ORDER || [];
   var params = new URLSearchParams(location.search);
   if (params.get('from') === 'side-by-side' && order.length) {

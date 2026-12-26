@@ -16,7 +16,7 @@ import { runState, useNow } from "../lib/clock";
 import { useUpdates } from "../useUpdates";
 import { touchTargetsFor, visibleActionsFor } from "../commands";
 import type { ConsoleController } from "../consoleController";
-import { KebabIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
+import { CloseIcon, KebabIcon, MenuIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
 
 function workspaceTone(workspace: { status: string; running: boolean }): string {
 	if (workspace.status === "failed") return "err";
@@ -221,48 +221,71 @@ export function WideShell({
 						{railPrefs.railCollapsed ? (
 							<button
 								type="button"
-								className="rail-expand"
+								className="micon"
 								aria-label="Show the rail"
+								title="Show the rail"
 								onClick={railPrefs.toggleRail}
 								data-testid="rail-expand"
 							>
-								›
+								<MenuIcon />
 							</button>
 						) : null}
 						<div className="rail-head">
-							{realMode ? (
+							<div className="rail-head-row">
 								<button
 									type="button"
-									className="wsbar wsbar-button"
-									onClick={() => {
-										setSwitcherOpen(false);
-										setWorkspaceMenuOpen((value) => !value);
-									}}
-									aria-expanded={workspaceMenuOpen}
-									data-testid="workspace-switcher"
+									className="micon"
+									aria-label="Hide the rail"
+									title="Hide the rail"
+									onClick={railPrefs.toggleRail}
+									data-testid="rail-collapse"
 								>
-									<div className="av">
-										{(real.workspace?.title ?? real.workspaceName)
-											.slice(0, 1)
-											.toUpperCase()}
-									</div>
-									<span className="n">
-										{real.workspace?.title ?? real.workspaceName}
-									</span>
-									{real.workspace !== undefined ? (
-										<span className="wsbar-meta">
-											{real.workspace.kind} · {real.workspace.status}
-										</span>
-									) : null}
-									<span className="tri" />
+									<CloseIcon />
 								</button>
-							) : (
-								<div className="wsbar">
-									<div className="av">A</div>
-									<div className="n">acornd</div>
-									<span className="tri" />
-								</div>
-							)}
+								{realMode ? (
+									<button
+										type="button"
+										className="wsbar wsbar-button"
+										onClick={() => {
+											setSwitcherOpen(false);
+											setWorkspaceMenuOpen((value) => !value);
+										}}
+										aria-expanded={workspaceMenuOpen}
+										data-testid="workspace-switcher"
+									>
+										<div className="av">
+											{(real.workspace?.title ?? real.workspaceName)
+												.slice(0, 1)
+												.toUpperCase()}
+										</div>
+										<span className="n">
+											{real.workspace?.title ?? real.workspaceName}
+										</span>
+										{real.workspace !== undefined ? (
+											<span className="wsbar-meta">
+												{real.workspace.kind} · {real.workspace.status}
+											</span>
+										) : null}
+										<span className="tri" />
+									</button>
+								) : (
+									<div className="wsbar">
+										<div className="av">A</div>
+										<div className="n">acornd</div>
+										<span className="tri" />
+									</div>
+								)}
+								<button
+									type="button"
+									className="micon"
+									aria-label="Settings"
+									title="Settings"
+									onClick={() => void commands.run("view.settings")}
+									data-testid="settings-open"
+								>
+									<SettingsIcon />
+								</button>
+							</div>
 							<div className="rail-tools">
 								<div className="search">
 									<span>Search sessions</span>
@@ -283,17 +306,6 @@ export function WideShell({
 										Hidden <b>{hiddenCount}</b>
 									</div>
 								)}
-								{realMode ? (
-									<button
-										type="button"
-										className="rail-collapse"
-										aria-label="Hide the rail"
-										onClick={railPrefs.toggleRail}
-										data-testid="rail-collapse"
-									>
-										×
-									</button>
-								) : null}
 							</div>
 						</div>
 
@@ -715,16 +727,6 @@ export function WideShell({
 							<div className="spacer" />
 							{realMode ? null : <span className="chip mono">go 1.25</span>}
 							<div className="conv-tools">
-								<button
-									type="button"
-									className="icon-btn"
-									aria-label="Settings"
-									title="Settings"
-									onClick={() => void commands.run("view.settings")}
-									data-testid="settings-open"
-								>
-									<SettingsIcon />
-								</button>
 								<button
 									type="button"
 									className={`icon-btn${inspectorOpen ? " on" : ""}`}
@@ -1261,18 +1263,6 @@ export function WideShell({
 							data-testid="session-menu-secrets"
 						>
 							<span>Secrets</span>
-						</button>
-						<button
-							type="button"
-							className="smenu-item"
-							role="menuitem"
-							onClick={() => {
-								setSessionMenu(null);
-								void navigation.open({ kind: "gateways" });
-							}}
-							data-testid="session-menu-gateways"
-						>
-							<span>Gateways…</span>
 						</button>
 						<button
 							type="button"

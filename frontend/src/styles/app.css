@@ -103,7 +103,25 @@ html.preview .titlebar .lights {
 	min-height: 0;
 }
 .rail-head {
-	padding: 14px 12px 10px;
+	padding: 10px;
+}
+.rail-head-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+.rail-head-row .wsbar {
+	flex: 1;
+	min-width: 0;
+	width: auto;
+	margin: 0;
+}
+.rail-head-row .wsbar .n {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .wsbar {
 	display: flex;
@@ -3349,7 +3367,7 @@ button.chip:hover {
 	background: var(--panel);
 	border-bottom: 1px solid var(--line-soft);
 }
-.compact .micon {
+.micon {
 	width: 40px;
 	height: 40px;
 	flex: none;
@@ -3362,13 +3380,14 @@ button.chip:hover {
 	font-size: 20px;
 	line-height: 1;
 	padding: 0;
+	cursor: pointer;
 }
-.compact .micon.small {
+.micon.small {
 	width: 36px;
 	height: 36px;
 	font-size: 18px;
 }
-.compact .micon.on {
+.micon.on {
 	background: var(--accent-soft);
 	color: var(--accent);
 }
@@ -3448,17 +3467,21 @@ button.chip:hover {
 	font-family: var(--font-mono);
 	font-size: 12px;
 }
-.compact .hamb {
+.hamb {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	width: 17px;
 }
-.compact .hamb i {
+.hamb i {
 	display: block;
 	height: 1.7px;
 	border-radius: 1px;
 	background: currentColor;
+}
+.micon .mscan-icon {
+	width: 21px;
+	height: 21px;
 }
 .compact .mscan-icon {
 	width: 21px;
@@ -5818,31 +5841,14 @@ html.preview-fixture .think-copy {
 	position: relative;
 }
 .rail.collapsed {
-	width: 40px;
-	align-items: center;
-	padding-top: 10px;
+	width: 60px;
+	align-items: flex-start;
+	padding: 10px 10px 0;
 }
 .rail.collapsed .rail-head,
 .rail.collapsed .rail-list,
 .rail.collapsed .rail-foot {
 	display: none;
-}
-.rail-expand,
-.rail-collapse {
-	width: 24px;
-	height: 24px;
-	border: 1px solid var(--line);
-	border-radius: var(--radius-sm);
-	background: var(--raised);
-	color: var(--fg-dim);
-	cursor: pointer;
-	display: inline-grid;
-	place-items: center;
-}
-.rail-collapse {
-	position: absolute;
-	top: 12px;
-	right: 8px;
 }
 .rail-resizer {
 	position: absolute;

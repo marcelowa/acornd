@@ -8,6 +8,16 @@ export function KebabIcon() {
 	return <EllipsisVertical className="mscan-icon" strokeWidth={2} aria-hidden="true" />;
 }
 
+export function MenuIcon() {
+	return (
+		<span className="hamb" aria-hidden="true">
+			<i />
+			<i />
+			<i />
+		</span>
+	);
+}
+
 export function CloseIcon() {
 	return <X className="mscan-icon" strokeWidth={2} aria-hidden="true" />;
 }

@@ -13,7 +13,7 @@ import { RealInspector } from "../inspector/RealInspector";
 import { retryGateway } from "../gateways";
 import { Transcript } from "../transcript/Transcript";
 import { BottomSheet } from "../compact/BottomSheet";
-import { KebabIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
+import { KebabIcon, MenuIcon, ScanSearchIcon } from "../components/icons";
 import { CompactGateways } from "../compact/CompactGateways";
 import { CompactRuns } from "../compact/CompactRuns";
 import {
@@ -264,11 +264,7 @@ function CompactConsole({
 					onClick={openSessions}
 					data-testid="compact-sessions"
 				>
-					<span className="hamb">
-						<i />
-						<i />
-						<i />
-					</span>
+					<MenuIcon />
 				</button>
 				<div className="mtitle-wrap">
 					<div className="mtitle">{title}</div>
@@ -276,16 +272,6 @@ function CompactConsole({
 						<Dot tone={headerTone} /> {subtitleText}
 					</div>
 				</div>
-				<button
-					type="button"
-					className="micon"
-					aria-label="Settings"
-					title="Settings"
-					onClick={() => void commands.run("view.settings")}
-					data-testid="settings-open"
-				>
-					<SettingsIcon />
-				</button>
 				<button
 					type="button"
 					className={`micon${inspectorOpen ? " on" : ""}`}
@@ -497,10 +483,6 @@ function CompactConsole({
 					onSecrets={() => {
 						setSessionMenuAnchor(null);
 						void navigation.open({ kind: "settings", pane: "secrets" });
-					}}
-					onGateways={() => {
-						setSessionMenuAnchor(null);
-						void navigation.open({ kind: "gateways" });
 					}}
 				/>
 			) : null}

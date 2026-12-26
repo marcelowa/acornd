@@ -352,6 +352,7 @@ test("keyboard inset pads the compact composer and scrolls a focused settings fi
 		)
 		.toBe("0px");
 
+	await page.getByTestId("compact-sessions").click();
 	await page.getByTestId("settings-open").click();
 	await page.getByTestId("settings-pane-secrets").click();
 	await page.getByTestId("secret-add").click();
@@ -549,16 +550,17 @@ test("compact header gives the workspace switcher the width, moves gateways into
 	await expect(page.getByTestId("compact-gateway-chip")).toHaveCount(0);
 	const workspace = page.getByTestId("compact-workspace-switcher");
 	const settings = page.getByTestId("settings-open");
-	const kebab = page.getByTestId("compact-sessions-menu");
+	const close = page.getByTestId("compact-sessions-close");
+	expect(await page.getByTestId("compact-sessions-menu").count()).toBe(0);
 	const workspaceBox = await workspace.boundingBox();
 	const settingsBox = await settings.boundingBox();
-	const kebabBox = await kebab.boundingBox();
+	const closeBox = await close.boundingBox();
 	expect(workspaceBox).not.toBeNull();
 	expect(settingsBox).not.toBeNull();
-	expect(kebabBox).not.toBeNull();
+	expect(closeBox).not.toBeNull();
 	expect(workspaceBox!.width).toBeGreaterThan(200);
 	expect(settingsBox!.x).toBeGreaterThanOrEqual(workspaceBox!.x + workspaceBox!.width - 1);
-	expect(kebabBox!.x).toBeGreaterThan(settingsBox!.x);
+	expect(closeBox!.x).toBeLessThan(workspaceBox!.x);
 
 	await workspace.click();
 	const sheet = page.getByTestId("workspace-sheet");
@@ -578,16 +580,14 @@ test("compact header gives the workspace switcher the width, moves gateways into
 	await page.getByRole("button", { name: "Back" }).click();
 	await expect(page.getByTestId("compact-sessions")).toBeVisible();
 
-	await page.getByTestId("compact-sessions-menu").click();
-	await expect(page.getByTestId("sessions-menu")).toBeVisible();
-	await page.getByTestId("sessions-menu-gateways").click();
-	await expect(page.getByTestId("gateways")).toBeVisible();
-	await page.getByRole("button", { name: "Back" }).click();
 	await page.getByTestId("conversation-c1").click();
 	await expect(page.getByTestId("transcript")).toBeVisible();
 	await page.getByTestId("compact-session-menu").click();
-	await page.getByTestId("session-menu-gateways").click();
-	await expect(page.getByTestId("gateways")).toBeVisible();
+	await expect(page.getByTestId("session-menu-sheet")).toBeVisible();
+	await expect(page.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
+	await expect(page.getByTestId("session-menu-gateways")).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("session-menu-sheet")).toHaveCount(0);
 });
 
 test("switching workspaces on compact and wide clears old sessions and shows loading or retry", async ({
