@@ -7,7 +7,6 @@ import { CloseIcon, KebabIcon, SettingsIcon } from "../components/icons";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
 import type { AnchorRect } from "../lib/anchor";
-import { AnchoredMenu } from "./AnchoredMenu";
 import { BottomSheet } from "./BottomSheet";
 import { SessionMenuSheet } from "./SessionMenuSheet";
 
@@ -29,7 +28,6 @@ export function CompactSessions({
 	const [query, setQuery] = useState("");
 	const [showHidden, setShowHidden] = useState(false);
 	const [workspaceSheet, setWorkspaceSheet] = useState(false);
-	const [menuAnchor, setMenuAnchor] = useState<AnchorRect | null>(null);
 	const [sessionMenu, setSessionMenu] = useState<{ id: string; anchor: AnchorRect } | null>(null);
 	const needle = query.trim().toLowerCase();
 
@@ -88,6 +86,16 @@ export function CompactSessions({
 			<header className="mhead compact-sessions-head">
 				<button
 					type="button"
+					className="micon"
+					aria-label="Close sessions"
+					title="Close sessions"
+					onClick={close}
+					data-testid="compact-sessions-close"
+				>
+					<CloseIcon />
+				</button>
+				<button
+					type="button"
 					className="mws compact-workspace-switcher"
 					aria-expanded={workspaceSheet}
 					onClick={() => setWorkspaceSheet(true)}
@@ -106,36 +114,6 @@ export function CompactSessions({
 					data-testid="settings-open"
 				>
 					<SettingsIcon />
-				</button>
-				<button
-					type="button"
-					className="micon"
-					aria-label="Session menu"
-					title="Session menu"
-					aria-haspopup="menu"
-					aria-expanded={menuAnchor !== null}
-					onClick={(event) => {
-						const rect = event.currentTarget.getBoundingClientRect();
-						setMenuAnchor({
-							left: rect.left,
-							right: rect.right,
-							top: rect.top,
-							bottom: rect.bottom,
-						});
-					}}
-					data-testid="compact-sessions-menu"
-				>
-					<KebabIcon />
-				</button>
-				<button
-					type="button"
-					className="micon"
-					aria-label="Close sessions"
-					title="Close sessions"
-					onClick={close}
-					data-testid="compact-sessions-close"
-				>
-					<CloseIcon />
 				</button>
 			</header>
 			<div className="mpad">
@@ -409,27 +387,6 @@ export function CompactSessions({
 					</div>
 				</BottomSheet>
 			) : null}
-			{menuAnchor !== null ? (
-				<AnchoredMenu
-					anchor={menuAnchor}
-					label="Sessions actions"
-					testId="sessions-menu"
-					onClose={() => setMenuAnchor(null)}
-				>
-					<button
-						type="button"
-						role="menuitem"
-						className="mcontext-row"
-						onClick={() => {
-							setMenuAnchor(null);
-							openGateways();
-						}}
-						data-testid="sessions-menu-gateways"
-					>
-						<span>Gateways…</span>
-					</button>
-				</AnchoredMenu>
-			) : null}
 			{sessionMenu !== null ? (
 				<SessionMenuSheet
 					controller={controller}
@@ -439,10 +396,6 @@ export function CompactSessions({
 					onSecrets={() => {
 						setSessionMenu(null);
 						void navigation.open({ kind: "settings", pane: "secrets" });
-					}}
-					onGateways={() => {
-						setSessionMenu(null);
-						openGateways();
 					}}
 				/>
 			) : null}

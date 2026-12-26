@@ -195,6 +195,8 @@ test("desktop header kebab sits beside Inspector with vertical dots and opens th
 	await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "Compact…" })).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "Secrets" })).toBeVisible();
+	await expect(menu.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
+	await expect(page.getByTestId("session-menu-gateways")).toHaveCount(0);
 	await menu.getByRole("menuitem", { name: "Hide" }).click();
 	await expect(menu).toHaveCount(0);
 	await expect.poll(async () => (await callsWith(page, "hide_conversation")).length).toBe(1);
@@ -204,13 +206,15 @@ test("desktop header kebab sits beside Inspector with vertical dots and opens th
 	});
 });
 
-test("settings icon opens settings from desktop wide and compact console and sessions", async ({
+test("settings opens from the desktop rail and the compact sessions rail, never from the transcript header", async ({
 	page,
 }) => {
 	await openWebWide(page);
-	await expect(page.getByTestId("settings-open")).toHaveAttribute("aria-label", "Settings");
-	await expect(page.getByTestId("settings-open").locator("svg")).toHaveCount(1);
-	await page.getByTestId("settings-open").click();
+	await expect(page.locator(".conv-head").getByTestId("settings-open")).toHaveCount(0);
+	const railSettings = page.locator(".rail").getByTestId("settings-open");
+	await expect(railSettings).toHaveAttribute("aria-label", "Settings");
+	await expect(railSettings.locator("svg")).toHaveCount(1);
+	await railSettings.click();
 	await expect(page.getByTestId("settings")).toBeVisible();
 
 	const first = conversation("c1", "Compact session");
@@ -224,21 +228,83 @@ test("settings icon opens settings from desktop wide and compact console and ses
 		entries: { "personal/c1": [textEntry(1, "Compact transcript")] },
 	});
 	await openApp(page, "/");
-	await expect(page.getByTestId("settings-open")).toHaveAttribute("aria-label", "Settings");
-	await page.getByTestId("settings-open").click();
-	await expect(page.getByTestId("settings")).toBeVisible();
-	await page.getByRole("button", { name: "Back" }).click();
 	await expect(page.getByTestId("transcript")).toContainText("Compact transcript");
+	await expect(page.locator(".compact-console-screen").getByTestId("settings-open")).toHaveCount(
+		0,
+	);
 
 	await page.getByTestId("compact-sessions").click();
 	const kebab = page.getByTestId("session-menu-c1");
 	await expect(kebab).toHaveText("");
 	await expect(kebab.locator("svg")).toHaveCount(1);
-	await expect(page.getByTestId("settings-open")).toHaveAttribute("aria-label", "Settings");
-	await page.getByTestId("settings-open").click();
+	const settings = page.locator(".compact-sessions-screen").getByTestId("settings-open");
+	await expect(settings).toHaveAttribute("aria-label", "Settings");
+	await expect(settings.locator("svg")).toHaveCount(1);
+	await settings.click();
 	await expect(page.getByTestId("settings")).toBeVisible();
 	await page.getByRole("button", { name: "Back" }).click();
 	await expect(page.locator(".compact-sessions-screen")).toBeVisible();
+
+	await page.getByTestId("session-menu-c1").click();
+	await expect(page.getByTestId("session-menu-sheet")).toBeVisible();
+	await expect(page.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
+	await expect(page.getByTestId("session-menu-gateways")).toHaveCount(0);
+});
+
+test("rail X and hamburger use one top-left control on compact and wide", async ({ page }) => {
+	await openWebWide(page);
+	const rail = page.locator(".rail");
+	const collapse = page.getByTestId("rail-collapse");
+	await expect(collapse).toHaveAttribute("aria-label", "Hide the rail");
+	await expect(collapse.locator("svg")).toHaveCount(1);
+	const workspace = page.getByTestId("workspace-switcher");
+	const collapseBox = await collapse.boundingBox();
+	const workspaceBox = await workspace.boundingBox();
+	expect(collapseBox).not.toBeNull();
+	expect(workspaceBox).not.toBeNull();
+	expect(collapseBox!.x).toBeLessThan(workspaceBox!.x);
+	await collapse.click();
+	const expand = page.getByTestId("rail-expand");
+	await expect(expand).toBeVisible();
+	await expect(expand).toHaveAttribute("aria-label", "Show the rail");
+	await expect(expand).toHaveText("");
+	await expect(expand.locator(".hamb i")).toHaveCount(3);
+	const expandBox = await expand.boundingBox();
+	expect(expandBox).not.toBeNull();
+	expect(Math.abs(expandBox!.x - collapseBox!.x)).toBeLessThan(2);
+	expect(Math.abs(expandBox!.y - collapseBox!.y)).toBeLessThan(2);
+	await expect(page.locator(".rail.collapsed").getByTestId("settings-open")).not.toBeVisible();
+	await expand.click();
+	await expect(page.getByTestId("rail-collapse")).toBeVisible();
+
+	const first = conversation("c1", "Compact session");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await installFakeGateway(page, {
+		kind: "tauri",
+		savedGateway,
+		layout: "compact",
+		host: "mobile",
+		workspaceStates: { personal: workspaceState([first]) },
+		entries: { "personal/c1": [textEntry(1, "Compact transcript")] },
+	});
+	await openApp(page, "/");
+	const hamburger = page.getByTestId("compact-sessions");
+	await expect(hamburger).toHaveAttribute("aria-label", "Sessions");
+	await expect(hamburger.locator(".hamb i")).toHaveCount(3);
+	const hamburgerBox = await hamburger.boundingBox();
+	expect(hamburgerBox).not.toBeNull();
+	await hamburger.click();
+	const close = page.getByTestId("compact-sessions-close");
+	await expect(close).toBeVisible();
+	await expect(close).toHaveAttribute("aria-label", "Close sessions");
+	await expect(close.locator("svg")).toHaveCount(1);
+	const closeBox = await close.boundingBox();
+	expect(closeBox).not.toBeNull();
+	expect(Math.abs(closeBox!.x - hamburgerBox!.x)).toBeLessThan(2);
+	expect(Math.abs(closeBox!.y - hamburgerBox!.y)).toBeLessThan(2);
+	await expect(page.getByTestId("compact-sessions-menu")).toHaveCount(0);
+	await expect(page.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
+	await expect(rail).toHaveCount(0);
 });
 
 test("workspace switcher reaches the existing new workspace flow on desktop and compact", async ({

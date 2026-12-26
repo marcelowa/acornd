@@ -196,7 +196,11 @@ test("compact sessions close button returns to the selected session and header f
 			"personal/c2": [textEntry(2, "Second transcript")],
 		},
 	});
-	await page.getByTestId("compact-sessions").click();
+	const hamburger = page.getByTestId("compact-sessions");
+	await expect(hamburger.locator(".hamb i")).toHaveCount(3);
+	const hamburgerBox = await hamburger.boundingBox();
+	expect(hamburgerBox).not.toBeNull();
+	await hamburger.click();
 	await page.getByTestId("conversation-c2").click();
 	await expect(page.locator(".mtitle")).toHaveText("Second session");
 	await expect(page.getByTestId("transcript")).toContainText("Second transcript");
@@ -207,14 +211,12 @@ test("compact sessions close button returns to the selected session and header f
 	await expect(close).toBeVisible();
 	await expect(close).toHaveAttribute("aria-label", "Close sessions");
 	await expect(close.locator("svg")).toHaveCount(1);
-
-	await page.getByTestId("compact-sessions-menu").click();
-	const menu = page.getByTestId("sessions-menu");
-	await expect(menu).toBeVisible();
-	await expect(menu.getByRole("menuitem", { name: "Gateways…" })).toBeVisible();
-	await expect(menu.getByRole("menuitem", { name: "Close sessions" })).toHaveCount(0);
-	await page.keyboard.press("Escape");
-	await expect(menu).toHaveCount(0);
+	const closeBoxAtRest = await close.boundingBox();
+	expect(closeBoxAtRest).not.toBeNull();
+	expect(Math.abs(closeBoxAtRest!.x - hamburgerBox!.x)).toBeLessThan(2);
+	expect(Math.abs(closeBoxAtRest!.y - hamburgerBox!.y)).toBeLessThan(2);
+	await expect(page.getByTestId("compact-sessions-menu")).toHaveCount(0);
+	await expect(page.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
 
 	await page.setViewportSize({ width: 360, height: 800 });
 	const header = page.locator(".compact-sessions-head");
@@ -228,7 +230,6 @@ test("compact sessions close button returns to the selected session and header f
 	const controls = [
 		page.getByTestId("compact-workspace-switcher"),
 		page.getByTestId("settings-open"),
-		page.getByTestId("compact-sessions-menu"),
 		close,
 	];
 	for (const control of controls) {
@@ -240,6 +241,9 @@ test("compact sessions close button returns to the selected session and header f
 	const closeBox = await close.boundingBox();
 	expect(closeBox!.width).toBeGreaterThanOrEqual(40);
 	expect(closeBox!.height).toBeGreaterThanOrEqual(40);
+	const workspaceBox = await page.getByTestId("compact-workspace-switcher").boundingBox();
+	expect(workspaceBox).not.toBeNull();
+	expect(closeBox!.x).toBeLessThan(workspaceBox!.x);
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await close.click();

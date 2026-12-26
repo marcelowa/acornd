@@ -8,14 +8,12 @@ export function SessionMenuSheet({
 	anchor,
 	onClose,
 	onSecrets,
-	onGateways,
 }: {
 	controller: ConsoleController;
 	conversationId: string | undefined;
 	anchor: AnchorRect;
 	onClose: () => void;
 	onSecrets?: (() => void) | undefined;
-	onGateways?: (() => void) | undefined;
 }) {
 	const { realMode, real, commands, allSessions, selectedId } = controller;
 	const realConversation =
@@ -76,20 +74,6 @@ export function SessionMenuSheet({
 			>
 				<span>Secrets</span>
 			</button>
-			{onGateways === undefined ? null : (
-				<button
-					type="button"
-					className="mcontext-row"
-					role="menuitem"
-					onClick={() => {
-						onClose();
-						onGateways();
-					}}
-					data-testid="session-menu-gateways"
-				>
-					<span>Gateways…</span>
-				</button>
-			)}
 			<button
 				type="button"
 				className="mcontext-row"
