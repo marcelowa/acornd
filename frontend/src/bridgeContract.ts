@@ -53,6 +53,14 @@ export class BridgeError extends Error {
 	}
 }
 
+/** One code and sentence for a gateway that is unreachable or answered with an error page. */
+export const GATEWAY_DOWN_CODE = "gateway_down";
+export const GATEWAY_DOWN_MESSAGE = "the gateway is down";
+
+export function isGatewayDownError(error: unknown): boolean {
+	return errorCode(error) === GATEWAY_DOWN_CODE;
+}
+
 export function errorCode(error: unknown): string | undefined {
 	if (error instanceof BridgeError) return error.code;
 	const record = errorRecord(error);

@@ -58,10 +58,28 @@ export async function clearSavedMobileGateway(): Promise<void> {
 	await tauriInvoke<unknown>("mobile_gateway_clear");
 }
 
+async function inspectProbeResponse(response: Response): Promise<boolean | null> {
+	if (response.type === "opaque") return null;
+	if (!response.ok) return false;
+	const contentType = response.headers?.get("content-type") ?? "";
+	if (contentType.toLowerCase().includes("text/html")) return false;
+	if (typeof response.text === "function") {
+		try {
+			const text = (await response.text()).trimStart().toLowerCase();
+			if (text.startsWith("<!doctype html") || text.startsWith("<html")) return false;
+		} catch {
+			// An unreadable body is not proof that the gateway answered.
+		}
+	}
+	return true;
+}
+
 /**
- * Check that the saved gateway origin answers before the webview commits a navigation to it.
- * A no-cors request still fails on DNS, TLS, timeout or connection errors; it resolves with an
- * opaque response for any HTTP answer because the gateway's `/` is public.
+ * Check that the saved gateway origin answers as acornd before the webview navigates to it.
+ * A no-cors request catches DNS, TLS and connection failures, but it resolves opaque for every
+ * HTTP answer, including Cloudflare's 530 error page. When the response is opaque, ask the native
+ * probe for the public session document: HTML from a proxy is not JSON, so it reads as down and
+ * the bundled page keeps its Retry and Change gateway controls.
  */
 export async function probeMobileGateway(
 	origin: string,
@@ -74,14 +92,28 @@ export async function probeMobileGateway(
 	else signal?.addEventListener("abort", abort, { once: true });
 	const timer = setTimeout(abort, timeoutMs);
 	try {
-		await fetch(gatewayStartUrl(origin), {
+		const response = await fetch(gatewayStartUrl(origin), {
 			method: "GET",
 			mode: "no-cors",
 			cache: "no-store",
 			redirect: "follow",
 			signal: controller.signal,
 		});
-		return true;
+		const inspected = await inspectProbeResponse(response);
+		if (inspected !== null) return inspected;
+		if (controller.signal.aborted) return false;
+		const nativeProbe = tauriInvoke<unknown>("probe_gateway", { address: origin }).then(
+			(value) => value !== null,
+			() => false,
+		);
+		const stopped = new Promise<boolean>((resolve) => {
+			if (controller.signal.aborted) {
+				resolve(false);
+				return;
+			}
+			controller.signal.addEventListener("abort", () => resolve(false), { once: true });
+		});
+		return await Promise.race([nativeProbe, stopped]);
 	} catch {
 		return false;
 	} finally {

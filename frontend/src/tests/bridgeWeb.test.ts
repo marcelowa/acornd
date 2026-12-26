@@ -1494,3 +1494,67 @@ describe("passkey ceremony routes", () => {
 		await expect(bridge.passkeysAvailable()).resolves.toBe(false);
 	});
 });
+
+describe("gateway down responses", () => {
+	const htmlError =
+		"<!DOCTYPE html><html><head><title>Error</title></head><body>Cloudflare</body></html>";
+
+	it("turns an HTML proxy error into gateway down and marks the web gateway offline", async () => {
+		let failing = true;
+		installFetch((url) => {
+			if (url === "/api/workspaces") {
+				return failing
+					? new Response(htmlError, {
+							status: 502,
+							headers: { "content-type": "text/html" },
+						})
+					: jsonResponse({ workspacesDir: "", workspaces: [], engines: [] });
+			}
+			if (url === "/api/session") {
+				return jsonResponse({
+					setup: false,
+					owner: "ada@example.com",
+					email: "ada@example.com",
+					signedIn: true,
+					verified: true,
+				});
+			}
+			return textResponse("unexpected", 404);
+		});
+		const bridge = createWebBridge();
+		let caught: unknown;
+		try {
+			await bridge.listWorkspaces();
+		} catch (error) {
+			caught = error;
+		}
+		expect(errorCode(caught)).toBe("gateway_down");
+		expect(errorSentence(caught)).toBe("the gateway is down");
+		expect(errorSentence(caught)).not.toContain("Cloudflare");
+		expect(bridge.gateways.read().gateways[0]?.state).toBe("offline");
+
+		failing = false;
+		await bridge.gateways.switch("web");
+		expect(bridge.gateways.read().gateways[0]?.state).toBe("connected");
+	});
+
+	it("turns a 200 HTML body into gateway down instead of invalid JSON", async () => {
+		installFetch(
+			() =>
+				new Response(htmlError, {
+					status: 200,
+					headers: { "content-type": "text/html" },
+				}),
+		);
+		const bridge = createWebBridge();
+		let caught: unknown;
+		try {
+			await bridge.listWorkspaces();
+		} catch (error) {
+			caught = error;
+		}
+		expect(errorCode(caught)).toBe("gateway_down");
+		expect(errorSentence(caught)).toBe("the gateway is down");
+		expect(bridge.gateways.read().gateways[0]?.state).toBe("offline");
+	});
+});

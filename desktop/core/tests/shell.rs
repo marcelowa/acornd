@@ -2821,3 +2821,69 @@ fn queue_attachment_and_withdraw_commands_preserve_gateway_sentences() {
         Err(NOT_WAITING.to_string())
     );
 }
+
+const HTML_PROXY_ERROR: &str = "<!DOCTYPE html><html><head><title>Error</title></head>\
+<body><h1>This site can't be reached</h1><p>Cloudflare token auth sign in</p></body></html>";
+
+#[test]
+fn html_gateway_errors_mark_a_saved_gateway_offline_and_keep_others_manageable() {
+    let good = token_gateway(&[("token-good", "good@example.com")]);
+    let broken =
+        FakeGateway::start(|_request| Reply::html("530 Origin DNS error", HTML_PROXY_ERROR));
+    let config = MemoryConfigStore::new();
+    let credentials = MemoryCredentialStore::new();
+    let service = GatewayService::new(config.clone(), credentials.clone());
+    service
+        .connect(&good.address, "token-good", Some("Good"))
+        .expect("connect good");
+    let mut saved = config.load().expect("config");
+    saved.gateways.push(SavedGateway {
+        id: "archive".to_string(),
+        label: Some("Archive".to_string()),
+        address: broken.address.clone(),
+        credential: CredentialKind::Cookie,
+    });
+    config.save(&saved).expect("save broken gateway");
+    credentials
+        .set_token("archive", "token-archive")
+        .expect("save archive token");
+
+    let mut snapshots = Vec::new();
+    let store = service
+        .switch_gateway_observed("archive", |snapshot| snapshots.push(snapshot.clone()))
+        .expect("switch broken");
+    assert_eq!(snapshots.len(), 2);
+    assert_eq!(state_of(&store, "archive"), GatewayState::Offline);
+    assert_eq!(state_of(&store, "good"), GatewayState::Saved);
+    assert_eq!(store.active_id.as_deref(), Some("archive"));
+    assert_eq!(
+        service.load_workspace("personal"),
+        Err(NOT_CONNECTED.to_string())
+    );
+
+    let restarted = GatewayService::new(config.clone(), credentials.clone());
+    let mut restore_snapshots = Vec::new();
+    let error = restarted
+        .restore_observed(|snapshot| restore_snapshots.push(snapshot.clone()))
+        .expect_err("restore down gateway");
+    assert_eq!(error, acornd_core::gateway::GATEWAY_DOWN_MESSAGE);
+    assert!(!error.contains("Cloudflare"));
+    assert_eq!(restore_snapshots.len(), 2);
+    assert_eq!(
+        state_of(&restore_snapshots[1], "archive"),
+        GatewayState::Offline
+    );
+    assert_eq!(state_of(&restore_snapshots[1], "good"), GatewayState::Saved);
+
+    let store = restarted.check_gateway("good").expect("check good");
+    assert_eq!(state_of(&store, "good"), GatewayState::Saved);
+    assert_eq!(state_of(&store, "archive"), GatewayState::Offline);
+    let store = restarted.switch_gateway("good").expect("switch good");
+    assert_eq!(state_of(&store, "good"), GatewayState::Connected);
+    assert_eq!(state_of(&store, "archive"), GatewayState::Offline);
+    assert!(restarted.load_workspace("personal").is_ok());
+    assert_eq!(
+        credentials.get_token("archive").expect("archive token"),
+        Some("token-archive".to_string())
+    );
+}

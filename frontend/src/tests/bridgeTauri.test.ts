@@ -810,3 +810,63 @@ describe("Tauri desktop passkey handoff commands", () => {
 		);
 	});
 });
+
+describe("Tauri gateway down", () => {
+	it("maps down errors and marks the active gateway offline while other gateways stay saved", async () => {
+		let restored = false;
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "gateways_state") {
+				return {
+					activeId: "coding",
+					gateways: [
+						{
+							id: "coding",
+							name: "coding",
+							address: "https://coding.example.ts.net",
+							state: restored ? "connected" : "saved",
+							email: "ada@example.com",
+						},
+						{
+							id: "home",
+							name: "home",
+							address: "http://home.example.ts.net:7777",
+							state: "saved",
+						},
+					],
+				};
+			}
+			if (command === "restore_gateway") {
+				restored = true;
+				return {
+					id: "coding",
+					name: "coding",
+					address: "https://coding.example.ts.net",
+					email: "ada@example.com",
+					setup: false,
+				};
+			}
+			if (command === "load_workspace") throw "the gateway is down";
+			if (command === "list_workspaces") throw "gateway request failed: connection refused";
+			return undefined;
+		});
+		tauriMocks.listen.mockResolvedValue(() => {});
+		const bridge = createTauriBridge();
+		await bridge.initialize();
+		expect(bridge.gateways.read().gateways.find((item) => item.id === "coding")?.state).toBe(
+			"connected",
+		);
+
+		await expect(bridge.loadWorkspace("personal")).rejects.toMatchObject({
+			code: "gateway_down",
+			message: "the gateway is down",
+		});
+		const store = bridge.gateways.read();
+		expect(store.gateways.find((item) => item.id === "coding")?.state).toBe("offline");
+		expect(store.gateways.find((item) => item.id === "home")?.state).toBe("saved");
+
+		await expect(bridge.listWorkspaces()).rejects.toMatchObject({
+			code: "gateway_down",
+			message: "the gateway is down",
+		});
+	});
+});

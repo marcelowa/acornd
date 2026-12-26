@@ -187,3 +187,42 @@ describe("mobile gateway setup page", () => {
 		);
 	});
 });
+
+describe("mobile gateway down on cold start", () => {
+	it("keeps the local unreachable screen and Change gateway when the native probe refuses", async () => {
+		const Setup = await freshSetup();
+		const origin = "https://home.example.ts.net";
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "mobile_gateway_get") return origin;
+			if (command === "mobile_gateway_clear") return undefined;
+			if (command === "probe_gateway") throw "the gateway is down";
+			return undefined;
+		});
+		const opaque = {
+			type: "opaque",
+			status: 0,
+			ok: false,
+			headers: new Headers(),
+		} as Response;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => opaque),
+		);
+		const navigate = vi.fn();
+		render(<Setup navigate={navigate} />);
+		expect(await screen.findByTestId("mobile-gateway-unreachable")).toHaveTextContent(
+			"Can't reach the gateway",
+		);
+		expect(screen.getByTestId("mobile-gateway-unreachable-error")).toHaveTextContent(
+			"Could not reach https://home.example.ts.net",
+		);
+		expect(screen.getByTestId("mobile-gateway-unreachable")).not.toHaveTextContent(
+			"Cloudflare",
+		);
+		expect(navigate).not.toHaveBeenCalled();
+		const user = userEvent.setup();
+		await user.click(screen.getByTestId("mobile-gateway-change"));
+		expect(await screen.findByTestId("mobile-gateway-setup")).toBeInTheDocument();
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_clear", undefined);
+	});
+});

@@ -74,6 +74,15 @@ impl Reply {
         }
     }
 
+    pub fn html(status: &'static str, body: &str) -> Self {
+        Self {
+            status,
+            content_type: "text/html; charset=utf-8",
+            headers: Vec::new(),
+            body: body.to_string(),
+        }
+    }
+
     pub fn sse(body: &str) -> Self {
         Self {
             status: "200 OK",

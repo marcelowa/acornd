@@ -4,7 +4,12 @@ import {
 	defaultInputCapabilities,
 	inputCapabilitiesFromMedia,
 } from "./capabilities";
-import { BridgeError } from "./bridgeContract";
+import {
+	BridgeError,
+	GATEWAY_DOWN_CODE,
+	GATEWAY_DOWN_MESSAGE,
+	isGatewayDownError,
+} from "./bridgeContract";
 import type {
 	AccountPasskeysAnswer,
 	AgentsData,
@@ -191,10 +196,31 @@ function accountPasskeyPath(id: string, tail: string): string {
 	return `${ACCOUNT_PASSKEYS_PATH}/${encodeURIComponent(id)}${tail}`;
 }
 
+function contentTypeOf(response: Response): string {
+	return response.headers.get("content-type") ?? "";
+}
+
+function isHtmlResponse(contentType: string, text: string): boolean {
+	if (contentType.toLowerCase().includes("text/html")) return true;
+	const start = text.trimStart().toLowerCase();
+	return start.startsWith("<!doctype html") || start.startsWith("<html");
+}
+
+function gatewayDownError(status?: number): BridgeError {
+	return new BridgeError(GATEWAY_DOWN_MESSAGE, {
+		...(status === undefined ? {} : { status }),
+		code: GATEWAY_DOWN_CODE,
+	});
+}
+
 /**
  * Turn a non-2xx response into a BridgeError. A JSON refusal carrying an `error` code and a
  * `message` keeps both: the message is what people read, and code/status let slice 6c detect
  * `step_up_required` (403). Plain-text refusals keep the exact gateway sentence.
+ *
+ * A proxy error page (Cloudflare, nginx, a gateway crash) is HTML, not a sentence. Showing its
+ * source in an error box is useless and can fill the view, so the client answers with the one
+ * fact it knows: the gateway is down.
  */
 export async function responseError(response: Response): Promise<BridgeError> {
 	let text = "";
@@ -203,6 +229,7 @@ export async function responseError(response: Response): Promise<BridgeError> {
 	} catch {
 		text = "";
 	}
+	if (isHtmlResponse(contentTypeOf(response), text)) return gatewayDownError(response.status);
 	let code: string | undefined;
 	let message = "";
 	if (text.startsWith("{")) {
@@ -239,6 +266,7 @@ export async function readJson(response: Response): Promise<unknown> {
 	if (typeof response.text === "function") {
 		const text = await response.text();
 		if (text.trim() === "") return undefined;
+		if (isHtmlResponse(contentTypeOf(response), text)) throw gatewayDownError(response.status);
 		try {
 			const parsed: unknown = JSON.parse(text);
 			return parsed;
@@ -247,6 +275,7 @@ export async function readJson(response: Response): Promise<unknown> {
 		}
 	}
 	if (typeof response.json === "function") {
+		if (isHtmlResponse(contentTypeOf(response), "")) throw gatewayDownError(response.status);
 		const parsed: unknown = await response.json();
 		return parsed;
 	}
@@ -496,6 +525,33 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		for (const handler of [...sessionLostHandlers]) handler();
 	}
 
+	function noteGatewayError<T>(error: T): T {
+		if (isGatewayDownError(error)) applyGatewayState("offline", gatewayEmail);
+		return error;
+	}
+
+	async function fetchGateway(path: string, init: RequestInit): Promise<Response> {
+		try {
+			return await fetch(path, init);
+		} catch (error) {
+			if (isAbortError(error)) throw error;
+			applyGatewayState("offline", gatewayEmail);
+			throw gatewayDownError();
+		}
+	}
+
+	async function responseGatewayError(response: Response): Promise<BridgeError> {
+		return noteGatewayError(await responseError(response));
+	}
+
+	async function readGatewayJson(response: Response): Promise<unknown> {
+		try {
+			return await readJson(response);
+		} catch (error) {
+			throw noteGatewayError(error);
+		}
+	}
+
 	async function requestJson(
 		path: string,
 		init: {
@@ -515,10 +571,10 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			request.headers = { "content-type": "application/json" };
 			request.body = JSON.stringify(init.body);
 		}
-		const response = await fetch(path, request);
+		const response = await fetchGateway(path, request);
 		if (response.status === 401 && !answersItsOwnRefusal(path)) notifySessionLost();
-		if (!response.ok) throw await responseError(response);
-		return await readJson(response);
+		if (!response.ok) throw await responseGatewayError(response);
+		return await readGatewayJson(response);
 	}
 
 	function requestPost(path: string, body: unknown = {}): Promise<unknown> {
@@ -858,13 +914,14 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 				});
 			} catch (error) {
 				if (controller === local) controller = undefined;
-				if (disposed || connectionRun !== run || isAbortError(error)) {
+				if (disposed || connectionRun !== run || isAbortError(error) || paused) {
 					if (initial) settleReadyError(new Error("stream stopped"));
 					return;
 				}
-				const message = error instanceof Error ? error.message : String(error);
+				applyGatewayState("offline", gatewayEmail);
+				const down = gatewayDownError();
 				if (initial) {
-					settleReadyError(new Error(message));
+					settleReadyError(down);
 					return;
 				}
 				scheduleReconnect();
@@ -885,12 +942,27 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 				return;
 			}
 			if (!response.ok) {
-				const message = await failureMessage(response);
+				const error = await responseError(response);
+				if (isGatewayDownError(error)) applyGatewayState("offline", gatewayEmail);
 				if (initial) {
-					settleReadyError(new Error(message));
+					settleReadyError(error);
 					return;
 				}
-				scheduleReconnect();
+				if (isGatewayDownError(error)) {
+					stopCurrent();
+				} else {
+					scheduleReconnect();
+				}
+				return;
+			}
+			if (isHtmlResponse(contentTypeOf(response), "")) {
+				applyGatewayState("offline", gatewayEmail);
+				const down = gatewayDownError(response.status);
+				if (initial) {
+					settleReadyError(down);
+				} else {
+					stopCurrent();
+				}
 				return;
 			}
 			if (initial) settleReadyOk();
@@ -1012,6 +1084,24 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		});
 	}
 
+	async function verifyGateway(id: string, connecting: boolean): Promise<GatewayState> {
+		if (id !== gatewayId) return "saved";
+		if (connecting) applyGatewayState("connecting", gatewayEmail);
+		try {
+			const info = parseSessionInfo(await requestGet(SESSION_PATH));
+			if (info.signedIn) {
+				resetSessionLost();
+				applyGatewayState("connected", info.email);
+				return "connected";
+			}
+			applyGatewayState("unauthorized", "");
+			return "unauthorized";
+		} catch {
+			applyGatewayState("offline", gatewayEmail);
+			return "offline";
+		}
+	}
+
 	function gatewayEventsBridge(): AppBridge["gateways"] {
 		return {
 			read: readGatewayStore,
@@ -1022,23 +1112,10 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 				};
 			},
 			async switch(id: string): Promise<void> {
-				if (id === gatewayId) return;
+				await verifyGateway(id, true);
 			},
 			async check(id: string): Promise<GatewayState> {
-				if (id !== gatewayId) return "saved";
-				try {
-					const info = parseSessionInfo(await requestGet(SESSION_PATH));
-					if (info.signedIn) {
-						resetSessionLost();
-						applyGatewayState("connected", info.email);
-						return "connected";
-					}
-					applyGatewayState("unauthorized", "");
-					return "unauthorized";
-				} catch {
-					applyGatewayState("offline", gatewayEmail);
-					return "offline";
-				}
+				return await verifyGateway(id, false);
 			},
 			async add(input: ConnectInput): Promise<ConnectResult> {
 				void input;
@@ -1472,14 +1549,14 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			});
 			const form = new FormData();
 			form.append("file", blob, name);
-			const response = await fetch(workspacePath(workspace, "/attachments"), {
+			const response = await fetchGateway(workspacePath(workspace, "/attachments"), {
 				method: "POST",
 				credentials: "include",
 				body: form,
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw await responseError(response);
-			return normalizeAttachment(await readJson(response), {
+			if (!response.ok) throw await responseGatewayError(response);
+			return normalizeAttachment(await readGatewayJson(response), {
 				name,
 				size: bytes.length,
 				mime,
@@ -1488,14 +1565,14 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		async uploadAttachmentFile(workspace: string, file: File): Promise<DraftAttachment> {
 			const form = new FormData();
 			form.append("file", file, file.name);
-			const response = await fetch(workspacePath(workspace, "/attachments"), {
+			const response = await fetchGateway(workspacePath(workspace, "/attachments"), {
 				method: "POST",
 				credentials: "include",
 				body: form,
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw await responseError(response);
-			return normalizeAttachment(await readJson(response), {
+			if (!response.ok) throw await responseGatewayError(response);
+			return normalizeAttachment(await readGatewayJson(response), {
 				name: file.name === "" ? "file" : file.name,
 				size: file.size,
 				mime: file.type,
@@ -1731,12 +1808,15 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			);
 		},
 		async downloadWorkspaceSupport(workspace: string): Promise<{ path: string }> {
-			const response = await fetch(workspacePath(workspace, "/support/bundle"), {
+			const response = await fetchGateway(workspacePath(workspace, "/support/bundle"), {
 				method: "GET",
 				credentials: "include",
 			});
 			if (response.status === 401) notifySessionLost();
-			if (!response.ok) throw await responseError(response);
+			if (!response.ok) throw await responseGatewayError(response);
+			if (isHtmlResponse(contentTypeOf(response), "")) {
+				throw noteGatewayError(gatewayDownError(response.status));
+			}
 			const disposition = response.headers.get("content-disposition") ?? "";
 			const filename =
 				contentDispositionFilename(disposition) ?? `acornd-support-${workspace}.tar.gz`;

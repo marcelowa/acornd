@@ -54,6 +54,7 @@ import type {
 	WorkspacesListing,
 	WorkspaceSupportPreview,
 } from "./bridgeContract";
+import { isGatewayDownError } from "./bridgeContract";
 import { normalizeAttachment, readJson, responseError } from "./bridgeWeb";
 import { defaultInputCapabilities, normalizeHostCapabilities } from "./capabilities";
 import { normalizeGatewayOrigin } from "./mobileGateway";
@@ -294,6 +295,19 @@ export function createTauriBridge(): AppBridge {
 		notify();
 		const info = activeGatewayInfo();
 		for (const handler of [...gatewayChangedHandlers]) handler(info);
+	}
+
+	function markActiveOffline(): void {
+		const active = store.gateways.find((item) => item.id === store.activeId);
+		if (active === undefined || active.state === "offline" || active.state === "unauthorized") {
+			return;
+		}
+		applyStore({
+			activeId: store.activeId,
+			gateways: store.gateways.map((gateway) =>
+				gateway.id === store.activeId ? { ...gateway, state: "offline" } : gateway,
+			),
+		});
 	}
 
 	async function refreshGatewayState(): Promise<GatewayStore> {
@@ -644,7 +658,32 @@ export function createTauriBridge(): AppBridge {
 		};
 	}
 
-	return {
+	function watchGatewayDown(base: AppBridge): AppBridge {
+		return new Proxy(base, {
+			get(target, property, receiver) {
+				const value: unknown = Reflect.get(target, property, receiver);
+				if (
+					typeof value !== "function" ||
+					property === "layoutMode" ||
+					property === "onInputCapabilitiesChange" ||
+					property === "onLayoutChange"
+				) {
+					return typeof value === "function" ? value.bind(target) : value;
+				}
+				const call = value as (...args: unknown[]) => unknown;
+				return async (...args: unknown[]): Promise<unknown> => {
+					try {
+						return await call.apply(target, args);
+					} catch (error) {
+						if (isGatewayDownError(error)) markActiveOffline();
+						throw error;
+					}
+				};
+			},
+		});
+	}
+
+	const bridge: AppBridge = {
 		kind: "tauri",
 		initialize,
 		async snapshot(): Promise<ShellSnapshot> {
@@ -1381,4 +1420,5 @@ export function createTauriBridge(): AppBridge {
 			},
 		},
 	};
+	return watchGatewayDown(bridge);
 }

@@ -145,6 +145,62 @@ describe("mobile gateway reachability probe", () => {
 		}
 	});
 
+	it("rejects an inspected HTML error page without navigating", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response("<!DOCTYPE html><html><body>Cloudflare</body></html>", {
+						status: 530,
+						headers: { "content-type": "text/html" },
+					}),
+			),
+		);
+		try {
+			await expect(probeMobileGateway("https://home.example.ts.net", 1000)).resolves.toBe(
+				false,
+			);
+			expect(tauriMocks.invoke).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("asks the native probe for an opaque response and treats a proxy page as down", async () => {
+		const opaque = {
+			type: "opaque",
+			status: 0,
+			ok: false,
+			headers: new Headers(),
+		} as Response;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => opaque),
+		);
+		try {
+			tauriMocks.invoke.mockRejectedValueOnce("the gateway is down");
+			await expect(probeMobileGateway("https://home.example.ts.net", 1000)).resolves.toBe(
+				false,
+			);
+			expect(tauriMocks.invoke).toHaveBeenCalledWith("probe_gateway", {
+				address: "https://home.example.ts.net",
+			});
+
+			tauriMocks.invoke.mockResolvedValueOnce({
+				setup: false,
+				owner: "",
+				email: "",
+				signedIn: false,
+				verified: false,
+			});
+			await expect(probeMobileGateway("https://home.example.ts.net", 1000)).resolves.toBe(
+				true,
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("times out a hanging gateway and rejects when the caller aborts", async () => {
 		vi.useFakeTimers();
 		const hanging = vi.fn(

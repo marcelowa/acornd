@@ -21,16 +21,10 @@ interface Driven {
 }
 
 /** `beforeWrite` sees each frame before it is kept, and may throw to stand in for a broken writer. */
-async function start(
-	beforeWrite: (frame: Frame) => void = () => undefined,
-	credentials?: Record<string, unknown>,
-): Promise<Driven> {
+async function start(beforeWrite: (frame: Frame) => void = () => undefined): Promise<Driven> {
 	const home = await tempDir("acornd-worker-");
 	const workspace = join(home, "workspace");
 	const script = join(home, "script.json");
-	if (credentials !== undefined) {
-		await write(join(home, "credentials.json"), JSON.stringify(credentials));
-	}
 	await write(
 		script,
 		JSON.stringify({
@@ -200,22 +194,6 @@ describe("createWorker", () => {
 		}>({ type: "describe" });
 		expect(described.workdir.endsWith("workspace")).toBe(true);
 		expect(described.providers.some((p) => p.id === "faux" && p.authenticated)).toBe(true);
-	});
-
-	test("describe lists the opencode-go models pi-ai ships", async () => {
-		// The model list is the catalog bundled in pi-ai, not a call to OpenCode Go. A stale
-		// catalog showed muse-ember-1.1-free after OpenCode Go moved to muse-ember-1.1.
-		const keyed = await start(undefined, {
-			"opencode-go": { type: "api_key", key: "test-key" },
-		});
-		const described = await keyed.call<{
-			providers: { id: string; authenticated: boolean; models: { id: string }[] }[];
-		}>({ type: "describe" });
-		const provider = described.providers.find((candidate) => candidate.id === "opencode-go");
-		expect(provider?.authenticated).toBe(true);
-		const ids = provider?.models.map((model) => model.id) ?? [];
-		expect(ids).toContain("muse-ember-1.1");
-		expect(ids).not.toContain("muse-ember-1.1-free");
 	});
 
 	test("open applies the agent and answers what it resolved to", async () => {

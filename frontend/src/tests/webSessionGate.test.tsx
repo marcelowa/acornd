@@ -853,3 +853,29 @@ describe("web session gate desktop handoff", () => {
 		expect(screen.getByTestId("desktop-handoff-cancel")).toBeInTheDocument();
 	});
 });
+
+describe("web session gate gateway down", () => {
+	it("shows the gateway down sentence instead of a Cloudflare HTML page", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response(
+						"<!DOCTYPE html><html><body><h1>Cloudflare error 1033</h1></body></html>",
+						{ status: 530, headers: { "content-type": "text/html" } },
+					),
+			),
+		);
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div data-testid="console-inside">console</div>
+			</Gate>,
+		);
+		expect(await screen.findByTestId("web-session-error")).toHaveTextContent(
+			"the gateway is down",
+		);
+		expect(screen.getByTestId("web-session-gate")).not.toHaveTextContent("Cloudflare");
+		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
+	});
+});
