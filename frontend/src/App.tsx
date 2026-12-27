@@ -476,7 +476,9 @@ function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 	}, []);
 
 	useEffect(() => {
-		setBackGuardEnabled(bridgeKind === "web" && layout === "compact");
+		// Tauri mobile closes sheets through its native back event; a browser history guard would
+		// call history.back() as the connect sheet closes and cancel the pending gateway navigation.
+		setBackGuardEnabled(bridgeKind === "web" && !isTauriRuntime() && layout === "compact");
 		return () => setBackGuardEnabled(false);
 	}, [bridgeKind, layout]);
 
