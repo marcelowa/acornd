@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
 func TestRestartHintReadsWhatTheEngineSaid(t *testing.T) {
@@ -61,7 +63,7 @@ func TestTheKVMHintSaysWhatToDo(t *testing.T) {
 	if _, err := os.Stat("/dev/kvm"); err != nil {
 		t.Skip("this machine has no /dev/kvm to explain")
 	}
-	hint := kvmHint()
+	hint := sandbox.DeviceHint("/dev/kvm")
 	if hint == "" {
 		t.Fatal("with /dev/kvm present the hint should say something")
 	}

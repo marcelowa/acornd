@@ -434,13 +434,15 @@ func renderBwrap(out *strings.Builder, report setupReport) bool {
 }
 
 // renderHypervisor is the other engine: a machine without /dev/kvm still runs workspaces, on
-// bubblewrap, which is why this is a note rather than a failure.
+// bubblewrap, which is why this is a note rather than a failure. The reason is kept so a device
+// that is there and unreadable still names its group or its permission bits, not just "not
+// available".
 func renderHypervisor(out *strings.Builder, report setupReport) {
 	if report.KVMErr == nil {
 		fmt.Fprintf(out, "  %s  hypervisor        /dev/kvm is readable\n", mark(true))
 		return
 	}
-	fmt.Fprintf(out, "  -  hypervisor        not available: only the microVM engine needs it\n")
+	fmt.Fprintf(out, "  -  hypervisor        not available: %s; only the microVM engine needs it\n", describe(false, "", report.KVMErr))
 }
 
 func renderLinger(out *strings.Builder, report setupReport) {
