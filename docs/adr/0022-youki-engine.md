@@ -312,3 +312,14 @@ What would make it bind, in order of cost:
    -p MemoryMax=… -p CPUQuota=…` around the runtime start), so the placement is systemd's and
    there is no move to refuse. This needs a machine with systemd to measure; CI has none, so it
    is designed, not built.
+
+## Amendment — 2026-12-29: the budget is written by acornd for youki 0.9.0
+
+youki 0.9.0 builds its cgroupfs manager with the device BPF controller, and any OCI
+`linux.resources` object makes the runtime load a device filter during create. In a rootless
+user namespace that load fails with `bpf error: Operation not permitted` (upstream issue
+[youki-dev/youki#4067](https://github.com/youki-dev/youki/issues/4067)), so a sandbox could not
+boot at all. The driver therefore leaves `linux.resources` out of the generated config and
+`enforceBudget` writes `memory.max`, `cpu.max` and `memory.swap.max` itself, which it already
+did to place the supervisor in the cgroup. The bounds still bind and `Stop` still removes the
+leaf; the OCI file no longer carries the numbers.
