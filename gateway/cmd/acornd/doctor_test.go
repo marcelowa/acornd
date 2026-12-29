@@ -152,3 +152,33 @@ func TestTheDoctorReportSaysWhetherTheHostEngineIsOn(t *testing.T) {
 		t.Fatalf("with the switch the report should say the host engine is on:\n%s", out)
 	}
 }
+
+// Doctor reports what a start would: an installed bubblewrap below the version floor is
+// unavailable with the reason, not ready with its old version printed.
+func TestTheDoctorReportRefusesAnOldBubblewrap(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "bwrap"), []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'bubblewrap 0.11.2'; exit 0; fi\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	reports := sandboxReports(t.TempDir(), "")
+	var bwrapReport *engineReport
+	for index := range reports {
+		if reports[index].Engine == "bwrap" {
+			bwrapReport = &reports[index]
+			break
+		}
+	}
+	if bwrapReport == nil {
+		t.Fatal("doctor should report bubblewrap")
+	}
+	if !bwrapReport.Installed || bwrapReport.Version != "0.11.2" {
+		t.Fatalf("an installed old bubblewrap should still report its path and version: %+v", bwrapReport)
+	}
+	if !strings.Contains(bwrapReport.Problem, "0.11.2") || !strings.Contains(bwrapReport.Problem, "0.12.0") {
+		t.Fatalf("the problem should name the refused version and the floor: %q", bwrapReport.Problem)
+	}
+	if got := stateOf(*bwrapReport); got != "unavailable" {
+		t.Fatalf("state = %q, want unavailable", got)
+	}
+}

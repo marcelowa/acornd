@@ -138,12 +138,20 @@ not a substitute — the microVM gap is still open (ADR 0025 says so).
 Vendoring stays rejected for the reasons above: hosts still use the distribution's bubblewrap,
 installed by `acornd setup`, and acornd never ships or builds a runtime for the user. What changed
 is that any bubblewrap version is no longer accepted. Bubblewrap 0.12.0 fixed a sandbox setup
-symlink escape (GHSA-pxhw-h44j-8pfx); 0.11.x still carries it. `Bwrap.Usable` now refuses a host
-binary older than **0.12.0**, or one that cannot report its version, so a vulnerable binary cannot
-run a sandbox just because the package manager still offers it. The floor is 0.12.0 and not the
-pinned release because Debian 13 ships 0.12.0 and the default engine must work from distribution
-packages on the machine this project is developed on. ADR 0023 measured 0.11.0 in Debian 13 at
-the time; the package has since moved to 0.12.0.
+symlink escape (GHSA-pxhw-h44j-8pfx); 0.11.x still carries it. `Bwrap.Usable` now reads the version
+fresh on each check and refuses a host binary older than **0.12.0**, or one that cannot report a
+readable version, so a vulnerable binary cannot run a sandbox just because the package manager
+still offers it, and an install or upgrade takes effect on the next retry without a gateway
+restart. The floor is 0.12.0 and not the pinned release because Debian 13 ships 0.12.0 and the
+default engine must work from distribution packages on the machine this project is developed on.
+ADR 0023 measured 0.11.0 in Debian 13 at the time; the package has since moved to 0.12.0.
+
+Ubuntu 26.04 is the known gap: its bubblewrap package is 0.11.1, which the floor refuses, so
+`acornd setup` reports the version refusal and guidance rather than pretending that reinstalling
+the same package fixes it. Hosts there need a newer package or a local build of the pinned release
+from upstream source; CI builds 0.13.1 itself so the test tiers are not blocked by the distro
+package. Doctor applies the same `Usable` check as a runtime start, so an installed old binary is
+reported unavailable with its reason instead of ready.
 
 The release acornd pins and tests is **0.13.1**. Upstream publishes no release binaries, only the
 source tarball `bubblewrap-0.13.1.tar.xz` with SHA-256
@@ -155,5 +163,9 @@ measurement, not a silent constant change.
 
 Tests: `TestBwrapRefusesABubblewrapOlderThanTheSecurityFloor`,
 `TestBwrapAcceptsTheSecurityFloorAndThePinnedRelease`,
-`TestBwrapPinsTheReleaseAndItsSecurityFloor`, and
-`TestBwrapVersionComparisonReadsThreeNumericParts`.
+`TestBwrapPinsTheReleaseAndItsSecurityFloor`,
+`TestBwrapVersionComparisonReadsThreeNumericParts`,
+`TestBwrapRecoversWhenTheBinaryIsInstalledOrUpgraded`,
+`TestTheBuildScriptPinsTheSameReleaseAndChecksum`,
+`TestTheDoctorReportRefusesAnOldBubblewrap`, and
+`TestSetupReportsAnOldBubblewrapWithoutReinstallingIt`.

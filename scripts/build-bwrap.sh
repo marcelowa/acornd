@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build the bubblewrap release acornd pins for CI. Upstream publishes no release binaries, and
 # the runtime never vendors bubblewrap (ADR 0026); hosts use the distribution package, and this
-# builds the verified source tarball so the test tiers measure the pinned release.
+# builds the verified source tarball so the test tiers measure the pinned release. Keep version
+# and sha256 in sync with bwrapVersion and bwrapSourceSHA256 in gateway/internal/sandbox/bwrap/bwrap.go.
 set -eu
 
 version=0.13.1
@@ -22,9 +23,9 @@ echo "fetching bubblewrap ${version} from ${url}"
 curl -fsSL -o "$archive" "$url"
 echo "${sha256}  ${archive}" | sha256sum -c -
 tar -xJf "$archive" -C "$work"
-mkdir -p "$prefix"
+staging="$work/prefix"
 meson setup "$work/build" "$work/bubblewrap-${version}" \
-	--prefix "$prefix" \
+	--prefix "$staging" \
 	--buildtype=release \
 	-Dtests=false \
 	-Dman=disabled \
@@ -32,4 +33,11 @@ meson setup "$work/build" "$work/bubblewrap-${version}" \
 	-Dbash_completion=disabled \
 	-Dzsh_completion=disabled
 meson install -C "$work/build"
-"$prefix/bin/bwrap" --version
+built=$("$staging/bin/bwrap" --version)
+if [ "$built" != "bubblewrap ${version}" ]; then
+	echo "built bubblewrap reported '${built}', want 'bubblewrap ${version}'" >&2
+	exit 1
+fi
+mkdir -p "$prefix"
+cp -a "$staging/." "$prefix/"
+echo "$built"

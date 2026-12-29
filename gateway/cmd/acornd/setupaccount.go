@@ -286,21 +286,22 @@ func groupIDsFor(name string) ([]uint32, error) {
 // probeWire is the probe as it crosses a process boundary: problems become strings, because an
 // error does not travel through JSON and the sentence inside it is the whole value.
 type probeWire struct {
-	PackageManager   string `json:"packageManager"`
-	BwrapPath        string `json:"bwrapPath,omitempty"`
-	BwrapVersion     string `json:"bwrapVersion,omitempty"`
-	BwrapProblem     string `json:"bwrapProblem,omitempty"`
-	PastaPath        string `json:"pastaPath,omitempty"`
-	PastaProblem     string `json:"pastaProblem,omitempty"`
-	TunProblem       string `json:"tunProblem,omitempty"`
-	UsernsRestricted bool   `json:"usernsRestricted,omitempty"`
-	PastaProfile     bool   `json:"pastaProfile,omitempty"`
-	Container        bool   `json:"container,omitempty"`
-	KVMProblem       string `json:"kvmProblem,omitempty"`
-	LingerKnown      bool   `json:"lingerKnown,omitempty"`
-	Linger           bool   `json:"linger,omitempty"`
-	InstallDir       string `json:"installDir,omitempty"`
-	InstallProblem   string `json:"installProblem,omitempty"`
+	PackageManager      string `json:"packageManager"`
+	BwrapPath           string `json:"bwrapPath,omitempty"`
+	BwrapVersion        string `json:"bwrapVersion,omitempty"`
+	BwrapProblem        string `json:"bwrapProblem,omitempty"`
+	BwrapVersionRefused bool   `json:"bwrapVersionRefused,omitempty"`
+	PastaPath           string `json:"pastaPath,omitempty"`
+	PastaProblem        string `json:"pastaProblem,omitempty"`
+	TunProblem          string `json:"tunProblem,omitempty"`
+	UsernsRestricted    bool   `json:"usernsRestricted,omitempty"`
+	PastaProfile        bool   `json:"pastaProfile,omitempty"`
+	Container           bool   `json:"container,omitempty"`
+	KVMProblem          string `json:"kvmProblem,omitempty"`
+	LingerKnown         bool   `json:"lingerKnown,omitempty"`
+	Linger              bool   `json:"linger,omitempty"`
+	InstallDir          string `json:"installDir,omitempty"`
+	InstallProblem      string `json:"installProblem,omitempty"`
 }
 
 // writeProbe is the hidden mode: answer with the checks and nothing else. It is reached only by
@@ -324,26 +325,27 @@ func decodeProbe(payload []byte) (setupReport, error) {
 
 func wireOf(report setupReport) probeWire {
 	return probeWire{
-		PackageManager:   report.PackageManager,
-		BwrapPath:        report.BwrapPath,
-		BwrapVersion:     report.BwrapVersion,
-		BwrapProblem:     problemText(report.BwrapErr),
-		PastaPath:        report.PastaPath,
-		PastaProblem:     problemText(report.PastaErr),
-		TunProblem:       problemText(report.TunErr),
-		UsernsRestricted: report.UsernsRestricted,
-		PastaProfile:     report.PastaProfile,
-		Container:        report.Container,
-		KVMProblem:       problemText(report.KVMErr),
-		LingerKnown:      report.LingerKnown,
-		Linger:           report.Linger,
-		InstallDir:       report.InstallDir,
-		InstallProblem:   problemText(report.InstallErr),
+		PackageManager:      report.PackageManager,
+		BwrapPath:           report.BwrapPath,
+		BwrapVersion:        report.BwrapVersion,
+		BwrapProblem:        problemText(report.BwrapErr),
+		BwrapVersionRefused: report.BwrapVersionRefused,
+		PastaPath:           report.PastaPath,
+		PastaProblem:        problemText(report.PastaErr),
+		TunProblem:          problemText(report.TunErr),
+		UsernsRestricted:    report.UsernsRestricted,
+		PastaProfile:        report.PastaProfile,
+		Container:           report.Container,
+		KVMProblem:          problemText(report.KVMErr),
+		LingerKnown:         report.LingerKnown,
+		Linger:              report.Linger,
+		InstallDir:          report.InstallDir,
+		InstallProblem:      problemText(report.InstallErr),
 	}
 }
 
 func reportOf(wire probeWire) setupReport {
-	return setupReport{
+	report := setupReport{
 		PackageManager:   wire.PackageManager,
 		BwrapPath:        wire.BwrapPath,
 		BwrapVersion:     wire.BwrapVersion,
@@ -360,6 +362,8 @@ func reportOf(wire probeWire) setupReport {
 		InstallDir:       wire.InstallDir,
 		InstallErr:       problemError(wire.InstallProblem),
 	}
+	report.BwrapVersionRefused = wire.BwrapVersionRefused
+	return report
 }
 
 func problemText(err error) string {

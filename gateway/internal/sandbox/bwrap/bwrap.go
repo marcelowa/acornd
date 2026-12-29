@@ -54,23 +54,28 @@ type Bwrap struct {
 	overlay     func(string) bool
 	overlayOnce sync.Once
 	overlayOK   bool
-
-	once    sync.Once
-	version string
 }
 
 // bwrapVersion is the bubblewrap release acornd pins and tests. Upstream publishes no release
-// binaries, only the source tarball bubblewrap-0.13.1.tar.xz (SHA-256
-// 0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d), and ADR 0026 keeps the
-// runtime on the distribution's package. scripts/build-bwrap.sh builds that verified tarball for
-// CI, so the test tiers run this release while a host binary only has to meet bwrapMinVersion.
+// binaries, only the source tarball bubblewrap-0.13.1.tar.xz, and ADR 0026 keeps the runtime on
+// the distribution's package. scripts/build-bwrap.sh builds that verified tarball for CI, so the
+// test tiers run this release while a host binary only has to meet bwrapMinVersion.
 const bwrapVersion = "0.13.1"
+
+// bwrapSourceSHA256 is the digest of the pinned release tarball; scripts/build-bwrap.sh checks
+// the same value, and TestTheBuildScriptPinsTheSameReleaseAndChecksum holds the two copies together.
+const bwrapSourceSHA256 = "0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d"
 
 // bwrapMinVersion is the oldest host bubblewrap accepted. Version 0.12.0 fixed the sandbox setup
 // symlink escape (GHSA-pxhw-h44j-8pfx), and Debian 13 ships it; 0.11.x still carries the escape.
 // The floor stays below the pinned release so the default engine works from a distribution
 // package on the machine this project is developed on.
 const bwrapMinVersion = "0.12.0"
+
+// ErrVersion is wrapped with sandbox.ErrUnavailable when bubblewrap cannot report a readable
+// version or is below the security floor. Setup uses it to tell a version problem from a missing
+// package or a user-namespace refusal.
+var ErrVersion = errors.New("unsupported bubblewrap version")
 
 // NewBwrap builds the driver. Unlike the microVM engine it installs nothing: bubblewrap is a
 // distribution package, and installing one is the operator's business, not a gateway's.
@@ -180,17 +185,16 @@ func (b *Bwrap) WithStateDir(state string) *Bwrap {
 
 func (b *Bwrap) Name() string { return "bwrap" }
 
-// Version is bubblewrap's own, read once. A machine without it reports no version rather
-// than failing here: Installed and Usable are what say whether it can run.
+// Version is bubblewrap's own version, read fresh on every call. A package upgrade can replace
+// the binary under a running gateway, and caching the first answer kept refusing with the old or
+// empty version after the fix was installed; a machine without bubblewrap reports no version
+// rather than failing here, because Installed and Usable say whether it can run.
 func (b *Bwrap) Version() string {
-	b.once.Do(func() {
-		out, err := b.run(context.Background(), "--version")
-		if err != nil {
-			return
-		}
-		b.version = lastWord(out)
-	})
-	return b.version
+	out, err := b.run(context.Background(), "--version")
+	if err != nil {
+		return ""
+	}
+	return lastWord(out)
 }
 
 // Isolated is true: bubblewrap separates what runs from the host with namespaces. It is a
@@ -734,10 +738,13 @@ func probeArgs() []string {
 func (b *Bwrap) checkVersion() error {
 	version := b.Version()
 	if version == "" {
-		return fmt.Errorf("%w: bubblewrap did not report its version (acornd pins %s and needs %s or newer)", sandbox.ErrUnavailable, bwrapVersion, bwrapMinVersion)
+		return fmt.Errorf("%w: %w: bubblewrap did not report its version (acornd pins %s and needs %s or newer)", sandbox.ErrUnavailable, ErrVersion, bwrapVersion, bwrapMinVersion)
+	}
+	if _, ok := numericVersion(version); !ok {
+		return fmt.Errorf("%w: %w: bubblewrap reported an unreadable version %q (acornd pins %s and needs %s or newer)", sandbox.ErrUnavailable, ErrVersion, version, bwrapVersion, bwrapMinVersion)
 	}
 	if !versionAtLeast(version, bwrapMinVersion) {
-		return fmt.Errorf("%w: bubblewrap %s is older than the minimum %s acornd needs (pinned release %s; upgrade bubblewrap to %s or newer)", sandbox.ErrUnavailable, version, bwrapMinVersion, bwrapVersion, bwrapMinVersion)
+		return fmt.Errorf("%w: %w: bubblewrap %s is older than the minimum %s acornd needs (pinned release %s; upgrade bubblewrap to %s or newer)", sandbox.ErrUnavailable, ErrVersion, version, bwrapMinVersion, bwrapVersion, bwrapMinVersion)
 	}
 	return nil
 }

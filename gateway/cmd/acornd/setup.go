@@ -218,7 +218,7 @@ func planFor(report setupReport, who string) rootPlan {
 // failed, and only on the machine that has the AppArmor restriction that causes it: inside a
 // container the sysctl is not the answer, the container's own profile is.
 func needsUserns(report setupReport) bool {
-	return report.BwrapPath != "" && report.BwrapErr != nil && report.UsernsRestricted && !report.Container
+	return report.BwrapPath != "" && report.BwrapErr != nil && !report.BwrapVersionRefused && report.UsernsRestricted && !report.Container
 }
 
 // needsPastaProfile is the grant Ubuntu 26.04 needs and no earlier release does. The passt package
@@ -236,7 +236,7 @@ func needsPastaProfile(report setupReport, packages []string) bool {
 // containerAdvice explains what no command inside can fix. Empty when this is not a container, or
 // when the container is not the reason anything is missing.
 func containerAdvice(report setupReport) string {
-	if !report.Container || report.BwrapErr == nil && report.TunErr == nil {
+	if !report.Container || (report.BwrapErr == nil || report.BwrapVersionRefused) && report.TunErr == nil {
 		return ""
 	}
 	return "this looks like a container: a sandbox needs the container started with\n" +
@@ -296,12 +296,13 @@ var (
 // setupReport is what the probes found. It is a value so that deciding, rendering, and the plan
 // can be tested without a machine that has or lacks these things.
 type setupReport struct {
-	PackageManager string
-	BwrapPath      string
-	BwrapVersion   string
-	BwrapErr       error
-	PastaPath      string
-	PastaErr       error
+	PackageManager      string
+	BwrapPath           string
+	BwrapVersion        string
+	BwrapErr            error
+	BwrapVersionRefused bool
+	PastaPath           string
+	PastaErr            error
 	// TunErr is /dev/net/tun, opened the way pasta opens it.
 	TunErr error
 	// UsernsRestricted is the AppArmor gate that refuses unprivileged user namespaces on
@@ -327,17 +328,19 @@ type setupReport struct {
 func gatherSetup(dataDir string) setupReport {
 	bubblewrap := bwrap.NewBwrap(dataDir)
 	hypervisor := microsandbox.NewMicrosandbox(dataDir)
+	bwrapErr := bubblewrap.Usable()
 	report := setupReport{
-		PackageManager:   packageManager(),
-		BwrapPath:        bubblewrap.InstallDir(),
-		BwrapVersion:     bubblewrap.Version(),
-		BwrapErr:         bubblewrap.Usable(),
-		PastaErr:         bubblewrap.Egress(),
-		TunErr:           tunDevice(),
-		UsernsRestricted: usernsRestricted(),
-		PastaProfile:     pastaProfilePresent(),
-		Container:        inContainer(),
-		KVMErr:           hypervisor.Usable(),
+		PackageManager:      packageManager(),
+		BwrapPath:           bubblewrap.InstallDir(),
+		BwrapVersion:        bubblewrap.Version(),
+		BwrapErr:            bwrapErr,
+		BwrapVersionRefused: errors.Is(bwrapErr, bwrap.ErrVersion),
+		PastaErr:            bubblewrap.Egress(),
+		TunErr:              tunDevice(),
+		UsernsRestricted:    usernsRestricted(),
+		PastaProfile:        pastaProfilePresent(),
+		Container:           inContainer(),
+		KVMErr:              hypervisor.Usable(),
 	}
 	if path, err := exec.LookPath("pasta"); err == nil {
 		report.PastaPath = path
@@ -419,9 +422,14 @@ func renderBwrap(out *strings.Builder, report setupReport) bool {
 		fmt.Fprintf(out, "  %s  bubblewrap        %s\n", mark(false), describePath(report.BwrapPath, report.BwrapVersion))
 		return false
 	}
-	fmt.Fprintf(out, "  %s  bubblewrap        %s\n", mark(true), describePath(report.BwrapPath, report.BwrapVersion))
 	usable := report.BwrapErr == nil
-	fmt.Fprintf(out, "  %s  user namespaces   %s\n", mark(usable), describe(usable, "a sandbox can boot here", report.BwrapErr))
+	if report.BwrapVersionRefused {
+		fmt.Fprintf(out, "  %s  bubblewrap        %s\n", mark(false), describePath(report.BwrapPath, report.BwrapVersion))
+		fmt.Fprintf(out, "  %s  bubblewrap version %s\n", mark(false), describe(false, "", report.BwrapErr))
+	} else {
+		fmt.Fprintf(out, "  %s  bubblewrap        %s\n", mark(true), describePath(report.BwrapPath, report.BwrapVersion))
+		fmt.Fprintf(out, "  %s  user namespaces   %s\n", mark(usable), describe(usable, "a sandbox can boot here", report.BwrapErr))
+	}
 	pasta := report.PastaErr == nil
 	fmt.Fprintf(out, "  %s  sandbox network   %s\n", mark(pasta), describe(pasta, describePath(report.PastaPath, ""), pastaProblem(report)))
 	if report.PastaProfile && !pasta {
@@ -467,7 +475,12 @@ func writeVerdict(out *strings.Builder, report setupReport, ok bool) {
 		}
 		out.WriteString(".\n")
 	}
-	if report.UsernsRestricted && report.BwrapErr != nil && !report.Container {
+	if report.BwrapVersionRefused {
+		out.WriteString("\nthis bubblewrap cannot run acornd's sandbox. Install bubblewrap 0.12.0 or newer from the\n" +
+			"distribution, or build 0.13.1 from upstream source. Ubuntu 26.04 ships 0.11.1, which is\n" +
+			"refused until its package is updated; Debian 13 ships 0.12.0.\n")
+	}
+	if report.UsernsRestricted && report.BwrapErr != nil && !report.BwrapVersionRefused && !report.Container {
 		out.WriteString("\nthis machine restricts unprivileged user namespaces (Ubuntu 23.10 and later do).\n" +
 			"allowing them is a machine-wide change; the alternative is an AppArmor profile for the\n" +
 			"bubblewrap binary, which the distribution's own package ships.\n")
@@ -504,6 +517,9 @@ func printedFixes(report setupReport, userName string) []string {
 	fixesForPackages := report.BwrapPath == "" || report.PastaPath == ""
 	if len(plan.Packages) == 0 && fixesForPackages {
 		fixes = append(fixes, fmt.Sprintf("install %s with this distribution's package manager", strings.Join(missingPackages(report), " ")))
+	}
+	if report.BwrapVersionRefused {
+		fixes = append(fixes, "install bubblewrap 0.12.0 or newer from your distribution, or build 0.13.1 from upstream source (Ubuntu 26.04 ships 0.11.1)")
 	}
 	if report.InstallErr != nil {
 		fixes = append(fixes, "reinstall into a folder you own: sh scripts/install.sh --dir ~/.acornd/bin")
