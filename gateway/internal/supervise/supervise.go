@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -119,6 +120,13 @@ type Server struct {
 	mu    sync.Mutex
 	runs  map[string]*run
 	conns map[*conn]struct{}
+	// commands are the pids whose exit belongs to exec.Cmd.Wait; the orphan reaper must skip them.
+	commands map[int]struct{}
+	// starting counts commands between the fork and the pid being added to commands, so the
+	// reaper cannot reap a child before its run owns it.
+	starting atomic.Int64
+	// startSettled wakes the reaper after the last start has registered its pid.
+	startSettled chan struct{}
 	// lastActivity is the last time a client showed it was there: a keepalive, or a tick with a
 	// command running. The idle timer measures from it.
 	lastActivity time.Time
@@ -148,6 +156,8 @@ func New(socket, version string, idle time.Duration) *Server {
 		idle:         idle,
 		runs:         map[string]*run{},
 		conns:        map[*conn]struct{}{},
+		commands:     map[int]struct{}{},
+		startSettled: make(chan struct{}, 1),
 		lastActivity: time.Now(),
 	}
 }
@@ -216,6 +226,19 @@ func (s *Server) idleLoop(ctx context.Context) {
 // Serve listens and answers until the context ends or a client asks it to shut down. It is the
 // sandbox's first process: when it returns, everything it started goes with it.
 func (s *Server) Serve(ctx context.Context) error {
+	if err := becomeSubreaper(); err != nil {
+		return fmt.Errorf("supervisor: cannot become a child subreaper: %w", err)
+	}
+	reaperCtx, stopReaper := context.WithCancel(ctx)
+	reaperDone := make(chan struct{})
+	go func() {
+		defer close(reaperDone)
+		s.reapLoop(reaperCtx)
+	}()
+	defer func() {
+		stopReaper()
+		<-reaperDone
+	}()
 	if err := os.RemoveAll(s.socket); err != nil {
 		return err
 	}
@@ -392,7 +415,14 @@ func (s *Server) start(connection *conn, request Request) {
 	if !s.validateStart(connection, request) {
 		return
 	}
+	s.beginStart()
 	command, stdout, stderr, err := startProcess(request)
+	if err == nil {
+		s.mu.Lock()
+		s.commands[command.Process.Pid] = struct{}{}
+		s.mu.Unlock()
+	}
+	s.endStart()
 	if err != nil {
 		connection.send(Event{Type: "error", ID: request.ID, Error: err.Error()})
 		return
@@ -439,6 +469,9 @@ func (s *Server) start(connection *conn, request Request) {
 // past its own timeout and past an abort.
 func (s *Server) finish(current *run, id string, command *exec.Cmd, stdout, stderr io.ReadCloser, streams *sync.WaitGroup) {
 	err := command.Wait()
+	s.mu.Lock()
+	delete(s.commands, command.Process.Pid)
+	s.mu.Unlock()
 	drained := make(chan struct{})
 	go func() {
 		streams.Wait()
@@ -471,6 +504,21 @@ func (s *Server) finish(current *run, id string, command *exec.Cmd, stdout, stde
 		event.Error = err.Error()
 	}
 	s.emit(current, event)
+}
+
+// beginStart and endStart bracket a fork and its registration in commands. The reaper waits for
+// the last start to settle instead of guessing whether an unregistered child is an orphan.
+func (s *Server) beginStart() {
+	s.starting.Add(1)
+}
+
+func (s *Server) endStart() {
+	if s.starting.Add(-1) == 0 {
+		select {
+		case s.startSettled <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // validateStart refuses what cannot be run, and says which: the sandbox stopping, an id that is not

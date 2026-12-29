@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -379,6 +380,77 @@ func TestAKilledRunEndsEvenWhenAGrandchildHoldsThePipes(t *testing.T) {
 				t.Fatalf("the exit should say it was killed: %+v", event)
 			}
 			return
+		}
+	}
+}
+
+// Many short commands exit while other commands are starting. The orphan reaper must leave
+// every command's status to exec.Cmd.Wait, including a child that exits between Start and its
+// registration in the server.
+func TestManyShortCommandsKeepTheirExitStatus(t *testing.T) {
+	_, socket := startServer(t)
+	const count = 60
+	type answer struct {
+		id  string
+		err error
+	}
+	answers := make(chan answer, count)
+	var running sync.WaitGroup
+	for i := range count {
+		c := dial(t, socket)
+		script := fmt.Sprintf("exit %d", i%5)
+		if i%4 == 0 {
+			script = fmt.Sprintf("/bin/sleep 0.02 & exit %d", i%5)
+		}
+		running.Add(1)
+		go func(c *client, i int, script string) {
+			defer running.Done()
+			id := fmt.Sprintf("short-%d", i)
+			request := Request{
+				Type: "run",
+				ID:   id,
+				Argv: []string{"/bin/sh", "-c", script},
+				Env:  map[string]string{"PATH": "/usr/bin:/bin"},
+				Dir:  "/",
+			}
+			if err := c.encoder.Encode(request); err != nil {
+				answers <- answer{id: id, err: fmt.Errorf("send: %w", err)}
+				return
+			}
+			_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+			for {
+				var event Event
+				if err := c.decoder.Decode(&event); err != nil {
+					answers <- answer{id: id, err: fmt.Errorf("decode: %w", err)}
+					return
+				}
+				if event.ID != "" && event.ID != id {
+					continue
+				}
+				if event.Type == "error" {
+					answers <- answer{id: id, err: fmt.Errorf("error event: %s", event.Error)}
+					return
+				}
+				if event.Type == "exit" {
+					if event.Stopped != "" {
+						answers <- answer{id: id, err: fmt.Errorf("stopped = %q, want empty", event.Stopped)}
+						return
+					}
+					if want := i % 5; event.Code != want {
+						answers <- answer{id: id, err: fmt.Errorf("code = %d, want %d", event.Code, want)}
+						return
+					}
+					answers <- answer{id: id}
+					return
+				}
+			}
+		}(c, i, script)
+	}
+	running.Wait()
+	close(answers)
+	for result := range answers {
+		if result.err != nil {
+			t.Errorf("%s: %v", result.id, result.err)
 		}
 	}
 }
