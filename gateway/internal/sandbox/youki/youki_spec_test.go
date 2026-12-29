@@ -1,6 +1,7 @@
 package youki
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -255,19 +256,15 @@ func TestYoukiSpecIsTheSandboxThePolicyDescribes(t *testing.T) {
 		t.Errorf("the device grant should be in linux.devices: %v", spec.Linux.Devices)
 	}
 
-	// 2G and 2 CPUs are the policy's defaults, and the runtime's own units are bytes and a
-	// 100 ms period.
-	if spec.Linux.Resources == nil || spec.Linux.Resources.Memory == nil || spec.Linux.Resources.CPU == nil {
-		t.Fatalf("the budget is missing: %+v", spec.Linux.Resources)
+	// The budget stays out of the OCI config: youki 0.9.0's rootless cgroupfs manager fails
+	// loading the device BPF filter whenever resources are present. enforceBudget writes the
+	// record's memory and CPU limits itself.
+	rawSpec, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatalf("marshal spec: %v", err)
 	}
-	if got := spec.Linux.Resources.Memory.Limit; got != 2147483648 {
-		t.Errorf("memory limit = %d, want 2147483648 for 2G", got)
-	}
-	if got := spec.Linux.Resources.Memory.Swap; got != 2147483648 {
-		t.Errorf("swap = %d, want it equal to the limit so an allocation cannot land in swap", got)
-	}
-	if got := spec.Linux.Resources.CPU; got.Quota != 200000 || got.Period != 100000 {
-		t.Errorf("cpu = %+v, want 200000/100000 for 2 CPUs", got)
+	if strings.Contains(string(rawSpec), `"resources"`) {
+		t.Errorf("the OCI configuration must not carry linux.resources: %s", rawSpec)
 	}
 }
 
@@ -298,6 +295,7 @@ func TestYoukiSpecRefusesARecordThatCannotBeASandbox(t *testing.T) {
 		{"no runtime", func(c *youkiConfig) { c.Youki = "" }, "runtime"},
 		{"no supervisor", func(c *youkiConfig) { c.Supervisor = "" }, "supervisor"},
 		{"no cgroup path", func(c *youkiConfig) { c.CgroupPath = "" }, "cgroup path"},
+		{"bad memory size", func(c *youkiConfig) { c.Memory = "two gigs" }, "memory"},
 	} {
 		t.Run(one.why, func(t *testing.T) {
 			config := testYoukiConfig()
