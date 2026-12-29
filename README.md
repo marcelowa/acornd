@@ -183,7 +183,7 @@ workspace refuses its tools, and `acornd doctor` says what each engine is missin
 | Engine | What it is | Needs |
 |---|---|---|
 | `microsandbox` | One microVM (a small virtual machine) per workspace. The strongest boundary. | A hypervisor: `/dev/kvm` on Linux, the system hypervisor on macOS. It fetches a 72 MB engine on first use. |
-| `bwrap` | The workspace's own image in one long-lived bubblewrap sandbox, over a shared image base. Beta. | Linux, a user namespace, and pasta for its network: `apt install bubblewrap passt`. No KVM. On Ubuntu 26.04 and later, pasta's AppArmor profile has to be off, which `acornd setup` does. |
+| `bwrap` | The workspace's own image in one long-lived bubblewrap sandbox, over a shared image base. Beta. | Linux, bubblewrap **0.12.0 or newer** (acornd pins and tests 0.13.1), a user namespace, and pasta for its network: `apt install bubblewrap passt`. No KVM. On Ubuntu 26.04 and later, pasta's AppArmor profile has to be off, which `acornd setup` does. |
 | `youki` | The workspace's own image in an OCI container, over a shared image base, with a policy file, a cgroup budget and secrets through the gateway's proxy. Selectable per workspace; not a default yet. | Linux, a user namespace, pasta for its network, and a cgroup v2 the *gateway* runs in and that systemd delegates — a user unit or `systemd-run --user --scope`. Started from a desktop login session the sandbox still runs, but its budget cannot bind: the kernel moves a process only inside a delegated subtree, and a session scope is not one. No root needed either way. It fetches a 7.8 MB runtime on first use, and the chooser offers it before that. |
 
 - The workspace folder is mounted read-write at its own path. The global resource folders
@@ -601,7 +601,7 @@ release would have downloaded, and a dev build never fetches one.
 | `make lint` | gofmt, vet, tsc, oxlint, oxfmt, the architecture test, three cross-builds, golangci-lint, deadcode. |
 | `make test` | The gate: lint, the coverage and mutation minimums, the unit tests, then the feature suite. |
 | `make test-sandbox` | The microVM boundary: live driver, SDK, and four end-to-end tests. Needs `/dev/kvm`. |
-| `make test-bwrap` | The bubblewrap engine end to end. Fetches an image, so `make test` skips it. |
+| `make test-bwrap` | The bubblewrap engine end to end. Fetches an image, so `make test` skips it. Needs bubblewrap 0.12.0 or newer and pasta; CI builds the pinned 0.13.1 from its verified source tarball. |
 | `make test-youki` | The youki engine end to end. Fetches its runtime and an image; needs user namespaces and a delegated cgroup v2 (a systemd user's slice is delegated; run it in a `systemd-run --user --scope` or a service). |
 | `make modernize` | The Go idiom analyzer. A daily workflow runs it; the gate does not. |
 | `make mutations` | Mutation testing for one package: `PKG=./internal/control`. |

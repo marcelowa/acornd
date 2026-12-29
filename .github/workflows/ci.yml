@@ -317,13 +317,17 @@ jobs:
         with:
           deps: worker
           go-build-cache: true
-      - name: Install bubblewrap for the nested microVM
+      - name: Build pinned bubblewrap for the nested microVM
         # The sandbox tier's own tests need the hypervisor. The nested test also boots a
         # microVM inside a bwrap sandbox, so this job gets the second engine too; without it
-        # the test would skip and the tier would still be green.
+        # the test would skip and the tier would still be green. Upstream publishes no release
+        # binaries and the image's package is older than acornd's floor, so build the pinned
+        # release from its verified source tarball (ADR 0026).
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap
+          sudo apt-get install -y -qq build-essential libcap-dev meson ninja-build pkg-config
+          scripts/build-bwrap.sh "$RUNNER_TEMP/bwrap"
+          echo "$RUNNER_TEMP/bwrap/bin" >> "$GITHUB_PATH"
       - name: Make /dev/kvm readable
         if: runner.environment == 'github-hosted' && runner.os == 'Linux'
         run: |
@@ -365,9 +369,9 @@ jobs:
     #   name="/tmp/pasta-x/probe" requested_mask="x" denied_mask="x"
     #
     # `/bin/true` through the same pasta command exits 0, which is what says the profile is the
-    # cause rather than the namespace, the device, or the binary's permissions. Everything else
-    # on that image is fine: bubblewrap is 0.11.1, the userns switch applies, and the worker's
-    # own bwrap suite passes 61/61.
+    # cause rather than the namespace, the device, or the binary's permissions. The image's
+    # distribution bubblewrap is older than acornd's security floor, so this job builds the
+    # pinned 0.13.1 from its verified source tarball below.
     #
     # The profile step is also the regression test for both halves of issue 26: the probe must see
     # the profile before setup's plan turns it off, and must not see it after. A probe that ran
@@ -378,13 +382,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           deps: worker
-      - name: Install what the engine needs
-        # bubblewrap for the sandbox and pasta for its network: the namespace's address and
-        # routes are set by the gateway over netlink, so iproute2 is not on this list.
-        # pasta does not do itself.
+      - name: Build what the engine needs
+        # Build bubblewrap from the pinned source tarball and install pasta for its network: the
+        # namespace's address and routes are set by the gateway over netlink, so iproute2 is not
+        # on this list. pasta does not do itself.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap passt
+          sudo apt-get install -y -qq build-essential libcap-dev meson ninja-build pkg-config passt
+          scripts/build-bwrap.sh "$RUNNER_TEMP/bwrap"
+          echo "$RUNNER_TEMP/bwrap/bin" >> "$GITHUB_PATH"
       - name: Show the host's network
         # Issue 87: on some runs every network-on test fails with `no interface "eth0" here`.
         # pasta names the namespace's interface after the host's default one unless told
@@ -392,6 +398,7 @@ jobs:
         # The last line asks pasta which name it picks with the gateway's flags but without -I:
         # the gateway now passes `-I eth0`, so this shows the name that flag overrides.
         run: |
+          bwrap --version
           ip -o link
           ip route show default
           passt --version | head -1

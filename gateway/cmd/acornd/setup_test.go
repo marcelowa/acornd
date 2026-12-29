@@ -14,7 +14,7 @@ func working() setupReport {
 	return setupReport{
 		PackageManager: "apt-get",
 		BwrapPath:      "/usr/bin/bwrap",
-		BwrapVersion:   "0.11.0",
+		BwrapVersion:   "0.13.1",
 		PastaPath:      "/usr/bin/pasta",
 		LingerKnown:    true,
 		Linger:         true,
