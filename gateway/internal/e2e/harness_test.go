@@ -979,6 +979,8 @@ type workspaceRef struct {
 	// Engine is the sandbox engine the workspace was created with; empty means the install
 	// default.
 	Engine  string `json:"engine"`
+	Memory  string `json:"memory"`
+	CPUs    int    `json:"cpus"`
 	Running bool   `json:"running"`
 	// Status is stopped, opening, ready, or failed, and Stage is the step an opening workspace is
 	// on: the interface shows it instead of an empty pane while a workspace comes up.

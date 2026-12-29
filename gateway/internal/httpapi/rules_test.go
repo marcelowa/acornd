@@ -39,6 +39,16 @@ func TestAWorkspaceBodyRefusesWhatThisBuildDoesNotHave(t *testing.T) {
 			workspaceBody{Engine: text("firecracker")},
 			"sandbox engine is one of bwrap, youki, microsandbox",
 		},
+		{
+			"a memory value that is not a size",
+			workspaceBody{Memory: text("lots")},
+			"memory must be a size",
+		},
+		{
+			"a negative CPU count",
+			workspaceBody{CPUs: func(value int) *int { return &value }(-1)},
+			"cpus must be a positive",
+		},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -61,6 +71,10 @@ func TestAWorkspaceBodyRefusesWhatThisBuildDoesNotHave(t *testing.T) {
 		{Network: text("on")},
 		{Engine: text("bwrap")},
 		{Engine: text("")},
+		{Memory: text("512M")},
+		{Memory: text("")},
+		{CPUs: func(value int) *int { return &value }(2)},
+		{CPUs: func(value int) *int { return &value }(0)},
 		{Trusted: nil},
 	}
 	for _, body := range accepted {
@@ -77,6 +91,8 @@ func TestAWorkspaceBodyChangesOnlyWhatItNames(t *testing.T) {
 		Name:             "work",
 		Title:            "Work",
 		Image:            "debian:12",
+		Memory:           "1G",
+		CPUs:             2,
 		Network:          "off",
 		Private:          false,
 		Engine:           "bwrap",
@@ -87,12 +103,14 @@ func TestAWorkspaceBodyChangesOnlyWhatItNames(t *testing.T) {
 	title := "Renamed"
 	engine := "host"
 	keepAlive := true
-	updated := workspaceBody{Title: &title, Engine: &engine, KeepAlive: &keepAlive}.apply(existing)
+	memory := " 512M "
+	cpus := 4
+	updated := workspaceBody{Title: &title, Engine: &engine, KeepAlive: &keepAlive, Memory: &memory, CPUs: &cpus}.apply(existing)
 	if updated.Title != "Work" {
 		// Title is deliberately outside apply: create and update treat it differently.
 		t.Errorf("apply should not touch the title, got %q", updated.Title)
 	}
-	if updated.Engine != "host" || !updated.KeepAlive {
+	if updated.Engine != "host" || !updated.KeepAlive || updated.Memory != "512M" || updated.CPUs != 4 {
 		t.Errorf("the named fields were not applied: %+v", updated)
 	}
 	if updated.Image != "debian:12" || updated.Network != "off" || updated.DisableVMNesting == nil || !*updated.DisableVMNesting {

@@ -13,9 +13,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
@@ -30,7 +32,8 @@ type Policy struct {
 	// Image is the project's environment — Go, Rust, Python, Node, Ruby, whatever the work
 	// needs. It is deliberately not the worker's runtime: the worker is not in here.
 	Image string
-	// CPUs and Memory bound the sandbox. Zero values take the defaults.
+	// CPUs and Memory bound the sandbox. Zero or empty means no limit: a workspace is
+	// uncapped unless its record asks for a limit.
 	CPUs   int
 	Memory string
 	// DisableVMNesting is whether this workspace must not nest at all: no hypervisor, no
@@ -110,8 +113,6 @@ func (p SecretProxy) Addr() string {
 // workspace with dependencies installed is not rebuilt between two questions.
 const (
 	DefaultImage       = "debian:stable-slim"
-	DefaultCPUs        = 2
-	DefaultMemory      = "2G"
 	DefaultIdleTimeout = "30m"
 	// KeptAliveIdleTimeout is what a workspace that runs something tells the engine instead: a
 	// daemon or a cron job must not be stopped for being idle, and this is long enough that it
@@ -124,16 +125,78 @@ func (p Policy) WithDefaults() Policy {
 	if strings.TrimSpace(p.Image) == "" {
 		p.Image = DefaultImage
 	}
-	if p.CPUs <= 0 {
-		p.CPUs = DefaultCPUs
-	}
-	if strings.TrimSpace(p.Memory) == "" {
-		p.Memory = DefaultMemory
-	}
 	if strings.TrimSpace(p.IdleTimeout) == "" {
 		p.IdleTimeout = DefaultIdleTimeout
 	}
 	return p
+}
+
+// ParseMemoryBytes reads a memory size in bytes. Suffixes are binary: 256M is 268435456,
+// 2G is 2147483648. Empty means no limit. A unit this build does not know is a refusal rather
+// than a guess, because the guess would be a budget nobody chose.
+func ParseMemoryBytes(value string) (int64, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0, nil
+	}
+	digits := memoryDigits(trimmed)
+	if digits == 0 {
+		return 0, badMemorySize(value)
+	}
+	number, err := strconv.ParseInt(trimmed[:digits], 10, 64)
+	if err != nil || number <= 0 {
+		return 0, badMemorySize(value)
+	}
+	multiplier, ok := memoryMultiplier(strings.ToLower(strings.TrimSpace(trimmed[digits:])))
+	if !ok {
+		return 0, badMemorySize(value)
+	}
+	if number > math.MaxInt64/multiplier {
+		return 0, fmt.Errorf("memory %q is larger than a byte count can hold", value)
+	}
+	return number * multiplier, nil
+}
+
+// ValidateLimits refuses a negative CPU count or a memory size this build cannot parse. Zero
+// CPUs and empty memory are the no-limit defaults and pass.
+func ValidateLimits(cpus int, memory string) error {
+	if cpus < 0 {
+		return fmt.Errorf("cpus %d cannot be negative (use 0 for no limit)", cpus)
+	}
+	if _, err := ParseMemoryBytes(memory); err != nil {
+		return err
+	}
+	return nil
+}
+
+// memoryDigits is the length of the number at the front of a size. A size that does not start
+// with one has no number to read.
+func memoryDigits(value string) int {
+	digits := 0
+	for digits < len(value) && value[digits] >= '0' && value[digits] <= '9' {
+		digits++
+	}
+	return digits
+}
+
+// memoryMultiplier is the binary suffix a size carries. A unit this build does not know is a
+// refusal rather than a guess: the guess would be a budget nobody chose.
+func memoryMultiplier(unit string) (int64, bool) {
+	switch unit {
+	case "", "b":
+		return 1, true
+	case "k", "kb", "kib":
+		return 1 << 10, true
+	case "m", "mb", "mib":
+		return 1 << 20, true
+	case "g", "gb", "gib":
+		return 1 << 30, true
+	}
+	return 0, false
+}
+
+func badMemorySize(value string) error {
+	return fmt.Errorf("memory %q is not a size (use 256M, 2G, or bytes)", value)
 }
 
 // ecosystemDir is the rest of the ecosystem's name for a resource bundle. The worker reads

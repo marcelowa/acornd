@@ -130,6 +130,35 @@ func TestYoukiWritesTheBudgetTheRuntimeLeftOut(t *testing.T) {
 	}
 }
 
+// With no policy limits the cgroup still gets the sandbox's process, but every ceiling is
+// explicitly "max" so an old limit cannot survive a restart into an unlimited workspace.
+func TestYoukiDefaultBudgetLeavesTheCgroupUnlimited(t *testing.T) {
+	oldMount := cgroupMount
+	cgroupMount = t.TempDir()
+	t.Cleanup(func() { cgroupMount = oldMount })
+	leaf := filepath.Join(cgroupMount, "acornd.slice", "sandbox")
+	if err := os.MkdirAll(leaf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Files left from an earlier capped start must be cleared, not trusted.
+	for name, value := range map[string]string{"memory.max": "268435456\n", "cpu.max": "100000 100000\n", "memory.swap.max": "0"} {
+		if err := os.WriteFile(filepath.Join(leaf, name), []byte(value), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	driver := NewYouki(t.TempDir())
+	config := youkiConfig{CgroupPath: "/acornd.slice/sandbox"}
+	if err := driver.enforceBudget(config, 0); err != nil {
+		t.Fatalf("enforce: %v", err)
+	}
+	for name, want := range map[string]string{"memory.max": "max", "cpu.max": "max", "memory.swap.max": "max"} {
+		got, err := os.ReadFile(filepath.Join(leaf, name))
+		if err != nil || strings.TrimSpace(string(got)) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
 // The parent's controller distribution can be lost with an idle stop. Preparing the record's
 // own parent again before a start is what lets the runtime create a leaf with the controllers.
 func TestYoukiRepreparesTheBudgetParentBeforeAStart(t *testing.T) {

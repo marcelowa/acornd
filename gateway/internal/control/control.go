@@ -108,7 +108,10 @@ type WorkspaceState struct {
 	Kind    string   `json:"kind,omitempty"`
 	Members []Member `json:"members,omitempty"`
 	Image   string   `json:"image,omitempty"`
-	Network string   `json:"network,omitempty"`
+	// Memory and CPUs are the sandbox's resource limits; empty/zero means no limit.
+	Memory  string `json:"memory,omitempty"`
+	CPUs    int    `json:"cpus,omitempty"`
+	Network string `json:"network,omitempty"`
 	// Private is whether this workspace's sandbox may reach private networks as this machine.
 	Private bool `json:"private,omitempty"`
 	// KeepAlive is whether this workspace's sandbox is exempt from idle eviction.
@@ -144,6 +147,8 @@ func workspaceStateOf(workspace Workspace, running bool) WorkspaceState {
 		Personal: workspace.Personal(),
 		Kind:     workspace.Kind,
 		Members:  workspace.Members,
+		Memory:   workspace.Memory,
+		CPUs:     workspace.CPUs,
 		Running:  running,
 	}
 }

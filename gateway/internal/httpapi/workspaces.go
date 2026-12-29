@@ -27,6 +27,10 @@ type workspaceBody struct {
 	Path  *string `json:"path"`
 	// Image is the root filesystem the sandbox boots from.
 	Image *string `json:"image"`
+	// Memory is the sandbox's memory limit, e.g. "4G". Empty means no limit.
+	Memory *string `json:"memory"`
+	// CPUs is the sandbox's CPU limit in whole CPUs. Zero means no limit.
+	CPUs *int `json:"cpus"`
 	// Network is "on" or "off", for a workspace whose tools should reach the network at all.
 	Network *string `json:"network"`
 	// Private lets the sandbox reach private networks as this machine: its LAN, link-local
@@ -61,6 +65,10 @@ func (b workspaceBody) refusal() string {
 		// Named, never defaulted: a workspace that asked for a sandbox and got another engine
 		// would be a security change nobody chose.
 		return "sandbox engine is one of " + strings.Join(control.EngineNames(), ", ")
+	case b.Memory != nil && !control.ValidMemory(*b.Memory):
+		return "memory must be a size such as 256M or 4G, or empty for no limit"
+	case b.CPUs != nil && !control.ValidCPUs(*b.CPUs):
+		return "cpus must be a positive whole number, or 0 for no limit"
 	}
 	return ""
 }
@@ -70,6 +78,12 @@ func (b workspaceBody) refusal() string {
 func (b workspaceBody) apply(workspace control.Workspace) control.Workspace {
 	if b.Image != nil {
 		workspace.Image = *b.Image
+	}
+	if b.Memory != nil {
+		workspace.Memory = strings.TrimSpace(*b.Memory)
+	}
+	if b.CPUs != nil {
+		workspace.CPUs = *b.CPUs
 	}
 	if b.Network != nil {
 		workspace.Network = *b.Network

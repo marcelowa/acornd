@@ -193,7 +193,7 @@ workspace refuses its tools, and `acornd doctor` says what each engine is missin
 |---|---|---|
 | `microsandbox` | One microVM (a small virtual machine) per workspace. The strongest boundary. | A hypervisor: `/dev/kvm` on Linux, the system hypervisor on macOS. It fetches a 72 MB engine on first use. |
 | `bwrap` | The workspace's own image in one long-lived bubblewrap sandbox, over a shared image base. Beta. | Linux, bubblewrap **0.12.0 or newer** (acornd pins and tests 0.13.1; Ubuntu 26.04 needs a newer build), a user namespace, and pasta for its network: `apt install bubblewrap passt`. No KVM. On Ubuntu 26.04 and later, pasta's AppArmor profile has to be off, which `acornd setup` does. |
-| `youki` | The workspace's own image in an OCI container, over a shared image base, with a policy file, a cgroup budget and secrets through the gateway's proxy. Selectable per workspace; not a default yet. | Linux, a user namespace, pasta for its network, and a cgroup v2 the *gateway* runs in and that systemd delegates — a user unit or `systemd-run --user --scope`. Started from a desktop login session the sandbox still runs, but its budget cannot bind: the kernel moves a process only inside a delegated subtree, and a session scope is not one. No root needed either way. It fetches an 8.3 MB runtime on first use, and the chooser offers it before that. |
+| `youki` | The workspace's own image in an OCI container, over a shared image base, with a policy file, an optional cgroup budget and secrets through the gateway's proxy. Selectable per workspace; not a default yet. | Linux, a user namespace, pasta for its network, and a cgroup v2 the *gateway* runs in and that systemd delegates — a user unit or `systemd-run --user --scope`. Started from a desktop login session the sandbox still runs, but its budget cannot bind: the kernel moves a process only inside a delegated subtree, and a session scope is not one. No root needed either way. It fetches an 8.3 MB runtime on first use, and the chooser offers it before that. |
 
 - The workspace folder is mounted read-write at its own path. The global resource folders
   (`~/.agents`, the install's agents, skills, prompts, commands) are read-only at their own paths.
@@ -209,10 +209,15 @@ workspace refuses its tools, and `acornd doctor` says what each engine is missin
   a workspace pays only for what it changes. A machine that cannot overlay gets a copy instead.
   A command costs about 1.1 ms. The overlay works rootless when the kernel allows user namespaces.
 - A youki workspace has a policy file: capabilities, devices, rlimits and read-only/masked paths
-  are stated in its OCI config, `memory`/`cpus` are a cgroup budget, and a secret reaches an API
-  through the proxy without the guest holding the value. Its root is an overlay over the shared
-  image base too, mounted in a private namespace before the runtime creates its devices, and it
-  works rootless when the kernel allows a user namespace.
+  are stated in its OCI config, `memory`/`cpus` are an optional cgroup budget (unlimited by
+  default), and a secret reaches an API through the proxy without the guest holding the value.
+  Its root is an overlay over the shared image base too, mounted in a private namespace before
+  the runtime creates its devices, and it works rootless when the kernel allows a user namespace.
+- CPU and memory limits are off by default. Set them per workspace with `workspace add --memory 4G
+  --cpus 2` or update the record with `{"memory": "4G", "cpus": 2}`; `{"memory": "", "cpus": 0}`
+  restores unlimited. Youki caps its cgroup, bwrap uses a systemd user scope only when a limit is
+  set, and microsandbox keeps its fixed 2 CPU / 2 GB guest size when unset. A limit applies at
+  the sandbox's next start.
 - A bwrap workspace can run another acornd with its own sandbox and network. It needs `/dev/kvm`
   and `/dev/net/tun` from the machine, and a workspace can withdraw those with `--no-devices`.
 - A workspace can run a hypervisor inside its sandbox when the machine allows it. `--no-vm-nesting`
@@ -226,6 +231,7 @@ workspace refuses its tools, and `acornd doctor` says what each engine is missin
 ```bash
 acornd workspace add demo ~/work/demo --sandbox bwrap
 acornd workspace add daemons ~/work/daemons --keep-alive   # a workspace that runs things
+acornd workspace add build ~/work/build --sandbox youki --memory 4G --cpus 2
 acornd workspace list                                      # the engine is a column
 ```
 

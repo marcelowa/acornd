@@ -57,6 +57,12 @@ type Workspace struct {
 	// ours. Empty means the default, and changing it takes effect at the next sandbox
 	// because the running one is where the workspace's dependencies live.
 	Image string `json:"image,omitempty"`
+	// Memory is the sandbox's memory limit, e.g. "4G". Empty means no limit. A change takes
+	// effect at the next sandbox because the running one keeps the budget it booted with.
+	Memory string `json:"memory,omitempty"`
+	// CPUs is the sandbox's CPU limit in whole CPUs. Zero means no limit. Like Memory, a
+	// change takes effect at the next sandbox.
+	CPUs int `json:"cpus,omitempty"`
 	// Network is whether the sandbox may reach the network: "on", "off", or empty for the
 	// default, which is on. A string rather than a bool so that "not set" is expressible —
 	// and so an allowlist can be added later without a migration.
@@ -134,6 +140,8 @@ func (w Workspace) SandboxPolicy(dataDir, userHome string) sandbox.Policy {
 	}
 	policy := sandbox.Policy{
 		Image:            w.Image,
+		CPUs:             w.CPUs,
+		Memory:           strings.TrimSpace(w.Memory),
 		Workspace:        w.Path,
 		Egress:           w.Network != NetworkOff,
 		PrivateEgress:    w.Private,
@@ -162,6 +170,18 @@ func ValidNetwork(value string) bool {
 // how the two drift apart.
 func ValidEngine(name string) bool { return sandbox.ValidEngine(name) }
 
+// ValidMemory reports whether a memory value is a size this build can enforce. Empty means no
+// limit; anything else must parse as a memory size, because a limit nobody can read is not a
+// limit the engine can honor.
+func ValidMemory(value string) bool {
+	_, err := sandbox.ParseMemoryBytes(value)
+	return err == nil
+}
+
+// ValidCPUs reports whether a CPU count is a limit this build can enforce. Zero means no limit;
+// a negative count is refused rather than treated as no cap.
+func ValidCPUs(value int) bool { return value >= 0 }
+
 // EngineNames is the list a refusal quotes, in the order the interface offers the choices: the
 // host engine is not in it unless this install was told to have one.
 func EngineNames() []string { return sandbox.ChoosableEngines() }
@@ -187,6 +207,8 @@ func Views(list []Workspace, progress func(string) Progress) []WorkspaceState {
 			Kind:             workspace.Kind,
 			Members:          workspace.Members,
 			Image:            workspace.Image,
+			Memory:           workspace.Memory,
+			CPUs:             workspace.CPUs,
 			Network:          workspace.Network,
 			Private:          workspace.Private,
 			KeepAlive:        workspace.KeepAlive,
@@ -682,10 +704,10 @@ func (w *Workspaces) adopt(workspace Workspace) (Workspace, *Control, bool, erro
 	// process. Restarting here is what makes a move mean something immediately instead of at the
 	// next idle eviction. A grant is built into the sandbox at creation, so it needs a new one —
 	// and withdrawing it is a downgrade that waits for nothing.
-	privateChanged := control != nil && existing.Private != workspace.Private
-	devicesChanged := control != nil && disabled(existing.DisableDevices) != disabled(workspace.DisableDevices)
-	rebuilt := privateChanged || devicesChanged
-	restart := control != nil && (existing.Path != workspace.Path || rebuilt)
+	rebuilt, restart := false, false
+	if control != nil {
+		rebuilt, restart = updateNeedsRestart(existing, workspace)
+	}
 	if restart {
 		delete(w.controls, workspace.Name)
 	}
@@ -697,6 +719,15 @@ func (w *Workspaces) adopt(workspace Workspace) (Workspace, *Control, bool, erro
 		control.SetWorkspace(workspace)
 	}
 	return existing, control, rebuilt, nil
+}
+
+// updateNeedsRestart says what an edit to a running workspace requires: a new sandbox because
+// a grant is baked into its creation, or a worker restart so the next sandbox start reads the
+// new folder, limits, or grant.
+func updateNeedsRestart(existing, workspace Workspace) (rebuilt, restart bool) {
+	rebuilt = existing.Private != workspace.Private || disabled(existing.DisableDevices) != disabled(workspace.DisableDevices)
+	limits := existing.CPUs != workspace.CPUs || strings.TrimSpace(existing.Memory) != strings.TrimSpace(workspace.Memory)
+	return rebuilt, existing.Path != workspace.Path || rebuilt || limits
 }
 
 // disabled is a workspace's opt-out as a boolean: absent and false mean the same thing.
@@ -1298,6 +1329,9 @@ func validateWorkspace(workspace Workspace) error {
 	}
 	if !sandbox.ValidEngine(workspace.Engine) {
 		return fmt.Errorf("workspace %q names an unknown sandbox engine %q (choose one of %s)", workspace.Name, workspace.Engine, strings.Join(sandbox.ChoosableEngines(), ", "))
+	}
+	if err := sandbox.ValidateLimits(workspace.CPUs, workspace.Memory); err != nil {
+		return fmt.Errorf("workspace %q: %w", workspace.Name, err)
 	}
 	return nil
 }

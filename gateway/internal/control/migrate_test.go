@@ -144,6 +144,32 @@ func TestAWorkspaceUpdateRebuildsTheSandboxWhenDevicesChange(t *testing.T) {
 	}
 }
 
+// Changing a resource limit stops the worker so the next start builds the sandbox with the
+// new cgroup or scope; the sandbox disk stays because the limit is not baked into it.
+func TestAWorkspaceUpdateRestartsWhenLimitsChange(t *testing.T) {
+	workspaces := NewWorkspaces(WorkspacesOptions{DataDir: t.TempDir(), WorkspacesDir: t.TempDir()})
+	first := Workspace{Name: "w", Path: t.TempDir()}
+	workspaces.registry["w"] = first
+	worker := newFakeWorker()
+	control := controlWithWorker(t, worker)
+	control.opts.Workspace = first
+	workspaces.controls["w"] = control
+
+	updated := first
+	updated.Memory = "512M"
+	updated.CPUs = 2
+	if err := workspaces.Update(updated); err != nil {
+		t.Fatal(err)
+	}
+	if control.WorkerUp() {
+		t.Error("a resource limit change should stop the worker whose sandbox had no limit")
+	}
+	got := workspaces.registry["w"]
+	if got.Memory != "512M" || got.CPUs != 2 {
+		t.Errorf("the registry should keep the limits, has memory %q cpus %d", got.Memory, got.CPUs)
+	}
+}
+
 // Updating a workspace that is not registered is refused rather than created: a create through the
 // update path would skip the folder checks that creating does.
 func TestUpdatingAWorkspaceThatIsNotThereIsRefused(t *testing.T) {

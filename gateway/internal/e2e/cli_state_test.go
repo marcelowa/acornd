@@ -109,6 +109,8 @@ func TestAddingAWorkspaceChecksItsChoices(t *testing.T) {
 	}{
 		{"an engine that does not exist", []string{"--sandbox", "qemu"}, "--sandbox is one of"},
 		{"egress nobody understands", []string{"--egress", "maybe"}, "egress"},
+		{"a memory size nobody understands", []string{"--memory", "lots"}, "memory"},
+		{"a negative CPU count", []string{"--cpus", "-1"}, "cpus"},
 	}
 	for _, one := range refusals {
 		args := append([]string{"workspace", "add", "demo", folder, "--data-dir", dir}, one.flags...)
@@ -134,6 +136,38 @@ func TestAddingAWorkspaceChecksItsChoices(t *testing.T) {
 	}
 	if !strings.Contains(out, "host") || !strings.Contains(out, "off") {
 		t.Errorf("the answer should say the engine and the egress:\n%s", out)
+	}
+
+	// Resource limits are optional flags on the same command and are stored on the record.
+	if _, stderr, code = cli(t, dir, "", "workspace", "add", "bounded", folder, "--sandbox", "host", "--memory", "512M", "--cpus", "2", "--data-dir", dir); code != 0 {
+		t.Fatalf("workspace add with limits: exit %d\n%s", code, stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "workspaces.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry struct {
+		Workspaces []struct {
+			Name   string `json:"name"`
+			Memory string `json:"memory"`
+			CPUs   int    `json:"cpus"`
+		} `json:"workspaces"`
+	}
+	if err := json.Unmarshal(raw, &registry); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, workspace := range registry.Workspaces {
+		if workspace.Name != "bounded" {
+			continue
+		}
+		found = true
+		if workspace.Memory != "512M" || workspace.CPUs != 2 {
+			t.Errorf("recorded limits = %q / %d, want 512M / 2", workspace.Memory, workspace.CPUs)
+		}
+	}
+	if !found {
+		t.Error("the bounded workspace is missing from the registry")
 	}
 }
 

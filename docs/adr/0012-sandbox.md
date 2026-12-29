@@ -2,6 +2,8 @@
 
 Status: accepted, engine verified on Linux/KVM, built
 Date: 2026-10-06
+Amended: 2026-12-29 — resource limits are opt-in and unlimited by default; the 2 CPU / 2 GB
+policy shown below is an example, not a default. See [ADR 0047](0047-workspace-resource-limits.md).
 
 ## The decision
 

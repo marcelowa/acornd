@@ -1,7 +1,9 @@
 package control
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,6 +77,64 @@ func TestAWorkspaceBecomesThePolicyItAskedFor(t *testing.T) {
 	}
 	if base.SandboxPolicy(t.TempDir(), t.TempDir()).DisableVMNesting {
 		t.Error("an unmentioned setting must not disable nesting")
+	}
+}
+
+// A workspace with no limits reaches the policy with no limits, and one with explicit limits
+// carries them through unchanged. The record serialises both fields only when set.
+func TestWorkspaceResourceLimitsReachThePolicy(t *testing.T) {
+	plain := Workspace{Name: "w", Path: "/work/w"}
+	policy := plain.SandboxPolicy("/home", "/users/u")
+	if policy.CPUs != 0 || policy.Memory != "" {
+		t.Fatalf("an unset workspace should have no limits, got cpus %d memory %q", policy.CPUs, policy.Memory)
+	}
+	bounded := Workspace{Name: "w", Path: "/work/w", CPUs: 4, Memory: " 512M "}
+	policy = bounded.SandboxPolicy("/home", "/users/u")
+	if policy.CPUs != 4 || policy.Memory != "512M" {
+		t.Fatalf("workspace limits should reach the policy, got cpus %d memory %q", policy.CPUs, policy.Memory)
+	}
+
+	raw, err := json.Marshal(bounded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"memory":" 512M "`, `"cpus":4`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("workspace JSON should carry %s: %s", want, raw)
+		}
+	}
+	raw, err = json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"memory"`) || strings.Contains(string(raw), `"cpus"`) {
+		t.Errorf("unset limits should stay out of the workspace JSON: %s", raw)
+	}
+}
+
+func TestWorkspaceLimitsAreValidatedBeforeRecording(t *testing.T) {
+	workspace := Workspace{Name: "w", Path: t.TempDir()}
+	if err := validateWorkspace(workspace); err != nil {
+		t.Fatalf("unset limits should be valid: %v", err)
+	}
+	workspace.Memory = "512M"
+	workspace.CPUs = 2
+	if err := validateWorkspace(workspace); err != nil {
+		t.Fatalf("explicit limits should be valid: %v", err)
+	}
+	for _, one := range []struct {
+		memory string
+		cpus   int
+		says   string
+	}{
+		{"huge", 0, "memory"},
+		{"0", 0, "memory"},
+		{"", -1, "cpus"},
+	} {
+		bad := Workspace{Name: "w", Path: workspace.Path, Memory: one.memory, CPUs: one.cpus}
+		if err := validateWorkspace(bad); err == nil || !strings.Contains(err.Error(), one.says) {
+			t.Errorf("memory %q cpus %d should be refused naming %q: %v", one.memory, one.cpus, one.says, err)
+		}
 	}
 }
 

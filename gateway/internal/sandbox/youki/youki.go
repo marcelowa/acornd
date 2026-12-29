@@ -803,14 +803,28 @@ func (y *Youki) enforceBudget(config youkiConfig, supervisorPID int) error {
 	if err := writeCPUMax(dir, config.CPUs); err != nil {
 		return err
 	}
-	// Swap is capped at zero: with swap available a 400 MB allocation in a 256 M workspace
-	// can land in swap and survive (ADR 0023 measured it with a systemd MemoryMax).
-	swap := filepath.Join(dir, "memory.swap.max")
-	if err := os.WriteFile(swap, []byte("0"), 0o644); err != nil {
+	return writeSwapMax(dir, config.Memory)
+}
+
+// writeSwapMax caps swap at zero when a memory limit is set. With swap available a 400 MB
+// allocation in a 256 M workspace can land in swap and survive (ADR 0023 measured it with a
+// systemd MemoryMax). Without a memory limit the cgroup keeps the machine's unlimited swap.
+func writeSwapMax(dir, memory string) error {
+	want := "max"
+	if strings.TrimSpace(memory) != "" {
+		want = "0"
+	}
+	path := filepath.Join(dir, "memory.swap.max")
+	if current, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(current)) == want {
+		return nil
+	}
+	if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("the sandbox's swap limit at %s: %w", swap, err)
+			return fmt.Errorf("the sandbox's swap limit at %s: %w", path, err)
 		}
-		log.Printf("sandbox youki: %s has no memory.swap.max; the memory limit applies without the swap belt", dir)
+		if want != "max" {
+			log.Printf("sandbox youki: %s has no memory.swap.max; the memory limit applies without the swap belt", dir)
+		}
 	}
 	return nil
 }
@@ -1068,10 +1082,10 @@ func (y *Youki) SecretsChanged(context.Context, string, []sandbox.Secret) (sandb
 	return sandbox.SecretChange{}, nil
 }
 
-// RestartRequired reports whether the running sandbox's pasta argv already carries the secrets
-// proxy this policy needs. pasta's forward and the CA bundle are baked into the container's boot,
-// so a sandbox that booted without them cannot be given them by refreshing the record: every
-// command would be handed a proxy URL that nothing forwards, which reads as connection refused.
+// RestartRequired reports whether the running sandbox's boot or cgroup already has what this
+// policy needs. pasta's forward and the CA bundle are baked into the container's boot, and the
+// cgroup limits are written when the sandbox starts; a running sandbox keeps the limits it
+// booted with until it is stopped and started again.
 func (y *Youki) RestartRequired(_ context.Context, policy sandbox.Policy) (bool, error) {
 	running, err := y.readConfig(sandbox.Name(policy.Workspace))
 	if err != nil {
@@ -1079,6 +1093,9 @@ func (y *Youki) RestartRequired(_ context.Context, policy sandbox.Policy) (bool,
 			return false, nil
 		}
 		return false, err
+	}
+	if strings.TrimSpace(running.Memory) != strings.TrimSpace(policy.Memory) || running.CPUs != policy.CPUs {
+		return true, nil
 	}
 	return sandbox.ProxyNeedsRestart(running.SecretProxy, policy.SecretProxy), nil
 }
@@ -1463,16 +1480,20 @@ func hasSocket(pid int, link string) bool {
 	return false
 }
 
-// writeMemoryMax writes the policy's memory limit. The runtime does not write it on create, and
-// a leaf created by an idle stop or an adopted container can be missing it.
+// writeMemoryMax writes the policy's memory limit, or "max" when the workspace has none. The
+// runtime does not write it on create, and a leaf created by an idle stop or an adopted
+// container can be missing it or still carry an earlier limit.
 func writeMemoryMax(dir, value string) error {
-	limit, err := parseMemoryBytes(value)
+	limit, err := sandbox.ParseMemoryBytes(value)
 	if err != nil {
 		return fmt.Errorf("the sandbox's memory limit %q: %w", value, err)
 	}
+	want := "max"
+	if limit > 0 {
+		want = strconv.FormatInt(limit, 10)
+	}
 	path := filepath.Join(dir, "memory.max")
 	current, _ := os.ReadFile(path)
-	want := strconv.FormatInt(limit, 10)
 	if strings.TrimSpace(string(current)) == want {
 		return nil
 	}
@@ -1482,14 +1503,15 @@ func writeMemoryMax(dir, value string) error {
 	return nil
 }
 
-// writeCPUMax writes the policy's CPU quota, in the cgroup's quota/period form.
+// writeCPUMax writes the policy's CPU quota, in the cgroup's quota/period form, or "max" when
+// the workspace has no CPU limit.
 func writeCPUMax(dir string, cpus int) error {
-	if cpus <= 0 {
-		return nil
+	want := "max"
+	if cpus > 0 {
+		want = fmt.Sprintf("%d %d", cpus*100000, 100000)
 	}
 	path := filepath.Join(dir, "cpu.max")
 	current, _ := os.ReadFile(path)
-	want := fmt.Sprintf("%d %d", cpus*100000, 100000)
 	if strings.TrimSpace(string(current)) == want {
 		return nil
 	}
