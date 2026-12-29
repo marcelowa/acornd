@@ -206,8 +206,10 @@ func sandboxReports(dataDir, defaultEngine string) []engineReport {
 		}
 		// Doctor must give the same answer a start would: an installed binary that cannot run on
 		// this machine (an old bubblewrap, a missing /dev/kvm, a refused namespace) is unavailable,
-		// not ready with its version printed on the row.
-		if report.Installed && report.Problem == "" {
+		// not ready with its version printed on the row. A probe that writes the host is skipped:
+		// youki's Usable creates its cgroup slice and enables controllers, and doctor changes
+		// nothing.
+		if report.Installed && report.Problem == "" && name != "youki" {
 			if err := manager.Driver().Usable(); err != nil {
 				report.Problem = err.Error()
 			}
