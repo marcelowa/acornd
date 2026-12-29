@@ -306,6 +306,10 @@ type bwrapConfig struct {
 	// IdleTimeout stops a sandbox nothing has run in for a while. It is the same policy value the
 	// microVM engine is given, so both engines answer the question the same way.
 	IdleTimeout string `json:"idleTimeout"`
+	// CPUs and Memory are the workspace's resource limits. Zero or empty means no limit; when
+	// set, the sandbox runs inside a systemd scope with these properties.
+	CPUs   int    `json:"cpus,omitempty"`
+	Memory string `json:"memory,omitempty"`
 	// SecretProxy is where this sandbox's commands send a placeholder: the credential for
 	// HTTPS_PROXY, the trust bundle, and the port pasta forwards. Absent when the workspace has
 	// no secrets, and then the argv forwards nothing.
@@ -343,6 +347,25 @@ func sandboxProcessEnv(config bwrapConfig) []string {
 	return []string{"PATH=" + sandbox.ProcessPath, "HOME=" + home, "LANG=C.UTF-8"}
 }
 
+// processEnv is sandboxProcessEnv plus the user-manager coordinates systemd-run needs when a
+// workspace has a limit. bubblewrap still clears the environment for the sandbox's own processes.
+func processEnv(config bwrapConfig) []string {
+	env := sandboxProcessEnv(config)
+	if !hasLimits(config) {
+		return env
+	}
+	for _, key := range []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+		if value := os.Getenv(key); value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+func hasLimits(config bwrapConfig) bool {
+	return config.CPUs > 0 || strings.TrimSpace(config.Memory) != ""
+}
+
 // Create resolves the policy into a config and the workspace's images, then boots it: control's
 // policy is "ensure created, then ensure running", and a sandbox that is created but not running
 // is a workspace whose tools do not work.
@@ -377,13 +400,21 @@ func (b *Bwrap) RestartRequired(_ context.Context, policy sandbox.Policy) (bool,
 		}
 		return false, err
 	}
+	if running.CPUs != policy.CPUs || strings.TrimSpace(running.Memory) != strings.TrimSpace(policy.Memory) {
+		return true, nil
+	}
 	return sandbox.ProxyNeedsRestart(running.SecretProxy, policy.SecretProxy), nil
 }
 
 // writeConfig is Create without the boot: what the workspace runs under, written where a person
 // can read it and the sandbox can be started from it later.
 // validatePolicy refuses a policy before anything is created for it.
-func (b *Bwrap) validatePolicy(policy sandbox.Policy) error { return sandbox.ValidateWorkspace(policy) }
+func (b *Bwrap) validatePolicy(policy sandbox.Policy) error {
+	if err := sandbox.ValidateWorkspace(policy); err != nil {
+		return err
+	}
+	return sandbox.ValidateLimits(policy.CPUs, policy.Memory)
+}
 
 // supervisorPaths is everything the supervisor needs to exist before it can run: this binary to
 // be, bubblewrap on the machine, and sockets short enough for a Unix path.
@@ -455,7 +486,7 @@ func (b *Bwrap) network(policy sandbox.Policy) (sandbox.SandboxNetwork, string, 
 	return network, resolvConf, nil
 }
 
-func (b *Bwrap) writeConfig(policy sandbox.Policy, dir string) (bwrapConfig, error) {
+func (b *Bwrap) writeConfig(policy sandbox.Policy, _ string) (bwrapConfig, error) {
 	if err := b.validatePolicy(policy); err != nil {
 		return bwrapConfig{}, err
 	}
@@ -506,6 +537,8 @@ func (b *Bwrap) writeConfig(policy sandbox.Policy, dir string) (bwrapConfig, err
 		Run:         supervisor.run,
 		GuestRun:    sandbox.GuestRunDir,
 		IdleTimeout: sandbox.IdleTimeoutOrDefault(policy.IdleTimeout),
+		CPUs:        policy.CPUs,
+		Memory:      strings.TrimSpace(policy.Memory),
 		SecretProxy: secretProxy,
 		Devices:     policy.Devices,
 		Nested:      nested,
@@ -517,8 +550,6 @@ func (b *Bwrap) writeConfig(policy sandbox.Policy, dir string) (bwrapConfig, err
 		DisableNesting: policy.DisableVMNesting,
 		Beta:           "one sandbox per workspace, held by this binary as its first process",
 	}
-	// A directory the workspace may be created under, kept for the person who reads it.
-	_ = dir
 	return config, b.saveConfig(sandbox.Name(policy.Workspace), config)
 }
 
@@ -566,7 +597,7 @@ func (b *Bwrap) Start(ctx context.Context, name string, _ []sandbox.Secret) erro
 	// Its own environment, and only that: the sandbox's first process reads flags. What it inherited
 	// instead was everything acornd was started with, readable from inside at
 	// /proc/<pid>/environ — a workspace is not a place to keep the machine's credentials.
-	command.Env = sandboxProcessEnv(config)
+	command.Env = processEnv(config)
 	// Its own session: the sandbox outlives the gateway that started it, so that a restart can
 	// adopt it instead of killing what the workspace was running.
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -841,12 +872,25 @@ func (b *Bwrap) shutdown(socket string) {
 }
 
 // bootArgv is the command that brings the sandbox up: pasta in front when the workspace has
-// egress, then bubblewrap with the mounts, then this binary as the sandbox's first process.
+// egress, then bubblewrap with the mounts, then this binary as the sandbox's first process. A
+// workspace with a CPU or memory limit wraps that in a systemd user scope carrying the limits,
+// because bubblewrap has no cgroups of its own. No limit means no wrapper and no cap.
 func (b *Bwrap) bootArgv(config bwrapConfig) ([]string, error) {
 	bwrapArgv, err := b.sandboxArgv(config)
 	if err != nil {
 		return nil, err
 	}
+	argv, err := b.networkBootArgv(config, bwrapArgv)
+	if err != nil {
+		return nil, err
+	}
+	if !hasLimits(config) {
+		return argv, nil
+	}
+	return b.budgetArgv(config, argv)
+}
+
+func (b *Bwrap) networkBootArgv(config bwrapConfig, bwrapArgv []string) ([]string, error) {
 	if config.Network.Mode != "pasta" {
 		return bwrapArgv, nil
 	}
@@ -896,6 +940,29 @@ func (b *Bwrap) bootArgv(config bwrapConfig) ([]string, error) {
 	argv = append(argv, "-I", sandbox.SandboxInterface, "-a", address, "-n", prefix, "-g", config.Network.Gateway, "--")
 	argv = append(argv, configure...)
 	return append(argv, bwrapArgv...), nil
+}
+
+// budgetArgv runs the sandbox inside a systemd user scope with the workspace's limits. The
+// scope covers pasta, bubblewrap and every command, so a workspace limit bounds the whole
+// tree. systemd is required only when a limit is set; the unlimited default never wraps.
+func (b *Bwrap) budgetArgv(config bwrapConfig, argv []string) ([]string, error) {
+	systemdRun, err := b.look("systemd-run")
+	if err != nil {
+		return nil, fmt.Errorf("%w: a bwrap workspace CPU or memory limit needs systemd-run (a systemd user manager): %w", sandbox.ErrUnavailable, err)
+	}
+	args := []string{systemdRun, "--user", "--scope", "--quiet", "--collect"}
+	if strings.TrimSpace(config.Memory) != "" {
+		limit, err := sandbox.ParseMemoryBytes(config.Memory)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--property", fmt.Sprintf("MemoryMax=%d", limit), "--property", "MemorySwapMax=0")
+	}
+	if config.CPUs > 0 {
+		args = append(args, "--property", fmt.Sprintf("CPUQuota=%d%%", config.CPUs*100))
+	}
+	args = append(args, "--")
+	return append(args, argv...), nil
 }
 
 // deviceArgs gives a sandbox the host devices and the capabilities nested engines need. A

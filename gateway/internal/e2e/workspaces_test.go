@@ -100,6 +100,56 @@ func TestWorkspaceCreationTakesANameAndRefusesAPath(t *testing.T) {
 	}
 }
 
+// Workspace resource limits are opt-in and per workspace: absent means unlimited, a create
+// or update records an explicit limit, and clearing it restores unlimited. Invalid values
+// are refused before anything is stored.
+func TestWorkspaceResourceLimitsAreStoredAndCleared(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	s := start(t)
+	c := s.client()
+
+	created := c.createWorkspaceWith("limited", map[string]any{"memory": "512M", "cpus": 2})
+	found := false
+	for _, workspace := range created.Workspaces {
+		if workspace.Name != "limited" {
+			continue
+		}
+		found = true
+		if workspace.Memory != "512M" || workspace.CPUs != 2 {
+			t.Errorf("created workspace limits = %q / %d, want 512M / 2", workspace.Memory, workspace.CPUs)
+		}
+	}
+	if !found {
+		t.Fatal("the created workspace is missing from the listing")
+	}
+	// A workspace with no limits reports none.
+	if got := c.state("personal"); got.Workspace.Memory != "" || got.Workspace.CPUs != 0 {
+		t.Errorf("an unset workspace should have no limits, got %q / %d", got.Workspace.Memory, got.Workspace.CPUs)
+	}
+
+	c.post("/api/workspaces/limited/update", map[string]any{"memory": "", "cpus": 0}, nil)
+	cleared := c.state("limited").Workspace
+	if cleared.Memory != "" || cleared.CPUs != 0 {
+		t.Errorf("clearing limits should restore unlimited, got %q / %d", cleared.Memory, cleared.CPUs)
+	}
+
+	for _, one := range []struct {
+		body map[string]any
+		says string
+	}{
+		{map[string]any{"memory": "lots"}, "memory"},
+		{map[string]any{"cpus": -1}, "cpus"},
+	} {
+		status, body := c.postStatus("/api/workspaces/limited/update", one.body)
+		if status != http.StatusBadRequest {
+			t.Errorf("%v: status %d, want 400 (%s)", one.body, status, body)
+		} else if !strings.Contains(body, one.says) {
+			t.Errorf("%v: refusal should name %q: %q", one.body, one.says, body)
+		}
+	}
+}
+
 // Removing a workspace forgets it. It never deletes the folder or the history, and the
 // general one cannot be removed at all.
 func TestRemovingAWorkspaceKeepsItsFolderAndHistory(t *testing.T) {

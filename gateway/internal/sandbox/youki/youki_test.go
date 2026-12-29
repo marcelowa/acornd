@@ -271,6 +271,41 @@ func TestYoukiPrepareWritesTheRecordAndTheOCIConfiguration(t *testing.T) {
 	}
 }
 
+// A workspace that names no limits records none, so the cgroup writer leaves the sandbox
+// uncapped instead of inheriting an old 2 CPU / 2 GB default from the gateway.
+func TestYoukiPrepareRecordsNoLimitsByDefault(t *testing.T) {
+	driver, _ := testYouki(t, t.TempDir())
+	workspace := t.TempDir()
+	if err := driver.Prepare(context.Background(), sandbox.Policy{Workspace: workspace}, t.TempDir()); err != nil {
+		t.Fatalf("prepare: %v", err)
+	}
+	config, err := driver.readConfig(sandbox.Name(workspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.CPUs != 0 || config.Memory != "" {
+		t.Fatalf("unset policy should record no limits, got cpus %d memory %q", config.CPUs, config.Memory)
+	}
+}
+
+// Limits are baked into the running cgroup, so changing them means the sandbox must restart.
+func TestYoukiRestartRequiredWhenLimitsChange(t *testing.T) {
+	driver, _ := testYouki(t, t.TempDir())
+	workspace := t.TempDir()
+	if err := driver.Prepare(context.Background(), sandbox.Policy{Workspace: workspace}, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if restart, err := driver.RestartRequired(context.Background(), sandbox.Policy{Workspace: workspace}); err != nil || restart {
+		t.Fatalf("same unlimited policy should not restart: %v %v", restart, err)
+	}
+	if restart, err := driver.RestartRequired(context.Background(), sandbox.Policy{Workspace: workspace, Memory: "512M"}); err != nil || !restart {
+		t.Fatalf("a new memory limit should restart: %v %v", restart, err)
+	}
+	if restart, err := driver.RestartRequired(context.Background(), sandbox.Policy{Workspace: workspace, CPUs: 2}); err != nil || !restart {
+		t.Fatalf("a new CPU limit should restart: %v %v", restart, err)
+	}
+}
+
 func TestYoukiPrepareNamesWhatEgressNeeds(t *testing.T) {
 	driver, _ := testYouki(t, t.TempDir())
 	driver.look = func(name string) (string, error) {

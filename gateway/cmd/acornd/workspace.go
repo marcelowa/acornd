@@ -62,6 +62,8 @@ func workspaceAdd(argv []string) {
 	flags := flag.NewFlagSet("workspace add", flag.ContinueOnError)
 	dataDir := flags.String("data-dir", "", "the acornd folder")
 	image := flags.String("image", "", "sandbox image for this workspace, e.g. golang:1.24 (default: "+sandbox.DefaultImage+")")
+	memory := flags.String("memory", "", "memory limit for this workspace's sandbox, e.g. 4G (default: unlimited)")
+	cpus := flags.Int("cpus", 0, "CPU limit for this workspace's sandbox (default: unlimited)")
 	egress := flags.String("egress", "", `what the sandbox can reach: "public" (default), "private" (this machine's LAN and tailnet), or "off"`)
 	engine := flags.String("sandbox", "", "sandbox engine: microsandbox or bwrap (default: what this machine can run)")
 	keepAlive := flags.Bool("keep-alive", false, "keep this workspace's sandbox running when nobody is watching it (for daemons and cron jobs)")
@@ -72,7 +74,7 @@ func workspaceAdd(argv []string) {
 	// stops at the first positional. Splitting them is what makes
 	// `workspace add demo ~/work/demo --sandbox bwrap` mean what it says.
 	flagArgs, positional := splitFlags(argv, map[string]bool{
-		"data-dir": true, "image": true, "sandbox": true, "egress": true,
+		"data-dir": true, "image": true, "memory": true, "cpus": true, "sandbox": true, "egress": true,
 	})
 	if err := flags.Parse(flagArgs); err != nil {
 		os.Exit(2)
@@ -84,6 +86,10 @@ func workspaceAdd(argv []string) {
 	}
 	network, private, chosen, ok := addChoices(*egress, *engine)
 	if !ok {
+		os.Exit(2)
+	}
+	if err := sandbox.ValidateLimits(*cpus, *memory); err != nil {
+		fmt.Fprintf(os.Stderr, "acornd: %v\n", err)
 		os.Exit(2)
 	}
 	dir, err := resolveDataDir(*dataDir)
@@ -102,6 +108,8 @@ func workspaceAdd(argv []string) {
 		name:      name,
 		absolute:  absolute,
 		image:     *image,
+		memory:    strings.TrimSpace(*memory),
+		cpus:      *cpus,
 		engine:    chosen,
 		network:   network,
 		private:   private,
@@ -122,6 +130,8 @@ const addUsage = `usage: acornd workspace add <name> [folder] [flags]
   --sandbox ENGINE   microsandbox (needs a hypervisor) or bwrap (needs user namespaces);
                      default: what this machine can run
   --image IMAGE      the sandbox image (default: ` + sandbox.DefaultImage + `)
+  --memory SIZE      memory limit for the sandbox, e.g. 4G (default: unlimited)
+  --cpus COUNT       CPU limit for the sandbox in whole CPUs (default: unlimited)
   --egress WHERE     public (default), private (this machine's LAN and tailnet too), or off
   --keep-alive       keep the sandbox running when nobody is watching it
   --no-vm-nesting    refuse nesting inside the sandbox: no hypervisor, container, or user namespace
@@ -179,6 +189,8 @@ type addRecord struct {
 	name      string
 	absolute  string
 	image     string
+	memory    string
+	cpus      int
 	engine    string
 	network   string
 	private   bool
@@ -221,8 +233,9 @@ func recordWorkspace(dir string, record addRecord) (string, error) {
 		}
 		registry.Workspaces = append(registry.Workspaces, control.Workspace{
 			Name: record.name, Path: record.absolute, Title: record.name, Kind: control.KindRoom,
-			Image: record.image, Network: record.network, Engine: chosen, KeepAlive: record.keepAlive,
-			Private: record.private, DisableVMNesting: nesting, DisableDevices: devices,
+			Image: record.image, Memory: record.memory, CPUs: record.cpus, Network: record.network,
+			Engine: chosen, KeepAlive: record.keepAlive, Private: record.private,
+			DisableVMNesting: nesting, DisableDevices: devices,
 		})
 		return nil
 	})

@@ -84,7 +84,7 @@ func testBwrap(t *testing.T, dataDir string) (*Bwrap, *fakeBwrap) {
 		WithRunner(runner).
 		WithImageSource(sandboxtest.FakeImage).
 		WithDevicePaths("", "").
-		WithLookPath(func(string) (string, error) { return "/usr/bin/bwrap", nil })
+		WithLookPath(func(name string) (string, error) { return "/usr/bin/" + name, nil })
 	driver.pasta = func(string) error { return nil }
 	// The unit tests run on machines whose bubblewrap may not overlay; a test that is about
 	// the overlay sets this itself.
@@ -551,6 +551,125 @@ func TestBwrapSandboxArgvSharesPastaForEgress(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("boot argv should contain %q:\n%s", want, joined)
 		}
+	}
+}
+
+// A workspace limit is passed to systemd-run as a user scope around pasta, bubblewrap and the
+// supervisor. No limit keeps the old direct argv with no wrapper and no cap.
+func TestBwrapResourceLimitsWrapTheBootInASystemdScope(t *testing.T) {
+	driver, _ := testBwrap(t, t.TempDir())
+	config := bwrapConfig{
+		Workspace:   "/work/ws",
+		Rootfs:      "/state/ws/rootfs",
+		DataDir:     "/state/ws/home",
+		Bwrap:       "/usr/bin/bwrap",
+		Supervisor:  "/install/acornd",
+		Run:         "/state/ws/run",
+		GuestRun:    sandbox.GuestRunDir,
+		GuestSocket: sandbox.GuestSocketPath,
+		Network:     sandbox.SandboxNetwork{Mode: sandbox.NetworkOffName},
+	}
+	plain, err := driver.bootArgv(config)
+	if err != nil {
+		t.Fatalf("unlimited argv: %v", err)
+	}
+	if plain[0] != "/usr/bin/bwrap" || strings.Contains(strings.Join(plain, " "), "systemd-run") {
+		t.Fatalf("an unlimited workspace must not be wrapped in a scope: %v", plain)
+	}
+
+	config.Memory = "512M"
+	config.CPUs = 2
+	argv, err := driver.bootArgv(config)
+	if err != nil {
+		t.Fatalf("limited argv: %v", err)
+	}
+	joined := strings.Join(argv, " ")
+	if argv[0] != "/usr/bin/systemd-run" {
+		t.Fatalf("a limited workspace should boot through systemd-run: %v", argv)
+	}
+	for _, want := range []string{
+		"--user --scope", "--quiet", "--collect",
+		"--property MemoryMax=536870912", "--property MemorySwapMax=0",
+		"--property CPUQuota=200%",
+		"-- /usr/bin/bwrap",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("boot argv should contain %q: %s", want, joined)
+		}
+	}
+
+	// A CPU-only limit does not impose a memory cap or a swap belt.
+	onlyCPU := config
+	onlyCPU.Memory = ""
+	argv, err = driver.bootArgv(onlyCPU)
+	if err != nil {
+		t.Fatalf("cpu-only argv: %v", err)
+	}
+	joined = strings.Join(argv, " ")
+	if strings.Contains(joined, "MemoryMax") || strings.Contains(joined, "MemorySwapMax") {
+		t.Errorf("a CPU-only limit must not add memory properties: %s", joined)
+	}
+	if !strings.Contains(joined, "CPUQuota=200%") {
+		t.Errorf("CPU limit missing: %s", joined)
+	}
+}
+
+func TestBwrapResourceLimitWithoutSystemdRunIsRefused(t *testing.T) {
+	driver, _ := testBwrap(t, t.TempDir())
+	driver.look = func(name string) (string, error) {
+		if name == "systemd-run" {
+			return "", errors.New("not found")
+		}
+		return "/usr/bin/" + name, nil
+	}
+	config := bwrapConfig{
+		Bwrap:       "/usr/bin/bwrap",
+		Supervisor:  "/install/acornd",
+		GuestRun:    sandbox.GuestRunDir,
+		GuestSocket: sandbox.GuestSocketPath,
+		Memory:      "512M",
+	}
+	_, err := driver.bootArgv(config)
+	if !errors.Is(err, sandbox.ErrUnavailable) || !strings.Contains(err.Error(), "systemd-run") {
+		t.Fatalf("a limit without systemd-run should be refused by name: %v", err)
+	}
+}
+
+// The config records the two limits so the worker and a reader see what the sandbox may use,
+// and changing either one requires the running sandbox to restart with a new scope.
+func TestBwrapConfigRecordsLimitsAndRequiresARestartWhenTheyChange(t *testing.T) {
+	driver, _ := testBwrap(t, t.TempDir())
+	workspace := t.TempDir()
+	config, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Memory: "512M", CPUs: 3}, t.TempDir())
+	if err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if config.Memory != "512M" || config.CPUs != 3 {
+		t.Fatalf("config limits = %q / %d, want 512M / 3", config.Memory, config.CPUs)
+	}
+	same := sandbox.Policy{Workspace: workspace, Memory: "512M", CPUs: 3}
+	if restart, err := driver.RestartRequired(context.Background(), same); err != nil || restart {
+		t.Fatalf("same limits should not restart: %v %v", restart, err)
+	}
+	moreMemory := same
+	moreMemory.Memory = "1G"
+	if restart, err := driver.RestartRequired(context.Background(), moreMemory); err != nil || !restart {
+		t.Fatalf("a new memory limit should restart: %v %v", restart, err)
+	}
+	moreCPU := same
+	moreCPU.CPUs = 4
+	if restart, err := driver.RestartRequired(context.Background(), moreCPU); err != nil || !restart {
+		t.Fatalf("a new CPU limit should restart: %v %v", restart, err)
+	}
+	unlimited := sandbox.Policy{Workspace: workspace}
+	if restart, err := driver.RestartRequired(context.Background(), unlimited); err != nil || !restart {
+		t.Fatalf("clearing limits should restart: %v %v", restart, err)
+	}
+	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Memory: "not-a-size"}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("invalid memory should be refused before writing: %v", err)
+	}
+	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, CPUs: -1}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "cpus") {
+		t.Fatalf("negative CPUs should be refused before writing: %v", err)
 	}
 }
 

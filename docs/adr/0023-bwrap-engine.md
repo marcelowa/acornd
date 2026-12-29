@@ -2,6 +2,8 @@
 
 Status: spike done; bwrap is built as a beta engine, youki is not
 Date: 2026-10-26
+Amended: 2026-12-29 — the systemd user scope measured below is now used only when a workspace
+sets a memory or CPU limit; the default is uncapped. See [ADR 0047](0047-workspace-resource-limits.md).
 
 ## Context
 

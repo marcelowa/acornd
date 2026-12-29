@@ -38,8 +38,8 @@ func testYoukiConfig() youkiConfig {
 		Run:         "/run/acornd/abc",
 		GuestRun:    sandbox.GuestRunDir,
 		IdleTimeout: sandbox.DefaultIdleTimeout,
-		CPUs:        sandbox.DefaultCPUs,
-		Memory:      sandbox.DefaultMemory,
+		CPUs:        4,
+		Memory:      "512M",
 		Beta:        youkiBeta,
 	}
 }
@@ -312,34 +312,6 @@ func TestYoukiSpecRefusesARecordThatCannotBeASandbox(t *testing.T) {
 	config := testYoukiConfig()
 	if _, err := youkiSpec(config, "a/name"); err == nil || !strings.Contains(err.Error(), "cgroup path") {
 		t.Errorf("a name with a slash should be refused: %v", err)
-	}
-}
-
-func TestYoukiMemorySizesAreBytes(t *testing.T) {
-	for _, one := range []struct {
-		value string
-		want  int64
-	}{
-		{"256M", 268435456},
-		{"2G", 2147483648},
-		{"512MiB", 536870912},
-		{"1024", 1024},
-		{" 128m ", 134217728},
-		{"", 0},
-	} {
-		got, err := parseMemoryBytes(one.value)
-		if err != nil {
-			t.Errorf("%q: %v", one.value, err)
-			continue
-		}
-		if got != one.want {
-			t.Errorf("%q = %d, want %d", one.value, got, one.want)
-		}
-	}
-	for _, bad := range []string{"two gigs", "0", "M", "1T"} {
-		if _, err := parseMemoryBytes(bad); err == nil {
-			t.Errorf("%q should be refused rather than guessed at", bad)
-		}
 	}
 }
 

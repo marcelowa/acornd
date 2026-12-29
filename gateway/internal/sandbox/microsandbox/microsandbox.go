@@ -238,6 +238,14 @@ func currentOwner() owner {
 	return owner{uid: os.Getuid(), gid: os.Getgid(), mapFiles: true}
 }
 
+// A microVM has to be given a fixed number of guest CPUs and a fixed amount of guest RAM
+// before it boots, unlike a cgroup cap that can be absent. These are the guest sizes acornd
+// used before limits became optional per workspace, kept when a workspace asks for neither.
+const (
+	defaultGuestCPUs   = 2
+	defaultGuestMemory = "2G"
+)
+
 // Render is the sparse sandbox configuration the engine reads: sandbox.yaml, the whole
 // policy for one sandbox. The engine says which fields it accepts; this writes only the
 // ones we mean.
@@ -245,10 +253,18 @@ func render(p sandbox.Policy) []byte { return renderWithOwner(p, currentOwner())
 
 func renderWithOwner(p sandbox.Policy, o owner) []byte {
 	p = p.WithDefaults()
+	cpus := p.CPUs
+	if cpus <= 0 {
+		cpus = defaultGuestCPUs
+	}
+	memory := strings.TrimSpace(p.Memory)
+	if memory == "" {
+		memory = defaultGuestMemory
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "image: %s\n", yamlString(p.Image))
-	fmt.Fprintf(&b, "cpus: %d\n", p.CPUs)
-	fmt.Fprintf(&b, "memory: %s\n", yamlString(p.Memory))
+	fmt.Fprintf(&b, "cpus: %d\n", cpus)
+	fmt.Fprintf(&b, "memory: %s\n", yamlString(memory))
 	fmt.Fprintf(&b, "idle_timeout: %s\n", yamlString(p.IdleTimeout))
 	if !p.Egress {
 		// The engine's default is an open network, so saying nothing would say yes.

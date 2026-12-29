@@ -3,11 +3,9 @@ package youki
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
@@ -140,7 +138,7 @@ func youkiSpec(config youkiConfig, name string) (ociSpec, error) {
 	if err != nil {
 		return ociSpec{}, err
 	}
-	if _, err := parseMemoryBytes(config.Memory); err != nil {
+	if _, err := sandbox.ParseMemoryBytes(config.Memory); err != nil {
 		return ociSpec{}, err
 	}
 	capabilities := []string{}
@@ -356,62 +354,6 @@ func withoutPrefix(paths []string, prefix string) []string {
 		kept = append(kept, path)
 	}
 	return kept
-}
-
-// parseMemoryBytes reads a policy's memory size. The suffixes are the binary ones the policy's
-// own default uses: 2G is 2147483648, not 2000000000. A unit this build does not know is a
-// refusal rather than a guess, because the guess would be a budget nobody chose.
-func parseMemoryBytes(value string) (int64, error) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return 0, nil
-	}
-	digits := memoryDigits(trimmed)
-	if digits == 0 {
-		return 0, badMemorySize(value)
-	}
-	number, err := strconv.ParseInt(trimmed[:digits], 10, 64)
-	if err != nil || number <= 0 {
-		return 0, badMemorySize(value)
-	}
-	multiplier, ok := memoryMultiplier(strings.ToLower(strings.TrimSpace(trimmed[digits:])))
-	if !ok {
-		return 0, badMemorySize(value)
-	}
-	if number > math.MaxInt64/multiplier {
-		return 0, fmt.Errorf("sandbox: memory %q is larger than a byte count can hold", value)
-	}
-	return number * multiplier, nil
-}
-
-// memoryDigits is the length of the number at the front of a size. A size that does not start
-// with one has no number to read.
-func memoryDigits(value string) int {
-	digits := 0
-	for digits < len(value) && value[digits] >= '0' && value[digits] <= '9' {
-		digits++
-	}
-	return digits
-}
-
-// memoryMultiplier is the binary suffix a size carries. A unit this build does not know is a
-// refusal rather than a guess: the guess would be a budget nobody chose.
-func memoryMultiplier(unit string) (int64, bool) {
-	switch unit {
-	case "", "b":
-		return 1, true
-	case "k", "kb", "kib":
-		return 1 << 10, true
-	case "m", "mb", "mib":
-		return 1 << 20, true
-	case "g", "gb", "gib":
-		return 1 << 30, true
-	}
-	return 0, false
-}
-
-func badMemorySize(value string) error {
-	return fmt.Errorf("sandbox: memory %q is not a size (use 256M, 2G, or bytes)", value)
 }
 
 // youkiUserMapping is the host id the container's root maps to. An overlay runs inside the
