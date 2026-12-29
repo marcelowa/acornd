@@ -91,11 +91,12 @@ first start.
 - Linux or macOS, on amd64 or arm64.
 - A provider key, or the dev provider from a source tree.
 
-`acornd setup` prepares the sandbox engine. On Linux it installs bubblewrap and pasta where the
-distribution's bubblewrap meets acornd's 0.12.0 security floor; an older or unreadable version is
-reported as refused with guidance, not reinstalled from the same package. On macOS it checks the
-system hypervisor. It asks for your password only for the steps that need root. The install script
-runs it for you.
+`acornd setup` prepares the sandbox engine. On Linux it installs bubblewrap and pasta when they
+are missing. It requires bubblewrap 0.12.0 or newer; an older or unreadable installed version is
+reported as refused with upgrade guidance, not reinstalled from the same package. On a fresh
+Ubuntu 26.04 install this means setup installs the package's 0.11.1 first and then reports it
+refused (see below). On macOS it checks the system hypervisor. It asks for your password only for
+the steps that need root. The install script runs it for you.
 
 `acornd doctor` reports what the engines can do here and changes nothing.
 
