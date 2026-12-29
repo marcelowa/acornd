@@ -54,10 +54,28 @@ type Bwrap struct {
 	overlay     func(string) bool
 	overlayOnce sync.Once
 	overlayOK   bool
-
-	once    sync.Once
-	version string
 }
+
+// bwrapVersion is the bubblewrap release acornd pins and tests. Upstream publishes no release
+// binaries, only the source tarball bubblewrap-0.13.1.tar.xz, and ADR 0026 keeps the runtime on
+// the distribution's package. scripts/build-bwrap.sh builds that verified tarball for CI, so the
+// test tiers run this release while a host binary only has to meet bwrapMinVersion.
+const bwrapVersion = "0.13.1"
+
+// bwrapSourceSHA256 is the digest of the pinned release tarball; scripts/build-bwrap.sh checks
+// the same value, and TestTheBuildScriptPinsTheSameReleaseAndChecksum holds the two copies together.
+const bwrapSourceSHA256 = "0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d"
+
+// bwrapMinVersion is the oldest host bubblewrap accepted. Version 0.12.0 fixed the sandbox setup
+// symlink escape (GHSA-pxhw-h44j-8pfx), and Debian 13 ships it; 0.11.x still carries the escape.
+// The floor stays below the pinned release so the default engine works from a distribution
+// package on the machine this project is developed on.
+const bwrapMinVersion = "0.12.0"
+
+// ErrVersion is wrapped with sandbox.ErrUnavailable when bubblewrap cannot report a readable
+// version or is below the security floor. Setup uses it to tell a version problem from a missing
+// package or a user-namespace refusal.
+var ErrVersion = errors.New("unsupported bubblewrap version")
 
 // NewBwrap builds the driver. Unlike the microVM engine it installs nothing: bubblewrap is a
 // distribution package, and installing one is the operator's business, not a gateway's.
@@ -167,17 +185,16 @@ func (b *Bwrap) WithStateDir(state string) *Bwrap {
 
 func (b *Bwrap) Name() string { return "bwrap" }
 
-// Version is bubblewrap's own, read once. A machine without it reports no version rather
-// than failing here: Installed and Usable are what say whether it can run.
+// Version is bubblewrap's own version, read fresh on every call. A package upgrade can replace
+// the binary under a running gateway, and caching the first answer kept refusing with the old or
+// empty version after the fix was installed; a machine without bubblewrap reports no version
+// rather than failing here, because Installed and Usable say whether it can run.
 func (b *Bwrap) Version() string {
-	b.once.Do(func() {
-		out, err := b.run(context.Background(), "--version")
-		if err != nil {
-			return
-		}
-		b.version = lastWord(out)
-	})
-	return b.version
+	out, err := b.run(context.Background(), "--version")
+	if err != nil {
+		return ""
+	}
+	return lastWord(out)
 }
 
 // Isolated is true: bubblewrap separates what runs from the host with namespaces. It is a
@@ -221,6 +238,9 @@ func (b *Bwrap) Install(context.Context, func(string, ...any)) error {
 func (b *Bwrap) Usable() error {
 	if !b.Installed() {
 		return fmt.Errorf("%w: bubblewrap is not installed (install it: apt install bubblewrap)", sandbox.ErrUnavailable)
+	}
+	if err := b.checkVersion(); err != nil {
+		return err
 	}
 	if out, err := b.run(context.Background(), probeArgs()...); err != nil {
 		detail := strings.TrimSpace(out)
@@ -712,7 +732,69 @@ func probeArgs() []string {
 	return []string{"--ro-bind", "/", "/", "--unshare-all", "--", "/bin/true"}
 }
 
-// lastWord is the version out of "bubblewrap 0.11.0".
+// checkVersion refuses a host binary older than the contract, or one whose version cannot be
+// read: the security fix and argv behaviour this build is measured against belong to a release,
+// and a binary nobody can identify is not one to trust with a sandbox.
+func (b *Bwrap) checkVersion() error {
+	version := b.Version()
+	if version == "" {
+		return fmt.Errorf("%w: %w: bubblewrap did not report its version (acornd pins %s and needs %s or newer)", sandbox.ErrUnavailable, ErrVersion, bwrapVersion, bwrapMinVersion)
+	}
+	if _, ok := numericVersion(version); !ok {
+		return fmt.Errorf("%w: %w: bubblewrap reported an unreadable version %q (acornd pins %s and needs %s or newer)", sandbox.ErrUnavailable, ErrVersion, version, bwrapVersion, bwrapMinVersion)
+	}
+	if !versionAtLeast(version, bwrapMinVersion) {
+		return fmt.Errorf("%w: %w: bubblewrap %s is older than the minimum %s acornd needs (pinned release %s; upgrade bubblewrap to %s or newer)", sandbox.ErrUnavailable, ErrVersion, version, bwrapMinVersion, bwrapVersion, bwrapMinVersion)
+	}
+	return nil
+}
+
+// versionAtLeast compares two dotted numeric versions component by component. A suffix after
+// digits is ignored so a release candidate compares as its release; an unreadable version is
+// not at least anything, because a binary whose answer is a guess must not stand in for the
+// pinned one.
+func versionAtLeast(got, want string) bool {
+	have, ok := numericVersion(got)
+	if !ok {
+		return false
+	}
+	required, ok := numericVersion(want)
+	if !ok {
+		return false
+	}
+	for index := range have {
+		if have[index] != required[index] {
+			return have[index] > required[index]
+		}
+	}
+	return true
+}
+
+// numericVersion reads the first three dotted numbers out of a version string.
+func numericVersion(value string) ([3]int, bool) {
+	var version [3]int
+	parts := strings.Split(strings.TrimSpace(value), ".")
+	if len(parts) < 3 {
+		return version, false
+	}
+	for index := range version {
+		digits := 0
+		for digits < len(parts[index]) && parts[index][digits] >= '0' && parts[index][digits] <= '9' {
+			digits++
+		}
+		if digits == 0 {
+			return version, false
+		}
+		number, err := strconv.Atoi(parts[index][:digits])
+		if err != nil {
+			return version, false
+		}
+		version[index] = number
+	}
+	return version, true
+}
+
+// lastWord is the version out of "bubblewrap 0.13.1".
 func lastWord(out string) string {
 	fields := strings.Fields(strings.TrimSpace(out))
 	if len(fields) == 0 {

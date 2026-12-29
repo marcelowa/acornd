@@ -204,6 +204,16 @@ func sandboxReports(dataDir, defaultEngine string) []engineReport {
 			Default: name == defaultEngine,
 			Nesting: manager.Nesting(context.Background()),
 		}
+		// Doctor must give the same answer a start would: an installed binary that cannot run on
+		// this machine (an old bubblewrap, a missing /dev/kvm, a refused namespace) is unavailable,
+		// not ready with its version printed on the row. A probe that writes the host is skipped:
+		// youki's Usable creates its cgroup slice and enables controllers, and doctor changes
+		// nothing.
+		if report.Installed && report.Problem == "" && name != "youki" {
+			if err := manager.Driver().Usable(); err != nil {
+				report.Problem = err.Error()
+			}
+		}
 		// The network is asked separately from Usable, because an engine that cannot carry one still
 		// runs a workspace with its network off. It is the question a workspace with the network on
 		// asks at its start, and doctor is where a person is meant to find out first. An engine that

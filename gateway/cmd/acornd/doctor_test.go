@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
+	"github.com/marcelowa/acornd/gateway/internal/sandbox/youki"
 )
 
 // Doctor used to build its report manager without an engine, so it always exited with
@@ -150,5 +152,118 @@ func TestTheDoctorReportSaysWhetherTheHostEngineIsOn(t *testing.T) {
 	})
 	if !strings.Contains(out, "host is on") {
 		t.Fatalf("with the switch the report should say the host engine is on:\n%s", out)
+	}
+}
+
+// Doctor reports what a start would: an installed bubblewrap below the version floor or with an
+// unreadable version is unavailable with the reason, not ready with its version printed.
+func TestTheDoctorReportRefusesAnOldBubblewrap(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version string
+		shown   string
+		want    []string
+	}{
+		{"below the floor", "bubblewrap 0.11.2", "0.11.2", []string{"0.11.2", "0.12.0"}},
+		{"unreadable", "bubblewrap unknown", "unknown", []string{"unreadable version", "unknown"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '" + tc.version + "'; exit 0; fi\nexit 0\n"
+			if err := os.WriteFile(filepath.Join(bin, "bwrap"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			reports := sandboxReports(t.TempDir(), "")
+			var bwrapReport *engineReport
+			for index := range reports {
+				if reports[index].Engine == "bwrap" {
+					bwrapReport = &reports[index]
+					break
+				}
+			}
+			if bwrapReport == nil {
+				t.Fatal("doctor should report bubblewrap")
+			}
+			if !bwrapReport.Installed || bwrapReport.Version != tc.shown {
+				t.Fatalf("an installed bubblewrap should still report its path and version: %+v", bwrapReport)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(bwrapReport.Problem, want) {
+					t.Fatalf("the problem should name %q: %q", want, bwrapReport.Problem)
+				}
+			}
+			if got := stateOf(*bwrapReport); got != "unavailable" {
+				t.Fatalf("state = %q, want unavailable", got)
+			}
+		})
+	}
+}
+
+// probeWatchingDriver stands in for an installed youki: the real Usable creates acornd.slice and
+// writes cgroup.subtree_control, so this records the write a doctor call would make without
+// touching the host's cgroup tree.
+type probeWatchingDriver struct {
+	sandbox.Driver
+	probes     *int
+	cgroupRoot string
+}
+
+func (d *probeWatchingDriver) Usable() error {
+	*d.probes = *d.probes + 1
+	slice := filepath.Join(d.cgroupRoot, "acornd.slice")
+	if err := os.MkdirAll(slice, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(slice, "cgroup.subtree_control"), []byte("+memory +cpu"), 0o644)
+}
+
+// Doctor changes nothing: an installed youki is reported from its files and store, without
+// calling the probe that prepares its cgroup slice and controllers.
+func TestTheDoctorReportDoesNotPrepareYoukiCgroups(t *testing.T) {
+	dataDir := t.TempDir()
+	runtime := youki.NewYouki(dataDir)
+	if err := os.MkdirAll(runtime.InstallDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'youki version: " + runtime.Version() + "'; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(runtime.InstallDir(), "youki"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cgroupRoot := filepath.Join(t.TempDir(), "cgroup")
+	probes := 0
+	sandbox.RegisterDriver("youki", func(dir, state string) sandbox.Driver {
+		real := youki.NewYouki(dir).
+			WithLookPath(func(string) (string, error) { return "", errors.New("not found") }).
+			WithDevicePaths("", "")
+		if state != "" {
+			real = real.WithStateDir(state)
+		}
+		return &probeWatchingDriver{Driver: real, probes: &probes, cgroupRoot: cgroupRoot}
+	})
+	t.Cleanup(youki.Register)
+
+	reports := sandboxReports(dataDir, "")
+	var youkiReport *engineReport
+	for index := range reports {
+		if reports[index].Engine == "youki" {
+			youkiReport = &reports[index]
+			break
+		}
+	}
+	if youkiReport == nil {
+		t.Fatal("doctor should report youki")
+	}
+	if !youkiReport.Installed || youkiReport.Version != runtime.Version() || youkiReport.Problem != "" {
+		t.Fatalf("an installed youki should still be reported from its install and store: %+v", youkiReport)
+	}
+	if got := stateOf(*youkiReport); got != "ready" {
+		t.Fatalf("state = %q, want ready", got)
+	}
+	if probes != 0 {
+		t.Fatalf("doctor called youki's Usable probe %d times, and it writes the cgroup tree", probes)
+	}
+	if _, err := os.Stat(cgroupRoot); !os.IsNotExist(err) {
+		t.Fatalf("doctor changed the youki cgroup tree: stat error %v", err)
 	}
 }

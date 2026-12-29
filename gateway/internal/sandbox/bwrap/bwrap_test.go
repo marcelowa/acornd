@@ -79,7 +79,7 @@ func (f *fakeBwrap) Run(_ context.Context, args ...string) (string, error) {
 
 func testBwrap(t *testing.T, dataDir string) (*Bwrap, *fakeBwrap) {
 	t.Helper()
-	runner := &fakeBwrap{version: "bubblewrap 0.11.0"}
+	runner := &fakeBwrap{version: "bubblewrap 0.13.1"}
 	driver := NewBwrap(dataDir).
 		WithRunner(runner).
 		WithImageSource(sandboxtest.FakeImage).
@@ -93,13 +93,131 @@ func testBwrap(t *testing.T, dataDir string) (*Bwrap, *fakeBwrap) {
 }
 
 func TestBwrapVersionIsBubblewrapsOwn(t *testing.T) {
-	driver, _ := testBwrap(t, t.TempDir())
-	if got := driver.Version(); got != "0.11.0" {
-		t.Fatalf("version: %q, want 0.11.0", got)
+	driver, runner := testBwrap(t, t.TempDir())
+	if got := driver.Version(); got != "0.13.1" {
+		t.Fatalf("version: %q, want 0.13.1", got)
 	}
-	// Read once: the version is a property of the binary, not of every state frame.
-	if got := driver.Version(); got != "0.11.0" {
-		t.Fatalf("second read: %q", got)
+	// Read fresh: a package upgrade can replace the binary under a running gateway.
+	runner.version = "bubblewrap 0.12.0"
+	if got := driver.Version(); got != "0.12.0" {
+		t.Fatalf("version after binary change: %q, want 0.12.0", got)
+	}
+}
+
+func TestBwrapRecoversWhenTheBinaryIsInstalledOrUpgraded(t *testing.T) {
+	driver, runner := testBwrap(t, t.TempDir())
+	for _, one := range []struct{ before, after string }{
+		{"", "bubblewrap 0.13.1"},
+		{"bubblewrap 0.11.2", "bubblewrap 0.12.0"},
+	} {
+		runner.version = one.before
+		if err := driver.Usable(); err == nil {
+			t.Fatalf("Usable accepted %q before recovery", one.before)
+		}
+		runner.version = one.after
+		if err := driver.Usable(); err != nil {
+			t.Fatalf("Usable kept refusing after changing %q to %q: %v", one.before, one.after, err)
+		}
+		if got := driver.Version(); got != strings.TrimPrefix(one.after, "bubblewrap ") {
+			t.Fatalf("Version after change = %q, want %q", got, strings.TrimPrefix(one.after, "bubblewrap "))
+		}
+	}
+}
+
+func TestBwrapPinsTheReleaseAndItsSecurityFloor(t *testing.T) {
+	if bwrapVersion != "0.13.1" {
+		t.Fatalf("pinned release: %q, want 0.13.1", bwrapVersion)
+	}
+	if bwrapMinVersion != "0.12.0" {
+		t.Fatalf("security floor: %q, want 0.12.0", bwrapMinVersion)
+	}
+}
+
+func TestBwrapRefusesABubblewrapOlderThanTheSecurityFloor(t *testing.T) {
+	cases := []struct {
+		version string
+		want    []string
+		notWant []string
+	}{
+		{"bubblewrap 0.11.2", []string{"0.11.2", bwrapMinVersion, bwrapVersion, "upgrade bubblewrap"}, nil},
+		{"bubblewrap 0.10.0", []string{"0.10.0", bwrapMinVersion, bwrapVersion}, nil},
+		{"", []string{"did not report its version", bwrapVersion, bwrapMinVersion}, []string{"unreadable version", "older than"}},
+		{"bubblewrap unknown", []string{"unreadable version", "unknown", bwrapVersion, bwrapMinVersion}, []string{"older than"}},
+	}
+	for _, one := range cases {
+		driver, runner := testBwrap(t, t.TempDir())
+		runner.version = one.version
+		err := driver.Usable()
+		if err == nil {
+			t.Fatalf("Usable accepted %q", one.version)
+		}
+		if !errors.Is(err, sandbox.ErrUnavailable) {
+			t.Fatalf("%q: error is not a refusal: %v", one.version, err)
+		}
+		if !errors.Is(err, ErrVersion) {
+			t.Fatalf("%q: error is not marked as a version refusal: %v", one.version, err)
+		}
+		for _, want := range one.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("%q: error %q does not mention %q", one.version, err, want)
+			}
+		}
+		for _, unwanted := range one.notWant {
+			if strings.Contains(err.Error(), unwanted) {
+				t.Fatalf("%q: error %q should not mention %q", one.version, err, unwanted)
+			}
+		}
+	}
+}
+
+func TestTheBuildScriptPinsTheSameReleaseAndChecksum(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "build-bwrap.sh"))
+	if err != nil {
+		t.Fatalf("read build script: %v", err)
+	}
+	script := string(raw)
+	for _, want := range []string{"version=" + bwrapVersion, "sha256=" + bwrapSourceSHA256} {
+		if !strings.Contains(script, want) {
+			t.Errorf("build script does not contain %q", want)
+		}
+	}
+}
+
+func TestBwrapAcceptsTheSecurityFloorAndThePinnedRelease(t *testing.T) {
+	for _, version := range []string{"bubblewrap 0.12.0", "bubblewrap 0.13.1", "bubblewrap 0.13.1-rc1"} {
+		driver, runner := testBwrap(t, t.TempDir())
+		runner.version = version
+		if err := driver.Usable(); err != nil {
+			t.Fatalf("Usable refused %q: %v", version, err)
+		}
+	}
+}
+
+func TestBwrapVersionComparisonReadsThreeNumericParts(t *testing.T) {
+	cases := []struct {
+		got, want string
+		atLeast   bool
+	}{
+		{"0.13.1", "0.12.0", true},
+		{"0.12.0", "0.13.1", false},
+		{"0.13.1", "0.13.1", true},
+		{"0.13.0", "0.13.1", false},
+		{"0.14.0", "0.13.9", true},
+		{"1.0.0", "0.99.99", true},
+		{"0.19.9", "0.13.1", true},
+		{" 0.13.1 ", "0.12.0", true},
+		{"0.13.1-rc1", "0.13.1", true},
+		{"0.12", "0.12.0", false},
+		{"0.12.0", "0.12", false},
+		{"x.12.0", "0.12.0", false},
+		{"0.12.x", "0.12.0", false},
+		{"0.12.0", "x.12.0", false},
+		{"999999999999999999999999.0.0", "0.0.0", false},
+	}
+	for _, one := range cases {
+		if got := versionAtLeast(one.got, one.want); got != one.atLeast {
+			t.Errorf("versionAtLeast(%q, %q) = %v, want %v", one.got, one.want, got, one.atLeast)
+		}
 	}
 }
 
@@ -257,7 +375,7 @@ func TestBwrapCreateNamesWhatEgressNeeds(t *testing.T) {
 	workspace := t.TempDir()
 	withOnly := func(available string) *Bwrap {
 		return NewBwrap(t.TempDir()).
-			WithRunner(&fakeBwrap{version: "bubblewrap 0.11.0"}).
+			WithRunner(&fakeBwrap{version: "bubblewrap 0.13.1"}).
 			WithImageSource(sandboxtest.FakeImage).
 			WithLookPath(func(name string) (string, error) {
 				if name == available || name == "bwrap" {

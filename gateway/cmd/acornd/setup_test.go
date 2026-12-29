@@ -14,7 +14,7 @@ func working() setupReport {
 	return setupReport{
 		PackageManager: "apt-get",
 		BwrapPath:      "/usr/bin/bwrap",
-		BwrapVersion:   "0.11.0",
+		BwrapVersion:   "0.13.1",
 		PastaPath:      "/usr/bin/pasta",
 		LingerKnown:    true,
 		Linger:         true,
@@ -58,6 +58,46 @@ func TestSetupPlansTheMissingPackage(t *testing.T) {
 	// with it; whether the package did is a question the step answers when it runs.
 	if len(steps) != 2 || !steps[1].PastaProfile {
 		t.Fatalf("the install and the profile it may bring are one plan, got %+v", steps)
+	}
+}
+
+// An installed bubblewrap below the floor is not missing and cannot be fixed by reinstalling the
+// same distribution package: the report names it, refuses it, and gives the upgrade guidance.
+func TestSetupReportsAnOldBubblewrapWithoutReinstallingIt(t *testing.T) {
+	report := working()
+	report.BwrapVersion = "0.11.2"
+	report.BwrapErr = errors.New("sandbox unavailable: unsupported bubblewrap version: bubblewrap 0.11.2 is older than the minimum 0.12.0 acornd needs")
+	report.BwrapVersionRefused = true
+	report.UsernsRestricted = true
+	text, ok := renderSetup(report)
+	if ok {
+		t.Fatalf("a machine whose bubblewrap is refused is not ready:\n%s", text)
+	}
+	if !strings.Contains(text, "no  bubblewrap") || strings.Contains(text, "ok  bubblewrap") {
+		t.Fatalf("the bubblewrap row should not be ok:\n%s", text)
+	}
+	for _, want := range []string{"/usr/bin/bwrap (0.11.2)", "bubblewrap version", "older than the minimum 0.12.0", "Ubuntu 26.04 ships 0.11.1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report should contain %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "user namespaces") {
+		t.Errorf("a version refusal is not a user-namespace verdict:\n%s", text)
+	}
+	plan := planFor(report, "me")
+	if slices.Contains(plan.Packages, "bubblewrap") {
+		t.Fatalf("reinstalling the old package is not an upgrade: %+v", plan)
+	}
+	if plan.Userns {
+		t.Fatalf("a version refusal must not relax unprivileged user namespaces: %+v", plan)
+	}
+	fixes := strings.Join(printedFixes(report, "me"), "\n")
+	if !strings.Contains(fixes, "bubblewrap 0.12.0 or newer") {
+		t.Fatalf("the printed guidance should name the version needed: %q", fixes)
+	}
+	report.Container = true
+	if advice := containerAdvice(report); advice != "" {
+		t.Fatalf("a version refusal is not fixed by container flags: %q", advice)
 	}
 }
 
@@ -366,6 +406,7 @@ func TestSetupTakesTheAccountFromTheInstallFolder(t *testing.T) {
 func TestASetupReportSurvivesTheProcessBoundary(t *testing.T) {
 	before := working()
 	before.BwrapErr = errors.New("sandbox unavailable: bubblewrap cannot create a user namespace here")
+	before.BwrapVersionRefused = true
 	before.KVMErr = errors.New("sandbox unavailable: /dev/kvm is not readable by me")
 	before.Linger = false
 	before.PastaProfile = true
@@ -384,6 +425,9 @@ func TestASetupReportSurvivesTheProcessBoundary(t *testing.T) {
 	}
 	if after.BwrapPath != before.BwrapPath || after.LingerKnown != before.LingerKnown {
 		t.Fatalf("the rest of the report changed: %+v", after)
+	}
+	if !after.BwrapVersionRefused {
+		t.Fatal("the bubblewrap version refusal did not survive the process boundary")
 	}
 }
 
