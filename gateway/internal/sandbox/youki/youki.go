@@ -86,7 +86,7 @@ type Youki struct {
 
 // youkiVersion is the release this build runs. A newer runtime is a new measurement, not a bump:
 // the three rules in youki_spec.go are properties of this release's generated configuration.
-const youkiVersion = "0.7.0"
+const youkiVersion = "0.9.0"
 
 // youkiReleaseBase is where the pinned release's assets live. youki is in no distribution, so
 // vendoring the static tarball is the only route (ADR 0022).
@@ -98,9 +98,9 @@ const youkiReleaseBase = "https://github.com/youki-dev/youki/releases/download"
 func youkiSHA256(goarch string) string {
 	switch goarch {
 	case "amd64":
-		return "a211a16b6b1a985f8ca61bba9a30b9ae40352d04dd7eca04cdecfe7b98b47038"
+		return "5b6b60af78be6b153253c695eab98aa4aa711db80dcc1bc03566a5dad1dbffc2"
 	case "arm64":
-		return "b96c05c2c82f1d20a74b611188fa120894c50a6128f73856bb371604ecb69bd0"
+		return "1cbd7ed6e38af7fd0a132c11ff72762636a31e304cfc6dd3706bda70f2f3b752"
 	}
 	return ""
 }
@@ -194,10 +194,15 @@ func (y *Youki) Version() string { return youkiVersion }
 // rather than only saying that a workspace is isolated.
 func (y *Youki) Isolated() bool { return true }
 
-// InstallDir is the folder the release is unpacked into; binary is the one file it holds.
-func (y *Youki) InstallDir() string { return filepath.Join(y.dataDir, "tools", "youki") }
+// InstallDir is the versioned folder the release is unpacked into; binary is the one file it
+// holds. A pin bump therefore fetches the new release instead of keeping an older binary that
+// happened to sit at an unversioned path.
+func (y *Youki) InstallDir() string {
+	return filepath.Join(y.dataDir, "tools", "youki", youkiVersion)
+}
 
-// binary is where the vendored runtime lives, `<install>/youki/youki` below the data folder.
+// binary is where the vendored runtime lives, `<install>/youki/<version>/youki` below the data
+// folder.
 func (y *Youki) binary() string { return filepath.Join(y.InstallDir(), "youki") }
 
 func (y *Youki) StateDir() string { return y.state }
@@ -392,7 +397,7 @@ func (y *Youki) runtimeVersion() string {
 	return youkiVersionFrom(out)
 }
 
-// youkiVersionFrom reads the release out of "youki version: 0.7.0" and the lines after it.
+// youkiVersionFrom reads the release out of "youki version: 0.9.0" and the lines after it.
 func youkiVersionFrom(output string) string {
 	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(line)
@@ -509,8 +514,8 @@ type youkiConfig struct {
 	// DisableNesting is whether this sandbox must not nest at all. It drops the /proc masks and
 	// CAP_SETFCAP from the generated configuration; the record keeps the policy's own word.
 	DisableNesting bool `json:"disableNesting,omitempty"`
-	// CPUs and Memory are the policy's budget, recorded so the next start generates the same
-	// cgroup and a person can see what the sandbox may take.
+	// CPUs and Memory are the policy's budget, recorded so enforceBudget writes the same
+	// cgroup limits on every start and a person can see what the sandbox may take.
 	CPUs   int    `json:"cpus,omitempty"`
 	Memory string `json:"memory,omitempty"`
 	// Beta notes what this shape does not do yet, so the file does not read as a promise.
@@ -583,8 +588,8 @@ func (y *Youki) adopt(ctx context.Context, name string, config youkiConfig) bool
 // boot deletes a container that is not the one this record names — created but never started,
 // or left by a start that failed — then creates, bounds and starts one, and waits for the
 // supervisor. Network off is the runtime's create/start; egress is pasta carrying a `youki run`
-// that stays for the container's life. The budget is written before the first command either
-// way: between create and start, or right after the supervisor answers.
+// that stays for the container's life. The budget is written right after the supervisor answers,
+// before Create or Start returns.
 func (y *Youki) boot(ctx context.Context, name string, config youkiConfig) error {
 	// Best effort: there is no container in the common case, and a delete that finds nothing
 	// says so with an error this path does not need.
@@ -769,11 +774,11 @@ func (y *Youki) attachBudget(ctx context.Context, name string, config youkiConfi
 	}
 }
 
-// enforceBudget moves the sandbox's supervisor into the cgroup the record names and sets the
-// one limit the runtime did not. Youki creates and configures the leaf, but rootless it writes
-// the container's namespace pid to its pid file and does not place the process; the leaf can
-// exist, with memory.max, and have no processes in it. The memory limit is the budget that has
-// to bind; a sandbox that cannot get one is kept and reported, not stopped.
+// enforceBudget moves the sandbox's supervisor into the cgroup the record names and writes the
+// policy's limits there. The OCI config carries no resources, so the runtime leaves the leaf's
+// limits unset; and rootless it writes the container's namespace pid to its pid file and does
+// not place the process, so the leaf can have no processes in it. The memory limit is the
+// budget that has to bind; a sandbox that cannot get one is kept and reported, not stopped.
 func (y *Youki) enforceBudget(config youkiConfig, supervisorPID int) error {
 	dir := cgroupDir(config.CgroupPath)
 	// The leaf may predate the parent's distribution of the memory controller. Ask for it
@@ -798,6 +803,8 @@ func (y *Youki) enforceBudget(config youkiConfig, supervisorPID int) error {
 	if err := writeCPUMax(dir, config.CPUs); err != nil {
 		return err
 	}
+	// Swap is capped at zero: with swap available a 400 MB allocation in a 256 M workspace
+	// can land in swap and survive (ADR 0023 measured it with a systemd MemoryMax).
 	swap := filepath.Join(dir, "memory.swap.max")
 	if err := os.WriteFile(swap, []byte("0"), 0o644); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -1456,8 +1463,8 @@ func hasSocket(pid int, link string) bool {
 	return false
 }
 
-// writeMemoryMax writes the policy's memory limit even if the runtime did not. Youki writes it
-// on create; a leaf created by an idle stop or an adopted container can be missing it.
+// writeMemoryMax writes the policy's memory limit. The runtime does not write it on create, and
+// a leaf created by an idle stop or an adopted container can be missing it.
 func writeMemoryMax(dir, value string) error {
 	limit, err := parseMemoryBytes(value)
 	if err != nil {

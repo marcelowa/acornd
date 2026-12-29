@@ -86,7 +86,7 @@ func testYouki(t *testing.T, dataDir string) (*Youki, *fakeYouki) {
 	// The socket's folder is outside the store, and a test must not write into the machine's
 	// own runtime folder.
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "run"))
-	runner := &fakeYouki{version: "youki version: " + youkiVersion + "\ncommit: 0.7.0-test\n"}
+	runner := &fakeYouki{version: "youki version: " + youkiVersion + "\ncommit: 0.9.0-test\n"}
 	driver := NewYouki(dataDir).
 		WithRunner(runner).
 		WithImageSource(sandboxtest.FakeImage).
@@ -123,6 +123,27 @@ func TestYoukiIsAnEngineOfTheSeam(t *testing.T) {
 	}
 	if built.Name() != "youki" {
 		t.Errorf("Engine built %q", built.Name())
+	}
+}
+
+// A pin bump must fetch the new release rather than keep an older binary at a shared path.
+// The install folder is versioned like the microVM engine's, so a previous release's binary
+// does not stand in for the pinned one.
+func TestYoukiInstallIsVersionedAndReplacedOnUpgrade(t *testing.T) {
+	dataDir := t.TempDir()
+	old := filepath.Join(dataDir, "tools", "youki", "youki")
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewYouki(dataDir)
+	if !strings.Contains(driver.InstallDir(), youkiVersion) {
+		t.Errorf("install dir %q does not name the pinned release %s", driver.InstallDir(), youkiVersion)
+	}
+	if driver.Installed() {
+		t.Fatal("a previous release's unversioned binary must not count as the pinned runtime")
 	}
 }
 
@@ -217,14 +238,24 @@ func TestYoukiPrepareWritesTheRecordAndTheOCIConfiguration(t *testing.T) {
 	if spec.Root.Path != record.Rootfs || spec.Root.Readonly {
 		t.Errorf("root = %+v, want the workspace's writable copy %q", spec.Root, record.Rootfs)
 	}
-	if spec.Linux.Resources == nil || spec.Linux.Resources.Memory == nil || spec.Linux.Resources.Memory.Limit != 536870912 {
-		t.Errorf("memory limit should be 512M in bytes: %+v", spec.Linux.Resources)
+	// The runtime does not apply resources: its rootless cgroupfs manager cannot load the
+	// device BPF filter that comes with them. The record carries the budget for enforceBudget.
+	var specJSON map[string]json.RawMessage
+	if err := json.Unmarshal(specRaw, &specJSON); err != nil {
+		t.Fatalf("the OCI configuration is not an object: %v", err)
+	}
+	var linuxJSON map[string]json.RawMessage
+	if err := json.Unmarshal(specJSON["linux"], &linuxJSON); err != nil {
+		t.Fatalf("the OCI configuration's linux field is not an object: %v", err)
+	}
+	if _, ok := linuxJSON["resources"]; ok {
+		t.Errorf("linux.resources must stay out of the OCI configuration: %s", specRaw)
+	}
+	if record.Memory != "512M" || record.CPUs != 4 {
+		t.Errorf("the record should carry the 512M / 4 CPU budget: %q / %d", record.Memory, record.CPUs)
 	}
 	if !filepath.IsAbs(record.CgroupPath) || spec.Linux.CgroupsPath != record.CgroupPath {
 		t.Errorf("cgroup path: record %q, spec %q", record.CgroupPath, spec.Linux.CgroupsPath)
-	}
-	if spec.Linux.Resources.CPU == nil || spec.Linux.Resources.CPU.Quota != 400000 {
-		t.Errorf("4 CPUs should be 400000/100000: %+v", spec.Linux.Resources.CPU)
 	}
 	if info, err := os.Stat(record.Spec); err != nil || info.Mode().Perm() != 0o644 {
 		t.Errorf("the OCI configuration is %v, and a person has to be able to read it: %v", info, err)

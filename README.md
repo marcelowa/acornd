@@ -91,9 +91,11 @@ first start.
 - Linux or macOS, on amd64 or arm64.
 - A provider key, or the dev provider from a source tree.
 
-`acornd setup` prepares the sandbox engine. On Linux it installs bubblewrap and pasta; on macOS it
-checks the system hypervisor. It asks for your password only for the steps that need root. The
-install script runs it for you.
+`acornd setup` prepares the sandbox engine. On Linux it installs bubblewrap and pasta where the
+distribution's bubblewrap meets acornd's 0.12.0 security floor; an older or unreadable version is
+reported as refused with guidance, not reinstalled from the same package. On macOS it checks the
+system hypervisor. It asks for your password only for the steps that need root. The install script
+runs it for you.
 
 `acornd doctor` reports what the engines can do here and changes nothing.
 
@@ -104,6 +106,12 @@ off the way Ubuntu's own `aa-disable` does — a symlink in `/etc/apparmor.d/dis
 `apparmor_parser -R` — and says why when it does: it is a distribution security profile, and no
 sandbox with a network can start while it is in force. Machines that ship no such profile, Ubuntu
 24.04 and every other distribution, need no step.
+
+Ubuntu 26.04 ships bubblewrap 0.11.1, which acornd refuses: 0.12.0 is the floor for the sandbox
+setup symlink escape fix. Debian 13 ships 0.12.0. On Ubuntu 26.04, build bubblewrap 0.13.1 from
+upstream source (the pinned tarball and SHA-256 are in ADR 0026) and put it on `PATH` before
+starting acornd until Ubuntu's package catches up; `acornd setup` cannot fix that with apt. Its
+output says the installed version is refused and gives this guidance.
 
 ### First run
 
@@ -183,8 +191,8 @@ workspace refuses its tools, and `acornd doctor` says what each engine is missin
 | Engine | What it is | Needs |
 |---|---|---|
 | `microsandbox` | One microVM (a small virtual machine) per workspace. The strongest boundary. | A hypervisor: `/dev/kvm` on Linux, the system hypervisor on macOS. It fetches a 72 MB engine on first use. |
-| `bwrap` | The workspace's own image in one long-lived bubblewrap sandbox, over a shared image base. Beta. | Linux, bubblewrap **0.12.0 or newer** (acornd pins and tests 0.13.1), a user namespace, and pasta for its network: `apt install bubblewrap passt`. No KVM. On Ubuntu 26.04 and later, pasta's AppArmor profile has to be off, which `acornd setup` does. |
-| `youki` | The workspace's own image in an OCI container, over a shared image base, with a policy file, a cgroup budget and secrets through the gateway's proxy. Selectable per workspace; not a default yet. | Linux, a user namespace, pasta for its network, and a cgroup v2 the *gateway* runs in and that systemd delegates — a user unit or `systemd-run --user --scope`. Started from a desktop login session the sandbox still runs, but its budget cannot bind: the kernel moves a process only inside a delegated subtree, and a session scope is not one. No root needed either way. It fetches a 7.8 MB runtime on first use, and the chooser offers it before that. |
+| `bwrap` | The workspace's own image in one long-lived bubblewrap sandbox, over a shared image base. Beta. | Linux, bubblewrap **0.12.0 or newer** (acornd pins and tests 0.13.1; Ubuntu 26.04 needs a newer build), a user namespace, and pasta for its network: `apt install bubblewrap passt`. No KVM. On Ubuntu 26.04 and later, pasta's AppArmor profile has to be off, which `acornd setup` does. |
+| `youki` | The workspace's own image in an OCI container, over a shared image base, with a policy file, a cgroup budget and secrets through the gateway's proxy. Selectable per workspace; not a default yet. | Linux, a user namespace, pasta for its network, and a cgroup v2 the *gateway* runs in and that systemd delegates — a user unit or `systemd-run --user --scope`. Started from a desktop login session the sandbox still runs, but its budget cannot bind: the kernel moves a process only inside a delegated subtree, and a session scope is not one. No root needed either way. It fetches an 8.3 MB runtime on first use, and the chooser offers it before that. |
 
 - The workspace folder is mounted read-write at its own path. The global resource folders
   (`~/.agents`, the install's agents, skills, prompts, commands) are read-only at their own paths.

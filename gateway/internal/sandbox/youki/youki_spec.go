@@ -28,13 +28,9 @@ import (
 // prevents.
 const (
 	// youkiOCIVersion is the runtime-spec version the generated configuration states. youki
-	// 0.7.0 accepts it and its own `spec` command emits 1.0.2-dev; 1.1.0 is the version whose
+	// 0.9.0 accepts it and its own `spec` command emits 1.0.2-dev; 1.1.0 is the version whose
 	// fields this file uses.
 	youkiOCIVersion = "1.1.0"
-
-	// youkiCPUPeriod is one CPU's accounting window. Quota is CPUs × period, which is what
-	// "2 CPUs" means to the kernel.
-	youkiCPUPeriod = 100000
 
 	// youkiNoFileSoft and youkiNoFileHard are the open-file ceiling the sandbox's first
 	// process gets. The soft limit is the machine's common default; the hard limit is what a
@@ -108,7 +104,6 @@ type ociLinux struct {
 	UIDMappings   []ociIDMapping `json:"uidMappings,omitempty"`
 	GIDMappings   []ociIDMapping `json:"gidMappings,omitempty"`
 	Namespaces    []ociNamespace `json:"namespaces"`
-	Resources     *ociResources  `json:"resources,omitempty"`
 	MaskedPaths   []string       `json:"maskedPaths"`
 	ReadonlyPaths []string       `json:"readonlyPaths"`
 	Devices       []ociDevice    `json:"devices,omitempty"`
@@ -122,25 +117,6 @@ type ociIDMapping struct {
 
 type ociNamespace struct {
 	Type string `json:"type"`
-}
-
-type ociResources struct {
-	Memory *ociMemory `json:"memory,omitempty"`
-	CPU    *ociCPU    `json:"cpu,omitempty"`
-}
-
-type ociMemory struct {
-	Limit int64 `json:"limit"`
-	// Swap is the total memory plus swap the cgroup may use, which is the OCI meaning of the
-	// field. Setting it equal to Limit leaves no swap to absorb an allocation: without it a
-	// 400 MB allocation in a 256 M workspace can land in swap and survive, which ADR 0023
-	// measured as the reason a systemd MemoryMax alone did not bind.
-	Swap int64 `json:"swap,omitempty"`
-}
-
-type ociCPU struct {
-	Quota  int64  `json:"quota"`
-	Period uint64 `json:"period"`
 }
 
 type ociDevice struct {
@@ -164,8 +140,7 @@ func youkiSpec(config youkiConfig, name string) (ociSpec, error) {
 	if err != nil {
 		return ociSpec{}, err
 	}
-	resources, err := youkiResources(config)
-	if err != nil {
+	if _, err := parseMemoryBytes(config.Memory); err != nil {
 		return ociSpec{}, err
 	}
 	capabilities := []string{}
@@ -213,12 +188,15 @@ func youkiSpec(config youkiConfig, name string) (ociSpec, error) {
 			}},
 		},
 		Mounts: youkiMounts(config),
+		// linux.resources is deliberately empty. youki 0.9.0 builds its cgroupfs manager
+		// with the device BPF controller, and any resources object makes it load a device
+		// filter that a rootless user namespace cannot load (youki-dev/youki#4067). acornd
+		// writes memory.max, cpu.max and memory.swap.max itself in enforceBudget.
 		Linux: ociLinux{
 			CgroupsPath:   config.CgroupPath,
 			UIDMappings:   []ociIDMapping{{ContainerID: 0, HostID: uid, Size: 1}},
 			GIDMappings:   []ociIDMapping{{ContainerID: 0, HostID: gid, Size: 1}},
 			Namespaces:    namespaces,
-			Resources:     resources,
 			MaskedPaths:   masked,
 			ReadonlyPaths: readonly,
 			Devices:       config.DeviceNodes,
@@ -378,28 +356,6 @@ func withoutPrefix(paths []string, prefix string) []string {
 		kept = append(kept, path)
 	}
 	return kept
-}
-
-// youkiResources is the budget the workspace's record asks for. A zero value is no limit, which
-// is what a record that predates the policy or a test that only asks about mounts gets.
-func youkiResources(config youkiConfig) (*ociResources, error) {
-	resources := &ociResources{}
-	if config.Memory != "" {
-		limit, err := parseMemoryBytes(config.Memory)
-		if err != nil {
-			return nil, err
-		}
-		if limit > 0 {
-			resources.Memory = &ociMemory{Limit: limit, Swap: limit}
-		}
-	}
-	if config.CPUs > 0 {
-		resources.CPU = &ociCPU{Quota: int64(config.CPUs) * youkiCPUPeriod, Period: youkiCPUPeriod}
-	}
-	if resources.Memory == nil && resources.CPU == nil {
-		return nil, nil
-	}
-	return resources, nil
 }
 
 // parseMemoryBytes reads a policy's memory size. The suffixes are the binary ones the policy's
