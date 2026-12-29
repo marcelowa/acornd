@@ -418,8 +418,11 @@ func (s *Server) start(connection *conn, request Request) {
 	s.beginStart()
 	command, stdout, stderr, err := startProcess(request)
 	if err == nil {
+		// Read the pid before locking: a broken start that returns no command must fail without
+		// holding s.mu, or cleanup blocks on the lock forever.
+		pid := command.Process.Pid
 		s.mu.Lock()
-		s.commands[command.Process.Pid] = struct{}{}
+		s.commands[pid] = struct{}{}
 		s.mu.Unlock()
 	}
 	s.endStart()
