@@ -206,7 +206,7 @@ func (m *Microsandbox) Usable() error {
 			return fmt.Errorf("%w: /dev/kvm is missing: the kernel needs KVM and the container or VM must pass it through", sandbox.ErrUnavailable)
 		}
 		if errors.Is(err, os.ErrPermission) {
-			return fmt.Errorf("%w: /dev/kvm is not readable by %s%s", sandbox.ErrUnavailable, os.Getenv("USER"), kvmHint())
+			return fmt.Errorf("%w: /dev/kvm is not readable by %s%s", sandbox.ErrUnavailable, os.Getenv("USER"), sandbox.DeviceHint("/dev/kvm"))
 		}
 		return fmt.Errorf("%w: /dev/kvm: %w", sandbox.ErrUnavailable, err)
 	case "darwin":

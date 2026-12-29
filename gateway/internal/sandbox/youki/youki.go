@@ -65,6 +65,10 @@ type Youki struct {
 	// devices are the host paths a sandbox may be given, so a test can answer for a machine
 	// that has neither without making the suite depend on this one.
 	devices sandbox.HostDevices
+	// openDevice answers whether this user can open a host device read-write, which is what the
+	// runtime does during rootfs prep. It is a field so a test can answer for a device this
+	// machine will not open.
+	openDevice func(string) error
 	// cgroup answers whether this machine lets a sandbox have a budget. It is a field so a test
 	// can answer for a machine that is not this one; the answer records the parent it found.
 	cgroup       func() error
@@ -132,6 +136,7 @@ func NewYouki(dataDir string) *Youki {
 		pull:         sandbox.PullImage,
 		resolver:     sandbox.ResolverFiles{Host: "/etc/resolv.conf", Upstream: "/run/systemd/resolve/resolv.conf"},
 		devices:      sandbox.HostDevices{Tun: "/dev/net/tun", KVM: "/dev/kvm"},
+		openDevice:   openHostDevice,
 		cgroupParent: path.Join("/", cgroupChild),
 	}
 	driver.overlay = driver.overlaySupported
@@ -358,6 +363,9 @@ func (y *Youki) Egress() error { return sandbox.ProbeEgress(y.look, y.pasta) }
 func (y *Youki) Nesting(context.Context) sandbox.NestingSupport {
 	if _, err := os.Stat(y.devices.KVM); err != nil {
 		return sandbox.Unavailable("no /dev/kvm on this machine, so a hypervisor inside a youki sandbox cannot start")
+	}
+	if err := y.openDevice(y.devices.KVM); err != nil {
+		return sandbox.Unavailable("/dev/kvm is not openable by this user (%v)%s, so a hypervisor inside a youki sandbox cannot start", err, sandbox.DeviceHint(y.devices.KVM))
 	}
 	if !y.Installed() {
 		return sandbox.Unavailable("the youki runtime is not installed at %s, so the version whose nesting behaviour is measured cannot be checked", y.binary())
@@ -1228,9 +1236,24 @@ func (y *Youki) networkFor(policy sandbox.Policy) (sandbox.SandboxNetwork, error
 	}, nil
 }
 
+// openHostDevice checks a host device read-write as this process, the account the sandbox runs
+// as. The runtime opens every configured device during rootfs prep, so one this user cannot
+// open would make the whole sandbox fail even when the engine does not need it.
+func openHostDevice(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	// Opening it answered the question; the close only gives the descriptor back.
+	_ = file.Close()
+	return nil
+}
+
 // deviceNodes is the OCI's description of the host devices a workspace was granted. A path that
-// is missing or is not a character device is skipped, not refused: a workspace still opens on a
-// machine without a hypervisor, and the engine says why it cannot nest.
+// is missing, is not a character device, or cannot be opened by this user is skipped, not
+// refused: youki needs no /dev/kvm, and a device the runtime cannot open would fail the boot.
+// The device that is skipped is named with the reason and the fix, and an accessible one is
+// described as before.
 func (y *Youki) deviceNodes(granted bool) []ociDevice {
 	if !granted {
 		return nil
@@ -1240,9 +1263,15 @@ func (y *Youki) deviceNodes(granted bool) []ociDevice {
 		if path == "" {
 			continue
 		}
-		if node, ok := hostDeviceEntry(path); ok {
-			nodes = append(nodes, node)
+		node, ok := hostDeviceEntry(path)
+		if !ok {
+			continue
 		}
+		if err := y.openDevice(path); err != nil {
+			log.Printf("sandbox youki: skipping device %s: cannot open it read-write as this user (%v)%s; the sandbox still starts without it", path, err, sandbox.DeviceHint(path))
+			continue
+		}
+		nodes = append(nodes, node)
 	}
 	return nodes
 }

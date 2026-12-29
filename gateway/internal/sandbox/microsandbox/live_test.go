@@ -148,7 +148,7 @@ func TestAMicroVMStartsInsideABwrapSandbox(t *testing.T) {
 	// the report is then a crash inside the engine rather than the device that was missing.
 	device, err := os.Open("/dev/kvm")
 	if err != nil {
-		t.Fatalf("the nested microVM needs /dev/kvm, and this machine will not open it: %v%s", err, kvmHint())
+		t.Fatalf("the nested microVM needs /dev/kvm, and this machine will not open it: %v%s", err, sandbox.DeviceHint("/dev/kvm"))
 	}
 	_ = device.Close()
 	home, err := os.UserHomeDir()

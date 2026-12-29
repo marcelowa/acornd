@@ -45,6 +45,9 @@ func TestTheEngineAndItsStateAreApartAndVersioned(t *testing.T) {
 	if filepath.Dir(driver.binary()) != filepath.Join(driver.InstallDir(), "bin") {
 		t.Errorf("the binary should live in the engine's bin, got %s", driver.binary())
 	}
+	if moved := driver.WithStateDir("/tmp/moved-sandboxes"); moved.StateDir() != "/tmp/moved-sandboxes" {
+		t.Errorf("WithStateDir should move the store, got %s", moved.StateDir())
+	}
 }
 
 func TestInstallDownloadsVerifiesAndUnpacks(t *testing.T) {

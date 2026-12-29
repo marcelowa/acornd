@@ -245,6 +245,22 @@ func TestAPlanCanOnlyAskForWhatSetupDoes(t *testing.T) {
 	}
 }
 
+// The hypervisor row is optional, but when /dev/kvm exists and cannot be opened the reason has to
+// be readable: the permission error alone does not say which group to join.
+func TestSetupShowsWhyTheHypervisorIsUnavailable(t *testing.T) {
+	report := working()
+	report.KVMErr = errors.New("sandbox unavailable: /dev/kvm is not readable by marcelo; add marcelo to the kvm group and start a new session")
+	text, ok := renderSetup(report)
+	if !ok {
+		t.Fatalf("an unavailable hypervisor does not stop bubblewrap:\n%s", text)
+	}
+	for _, want := range []string{"add marcelo to the kvm group", "only the microVM engine needs it"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the hypervisor row should contain %q:\n%s", want, text)
+		}
+	}
+}
+
 // The install folder is a warning, not a sandbox problem: a workspace still runs, the update does
 // not.
 func TestSetupReportsAnInstallFolderItCannotUpdate(t *testing.T) {
