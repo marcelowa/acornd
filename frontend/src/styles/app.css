@@ -5699,7 +5699,14 @@ button.chip:hover {
 	font-size: var(--text-ui);
 }
 .secret-dlg {
-	width: min(460px, calc(100vw - 24px));
+	width: min(460px, calc(100% - 24px));
+	max-width: calc(100% - 32px);
+}
+/* The card is taller than a compact phone screen; cap it and scroll so its footer stays reachable. */
+.compact .secret-dlg {
+	top: 12px;
+	max-height: calc(100% - 24px);
+	overflow-y: auto;
 }
 .secret-dlg form {
 	display: flex;
