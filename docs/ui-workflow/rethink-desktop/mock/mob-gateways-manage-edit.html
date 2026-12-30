@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — edit gateway — compact · touch · mobile host</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<style>
+.gwlist{padding:0 6px}
+.msrow .nm{color:var(--fg)}
+.gwchip{max-width:172px;flex:none;gap:6px;min-width:0}
+.gwchip .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gwchip .dot,.msrow .sub .dot{flex:none}
+.msrow .tag{flex:none}
+.mstrip.err{margin:8px 12px 0}
+.gwin{width:100%}
+.mfield.stack{align-items:stretch}
+.gwsave{display:flex;justify-content:flex-end;padding:8px 14px}
+.gwforget{color:var(--err);justify-content:center}
+.gwline{padding:0 18px 12px;color:var(--fg-dim);font-size:14px}
+.gwboot{flex:1;display:flex;flex-direction:column;gap:14px;padding:26px 22px}
+.gwboot h1{font-size:22px;margin:0}
+.gwboot .meta{font-family:JBM,monospace;font-size:12px;color:var(--fg-faint)}
+.gwbrand{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">Details · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mscreen-head"><button class="mback" aria-label="Back">‹</button><div class="mtitle-wrap"><div class="mtitle">lab</div></div></header><div class="mscroll plain">
+<div class="mcard"><div class="mfield stack"><span class="lab">Name</span><div class="msheet-input focus gwin">Home lab</div></div><div class="mfield stack"><span class="lab">Address</span><div class="msheet-input mono gwin">https://lab.example.ts.net</div></div><div class="gwsave"><button class="mbtn small primary">Save</button></div></div>
+<div class="mcard"><div class="mfield"><span class="lab">Connection</span><span class="end"><span class="dot ok"></span><span class="val">online</span><button class="mbtn small">Check</button></span></div></div>
+<div class="mcard"><div class="mrow-link gwforget">Forget gateway</div></div>
+</div><footer class="mfooter"><button class="mbtn wide">Switch</button></footer></div><div class="mhome"><i></i></div></div></div></div>
+<div class="mcol"><div class="mlabel">Connect · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mscreen-head"><button class="mback" aria-label="Back">‹</button><div class="mtitle-wrap"><div class="mtitle">Gateways</div></div></header><div class="mscroll plain"><div class="gwlist"><div class="msrow-wrap"><div class="msrow sel"><div class="st"><div class="nm">acorn.example.com</div><div class="sub"><span class="dot ok"></span>connected</div></div><span class="tag ok">active</span></div><button class="msrow-more" aria-label="Edit acorn.example.com"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div><div class="msrow-wrap"><div class="msrow"><div class="st"><div class="nm">lab</div><div class="sub"><span class="dot ok"></span>online · lab.example.ts.net</div></div></div><button class="msrow-more" aria-label="Edit lab"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div></div></div><footer class="mfooter"><button class="mbtn primary wide">Connect gateway…</button></footer><div class="msheet-scrim"></div><div class="msheet"><div class="mgrabber"></div><div class="msheet-h"><span class="msheet-title">Connect gateway</span><button class="micon" aria-label="Close"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="msheet-form"><div class="msheet-field"><label>Address</label><div class="msheet-input mono focus">https://lab2.example.ts.net</div><div class="merr">No answer from this address</div></div><div class="msheet-field"><label>Name</label><div class="msheet-input ph">Optional</div></div></div><div class="msheet-actions"><span class="spacer"></span><button class="mbtn">Cancel</button><button class="mbtn primary">Connect</button></div></div></div><div class="mhome"><i></i></div></div></div></div>
+<div class="mcol"><div class="mlabel">Forget · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mscreen-head"><button class="mback" aria-label="Back">‹</button><div class="mtitle-wrap"><div class="mtitle">lab</div></div></header><div class="mscroll plain">
+<div class="mcard"><div class="mfield stack"><span class="lab">Name</span><div class="msheet-input focus gwin">Home lab</div></div><div class="mfield stack"><span class="lab">Address</span><div class="msheet-input mono gwin">https://lab.example.ts.net</div></div><div class="gwsave"><button class="mbtn small primary">Save</button></div></div>
+<div class="mcard"><div class="mfield"><span class="lab">Connection</span><span class="end"><span class="dot ok"></span><span class="val">online</span><button class="mbtn small">Check</button></span></div></div>
+<div class="mcard"><div class="mrow-link gwforget">Forget gateway</div></div>
+</div><footer class="mfooter"><button class="mbtn wide">Switch</button></footer><div class="msheet-scrim"></div><div class="msheet"><div class="mgrabber"></div><div class="msheet-h"><span class="msheet-title">Forget lab?</span><button class="micon" aria-label="Close"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="gwline">Removes it from this phone.</div><div class="msheet-actions"><span class="spacer"></span><button class="mbtn">Cancel</button><button class="mbtn danger">Forget</button></div></div></div><div class="mhome"><i></i></div></div></div></div>
+</div>
+</body>
+</html>

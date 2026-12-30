@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mobile — switch gateway — compact · touch · mobile host</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="stylesheet" href="mobile.css" />
+<script type="module" src="fonts.js"></script>
+<style>
+.gwlist{padding:0 6px}
+.msrow .nm{color:var(--fg)}
+.gwchip{max-width:172px;flex:none;gap:6px;min-width:0}
+.gwchip .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gwchip .dot,.msrow .sub .dot{flex:none}
+.msrow .tag{flex:none}
+.mstrip.err{margin:8px 12px 0}
+.gwin{width:100%}
+.mfield.stack{align-items:stretch}
+.gwsave{display:flex;justify-content:flex-end;padding:8px 14px}
+.gwforget{color:var(--err);justify-content:center}
+.gwline{padding:0 18px 12px;color:var(--fg-dim);font-size:14px}
+.gwboot{flex:1;display:flex;flex-direction:column;gap:14px;padding:26px 22px}
+.gwboot h1{font-size:22px;margin:0}
+.gwboot .meta{font-family:JBM,monospace;font-size:12px;color:var(--fg-faint)}
+.gwbrand{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="mdesk labels">
+<div class="mcol"><div class="mlabel">Sessions · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mhead compact-sessions-head"><button class="micon" aria-label="Close sessions"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button><button class="mws"><span class="mav">A</span><span>acornd</span><span class="tri"></span></button><button class="mchip mono gwchip" aria-label="Gateways"><span class="dot ok"></span><span class="t">acorn.example.com</span><span class="tri"></span></button><button class="micon" aria-label="Settings"><svg class="mscan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button></header>
+<div class="mpad"><div style="display:flex;gap:8px;align-items:center"><div class="msearch" style="flex:1"><span>Search sessions</span></div><div class="mfilter">Hidden 0</div></div></div>
+<div class="mscroll plain"><div class="msec-h">Today</div><div style="padding:0 6px"><div class="msrow-wrap"><div class="msrow sel"><div class="st"><div class="nm">Refactor the SSE hub</div><div class="sub"><span class="dot run"></span>2m</div></div><span class="rt">$0.42</span></div><button class="msrow-more" aria-label="Session actions"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div><div class="msrow-wrap"><div class="msrow"><div class="st"><div class="nm">Budget page: images</div><div class="sub"><span class="dot run"></span>4m</div></div><span class="rt">$0.19</span></div><button class="msrow-more" aria-label="Session actions"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div><div class="msrow-wrap"><div class="msrow"><div class="st"><div class="nm">Fixture drift in wire tests</div><div class="sub"><span class="dot ok"></span>1h 12m</div></div><span class="rt">$1.18</span></div><button class="msrow-more" aria-label="Session actions"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div><div class="msrow-wrap"><div class="msrow"><div class="st"><div class="nm">ADR 0041 review</div><div class="sub"><span class="dot warn"></span>3h</div></div><span class="rt">$2.71</span></div><button class="msrow-more" aria-label="Session actions"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div></div></div>
+<footer class="mfooter"><button class="mbtn primary wide">+ New session</button></footer></div><div class="mhome"><i></i></div></div></div></div>
+<div class="mcol"><div class="mlabel">Gateways · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><header class="mscreen-head"><button class="mback" aria-label="Back">‹</button><div class="mtitle-wrap"><div class="mtitle">Gateways</div></div></header><div class="mscroll plain"><div class="gwlist"><div class="msrow-wrap"><div class="msrow sel"><div class="st"><div class="nm">acorn.example.com</div><div class="sub"><span class="dot ok"></span>connected</div></div><span class="tag ok">active</span></div><button class="msrow-more" aria-label="Edit acorn.example.com"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div><div class="msrow-wrap"><div class="msrow"><div class="st"><div class="nm">lab</div><div class="sub"><span class="dot ok"></span>online · lab.example.ts.net</div></div></div><button class="msrow-more" aria-label="Edit lab"><svg class="mscan-icon" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></button></div></div></div><footer class="mfooter"><button class="mbtn primary wide">Connect gateway…</button></footer></div><div class="mhome"><i></i></div></div></div></div>
+<div class="mcol"><div class="mlabel">Connecting · compact · touch · mobile host</div><div class="phone"><div class="screen t-dark"><div class="msb"><span>22:00</span><span class="si"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="batt"></span></span></div><div class="mbody"><div class="gwboot"><div class="gwbrand"><span class="mav">a</span>acornd</div><h1>Opening acornd</h1><div class="meta">Connecting to lab…</div></div></div><div class="mhome"><i></i></div></div></div></div>
+</div>
+</body>
+</html>
