@@ -1932,3 +1932,30 @@ pub fn run() {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use tauri::utils::url::UrlPattern;
+
+    /// `https://*` covers port 443 only, so a gateway page on another port could call no native
+    /// command: no back event, and no way to the app's gateway list.
+    #[test]
+    fn a_gateway_page_on_any_https_port_may_call_the_mobile_commands() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/mobile.json"))
+                .expect("mobile capability");
+        let patterns: Vec<UrlPattern> = capability["remote"]["urls"]
+            .as_array()
+            .expect("remote urls")
+            .iter()
+            .map(|url| url.as_str().expect("url").parse().expect("pattern"))
+            .collect();
+        let allowed = |page: &str| {
+            let page = page.parse().expect("page url");
+            patterns.iter().any(|pattern| pattern.test(&page))
+        };
+        assert!(allowed("https://acorn.example.ts.net/settings"));
+        assert!(allowed("https://lab.example.ts.net:8443/"));
+        assert!(!allowed("http://lab.example.ts.net:8443/"));
+    }
+}
