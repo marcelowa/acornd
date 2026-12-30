@@ -101,8 +101,9 @@ scroll, effort pinned below the list. Pinned to the session via `POST .../conver
 P2 — Agent picker: a separate popover. The composer bar shows all three chips: agent, model, effort.
 `Reset to defaults` clears the pin back to inherit.
 Q — Mid-run prompts in the composer area, not a modal: secret request (name, description, hosts,
-substitute in checkboxes, destination summary, format and placeholder suggestions, workspace or
-every-workspace scope, value, restart tag) and provider sign-in (device code, URL, waiting).
+substitute in checkboxes, destination summary, query/body warning, format and placeholder
+suggestions, workspace or every-workspace scope, value, restart tag) and provider sign-in
+(device code, URL, waiting).
 The pin file is per session, so a changed default never moves a session that chose.
 
 Round 6, transcript:
@@ -229,14 +230,14 @@ Coverage map (see `index.html` compact section for every live link and screensho
   Hidden screen with Restore), `mob-sheets-input` (agent picker with P2 list, simplified native
   photo/file picker, keyboard-open composer with uploading chip), `mob-sheets-secret` (secret
   request card above composer with substitute in checkboxes and destination summary, answer sheet
-  with description/value/hosts/substitute in/destination/format/placeholder/scope, saved state with
-  restart required).
+  with description/value/hosts/substitute in/query-body warning/destination/format/placeholder/scope,
+  saved state with restart required).
 - Settings: `mob-settings-models` (provider filter, allow switches, device code, API key error),
   `mob-settings-agents-secrets` (Agents list, resolved detail with skills/guards/layer trace,
   Secrets list with substitution locations, format/placeholder suggestions, rotate form and delete
   confirmation), `mob-settings-secrets-people` (Add secret sheet with Substitute in checkboxes,
-  format/placeholder suggestions and sandbox value, People list with inline models editor,
-  revoke/restore, Add person sheet),
+  query/body warning, format/placeholder suggestions and sandbox value, People list with inline
+  models editor, revoke/restore, Add person sheet),
   `mob-settings-remote` (preview zones and apply error, restart required/Opening…, Check the
   door), `mob-settings-updates` (available/checking, install confirmation with active runs,
   restarting), `mob-settings-states` (Loading…, error strip with Retry, failed update with rollback
