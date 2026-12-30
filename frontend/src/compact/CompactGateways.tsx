@@ -239,7 +239,7 @@ export function CompactGateways({
 					</div>
 				) : null}
 				{current !== undefined ? (
-					<div className="mcard compact" style={{ marginTop: 10 }}>
+					<div className="mcard dense" style={{ marginTop: 10 }}>
 						<div className="mcard-h">{current.name}</div>
 						<div className="mfield stack">
 							<span className="lab">Address</span>

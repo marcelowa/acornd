@@ -715,3 +715,13 @@ test("wide web settings closes back to the same conversation by button, Escape, 
 	await page.getByTestId("settings-close").click();
 	await expect(page.getByTestId("transcript")).toContainText("Web transcript");
 });
+
+test("compact detail cards stay inside the screen", async ({ page }) => {
+	await openCompact(page, { gateways: defaultGateways }, "/?view=gateways");
+	const card = page.getByTestId("gateways").locator(".mcard").first();
+	await expect(card).toBeVisible();
+	const box = await card.boundingBox();
+	// The card once carried the app root's class, and with it the root's height and width.
+	expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+	expect(box!.height).toBeLessThan(600);
+});

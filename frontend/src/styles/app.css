@@ -4439,7 +4439,7 @@ button.chip:hover {
 	background: var(--rail);
 	overflow: hidden;
 }
-.compact .mcard.compact .mfield {
+.compact .mcard.dense .mfield {
 	min-height: 47px;
 	padding: 6px 14px;
 }
