@@ -17,6 +17,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
+	"github.com/marcelowa/acornd/gateway/internal/sandbox/microsandbox"
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
@@ -220,6 +221,45 @@ func (d *httpMicroDriver) SecretsChanged(_ context.Context, _ string, _ []sandbo
 	return sandbox.SecretChange{RestartRequired: d.restart}, nil
 }
 
+// testMicroDriver is the real microsandbox driver with only the machine probes satisfied, so
+// the HTTP test exercises the production preflight contract on any build machine.
+type testMicroDriver struct {
+	*microsandbox.Microsandbox
+}
+
+func (d *testMicroDriver) Installed() bool { return true }
+func (d *testMicroDriver) Usable() error   { return nil }
+
+// httpRealMicroRunner is the engine binary behind a real microsandbox driver, so the HTTP
+// refusal test proves the production driver's preflight contract rather than a copy of it.
+type httpRealMicroRunner struct {
+	name  string
+	calls [][]string
+}
+
+func (r *httpRealMicroRunner) Run(_ context.Context, args ...string) (string, error) {
+	r.calls = append(r.calls, append([]string(nil), args...))
+	if len(args) == 0 {
+		return "", nil
+	}
+	switch args[0] {
+	case "list":
+		payload, _ := json.Marshal([]map[string]string{{"name": r.name, "status": "Running"}})
+		return string(payload), nil
+	case "inspect":
+		return `{
+			"active_config": {"network": {"secrets": {"secrets": [
+				{"env_var": "TOKEN", "placeholder": "111111111", "allowed_hosts": [{"exact": "api.example.com"}], "substitution": {"headers": true}}
+			]}}},
+			"config": {"network": {"secrets": {"secrets": [
+				{"env_var": "TOKEN", "placeholder": "111111111", "allowed_hosts": [{"exact": "api.example.com"}], "substitution": {"headers": true}}
+			]}}}
+		}`, nil
+	default:
+		return "", nil
+	}
+}
+
 func TestHTTPRefusesUnsupportedMicrosandboxPlaceholderChange(t *testing.T) {
 	workspacePath := t.TempDir()
 	store, err := vault.Open(t.TempDir() + "/secrets.json")
@@ -234,9 +274,8 @@ func TestHTTPRefusesUnsupportedMicrosandboxPlaceholderChange(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	driver := &httpMicroDriver{
-		workspace: workspacePath, preflightErr: errors.New(control.PlaceholderRefusalMessage),
-	}
+	runner := &httpRealMicroRunner{name: sandbox.Name(workspacePath)}
+	driver := &testMicroDriver{Microsandbox: microsandbox.NewMicrosandbox(t.TempDir()).WithRunner(runner)}
 	manager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: driver})
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +295,7 @@ func TestHTTPRefusesUnsupportedMicrosandboxPlaceholderChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(workspaces.Close)
-	beforeChanges := driver.secretsChanged
+	beforeCalls := len(runner.calls)
 
 	handler := New(workspaces, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, Gate{}).Handler()
 	recorder := do(t, handler, http.MethodPost, "/api/workspaces/w/secrets",
@@ -271,8 +310,23 @@ func TestHTTPRefusesUnsupportedMicrosandboxPlaceholderChange(t *testing.T) {
 	if strings.Contains(body, "old-secret-value") {
 		t.Errorf("refusal leaked the value: %q", body)
 	}
-	if driver.preflightCalls != 1 || driver.secretsChanged != beforeChanges {
-		t.Errorf("driver calls preflight=%d changed=%d (before %d)", driver.preflightCalls, driver.secretsChanged, beforeChanges)
+	requestCalls := runner.calls[beforeCalls:]
+	sawList, sawInspect := false, false
+	for _, call := range requestCalls {
+		if len(call) == 0 {
+			continue
+		}
+		switch call[0] {
+		case "list":
+			sawList = true
+		case "inspect":
+			sawInspect = true
+		default:
+			t.Errorf("refusal called engine command %q: %v", call[0], requestCalls)
+		}
+	}
+	if !sawList || !sawInspect {
+		t.Errorf("refusal should preflight through the driver, got calls %v", requestCalls)
 	}
 	entries, err := store.Resolve(workspacePath)
 	if err != nil {

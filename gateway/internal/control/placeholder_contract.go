@@ -16,7 +16,7 @@ import (
 
 // PlaceholderRefusalMessage is the readable sentence shown when an existing sandbox cannot
 // apply a placeholder change. It never contains a secret value.
-const PlaceholderRefusalMessage = "This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged."
+const PlaceholderRefusalMessage = sandbox.SecretPlaceholderRefusal
 
 // SecretRefusedError is a readable caller mistake from control itself, mapped to HTTP 400.
 type SecretRefusedError struct{ Message string }
@@ -28,8 +28,9 @@ func (e SecretRefusedError) Error() string { return e.Message }
 // anything; nil means the driver's SecretsChanged path will apply it, an error means the save
 // is refused before the vault is written.
 //
-// The refusal error is readable and has no value. It may implement PlaceholderRefused() bool
-// so control recognizes it as a deliberate refusal rather than an engine failure.
+// The refusal error is readable and has no value. A sandbox.SecretRefusalError is recognized
+// directly; another error may implement PlaceholderRefused() bool so control recognizes it as
+// a deliberate refusal rather than an engine failure.
 type PlaceholderPreflight interface {
 	PreflightPlaceholderChange(ctx context.Context, sandboxName string, desired []sandbox.Secret) error
 }
@@ -43,6 +44,14 @@ type placeholderRefusal interface {
 func refusalFromDriver(err error) error {
 	if err == nil {
 		return nil
+	}
+	var secretRefusal sandbox.SecretRefusalError
+	if sandbox.IsSecretRefusal(err) && errors.As(err, &secretRefusal) {
+		message := strings.TrimSpace(secretRefusal.Message)
+		if message == "" {
+			message = PlaceholderRefusalMessage
+		}
+		return SecretRefusedError{Message: message}
 	}
 	var refusal placeholderRefusal
 	if errors.As(err, &refusal) && !refusal.PlaceholderRefused() {
