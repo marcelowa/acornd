@@ -285,6 +285,9 @@ func renderWithOwner(p sandbox.Policy, o owner) []byte {
 			// engine reads at start. A file the agent could read therefore holds no secret.
 			fmt.Fprintf(&b, "  %s:\n", yamlString(secret.Name))
 			fmt.Fprintf(&b, "    value: { $msb_env: %s }\n", secretEnvVar(index))
+			// Always quoted: a placeholder such as "123456789" would otherwise be read as a
+			// YAML integer and the engine refuses the config.
+			fmt.Fprintf(&b, "    placeholder: %s\n", yamlQuoted(effectivePlaceholder(secret)))
 			b.WriteString("    allow: [")
 			for i, host := range secret.Hosts {
 				if i > 0 {
@@ -316,9 +319,22 @@ func mountSpec(p sandbox.Policy, o owner) string {
 // and the engine refuses a policy it cannot parse rather than guessing.
 func yamlString(value string) string {
 	if value == "" || needsQuotes(value) {
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
+		return yamlQuoted(value)
 	}
 	return value
+}
+
+// yamlQuoted always quotes a scalar, so YAML reads it as a string even when it looks like a
+// number or another scalar type. Escapes keep the quoted form valid.
+func yamlQuoted(value string) string {
+	escaped := strings.NewReplacer(
+		`\`, `\\`,
+		`"`, `\"`,
+		"\n", `\n`,
+		"\r", `\r`,
+		"\t", `\t`,
+	).Replace(value)
+	return `"` + escaped + `"`
 }
 
 func needsQuotes(value string) bool {

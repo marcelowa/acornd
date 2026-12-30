@@ -2,7 +2,10 @@
 // engine-neutral; this is the part that is not. See docs/adr/0021-a-vault-for-tool-secrets.md.
 package sandbox
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Delivery is how an engine makes a secret available to a command.
 type Delivery int
@@ -46,6 +49,30 @@ type Secret struct {
 // put the change into the running sandbox: the next start will have it.
 type SecretChange struct {
 	RestartRequired bool
+}
+
+// SecretPlaceholderRefusal is the sentence shown when a sandbox cannot apply a placeholder
+// change. It never names a value.
+const SecretPlaceholderRefusal = "This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged."
+
+// SecretRefusalError is a secret change an engine refuses before it modifies anything. The
+// vault write, the sandbox config and the running sandbox stay as they were. Control maps it
+// to a readable 400 response instead of reporting a sandbox problem.
+type SecretRefusalError struct {
+	Message string
+}
+
+func (e SecretRefusalError) Error() string { return e.Message }
+
+// RefuseSecretChange builds the typed refusal control turns into a 400 response.
+func RefuseSecretChange(message string) error {
+	return SecretRefusalError{Message: message}
+}
+
+// IsSecretRefusal reports whether err is an engine's pre-save secret refusal.
+func IsSecretRefusal(err error) bool {
+	var refusal SecretRefusalError
+	return errors.As(err, &refusal)
 }
 
 // EnvRunner is the test seam for a command that needs extra environment entries. A Runner that
