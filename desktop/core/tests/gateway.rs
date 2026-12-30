@@ -807,6 +807,42 @@ fn probe_session_is_unauthenticated_and_reads_both_setup_states() {
 }
 
 #[test]
+fn probe_session_async_runs_off_a_tokio_runtime() {
+    let gateway = FakeGateway::start(|request| match request.target() {
+        "/api/session" => Reply::json(
+            "200 OK",
+            r#"{"setup":true,"owner":"","email":"","signedIn":false}"#,
+        ),
+        _ => Reply::text("404 Not Found", "no route"),
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("tokio runtime");
+    let session = runtime
+        .block_on(async { acornd_core::gateway::probe_session_async(&gateway.address).await })
+        .expect("probe session");
+    assert!(session.setup);
+    let requests = gateway.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].target(), "/api/session");
+}
+
+#[test]
+fn probe_session_async_reports_unreachable_gateway_without_panicking() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("tokio runtime");
+    let result = runtime
+        .block_on(async { acornd_core::gateway::probe_session_async("http://127.0.0.1:1").await });
+    match result {
+        Err(GatewayError::Transport(error)) => {
+            assert!(!error.to_string().is_empty());
+        }
+        other => panic!("expected transport error, got {other:?}"),
+    }
+}
+
+#[test]
 fn probe_session_reports_transport_and_status_errors() {
     let gateway =
         FakeGateway::start(|_request| Reply::text("500 Internal Server Error", "no session"));

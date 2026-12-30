@@ -426,9 +426,13 @@ fn passkey_handoff_cancel(state: State<'_, AppState>, id: String) -> Result<(), 
 }
 
 /// Probe the public session document without an active gateway. Fresh installs answer setup true.
-#[tauri::command(async)]
-fn probe_gateway(address: String) -> Result<SessionInfo, String> {
-    acornd_core::gateway::probe_session(&address).map_err(|error| error.to_string())
+/// The blocking client runs on Tokio's blocking pool instead of a runtime worker, where building
+/// and dropping its internal runtime would panic and leave the invoke unanswered.
+#[tauri::command]
+async fn probe_gateway(address: String) -> Result<SessionInfo, String> {
+    acornd_core::gateway::probe_session_async(&address)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Claim a fresh install with its setup code, store the session cookie in the keychain, verify
