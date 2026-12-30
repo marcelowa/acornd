@@ -54,7 +54,11 @@ describe("web bridge parity routes and events", () => {
 				});
 			}
 			if (url.includes("/secrets/s%201")) {
-				return jsonResponse({ restartRequired: true, cancelled: true });
+				return jsonResponse({
+					restartRequired: true,
+					restartKind: "worker",
+					cancelled: true,
+				});
 			}
 			if (url.endsWith("/draft")) {
 				return jsonResponse({ text: "hi", attachments: [], updatedAt: 10 });
@@ -80,7 +84,7 @@ describe("web bridge parity routes and events", () => {
 				placeholder: "123456789",
 				format: "9-digit ID number",
 			}),
-		).resolves.toEqual({ restartRequired: true });
+		).resolves.toEqual({ restartRequired: true, restartKind: "worker" });
 		await expect(bridge.cancelSecretRequest("team one", "c 1", "s 1")).resolves.toBeUndefined();
 		await bridge.saveDraft(
 			"team one",
@@ -172,7 +176,9 @@ describe("tauri bridge parity methods", () => {
 					commands: [{ name: "compact", description: "Compact", source: "builtin" }],
 				};
 			}
-			if (command === "answer_secret_request") return { restartRequired: true };
+			if (command === "answer_secret_request") {
+				return { restartRequired: true, restartKind: "sandbox" };
+			}
 			return undefined;
 		});
 		const { createTauriBridge } = await import("../bridgeTauri");
@@ -188,7 +194,7 @@ describe("tauri bridge parity methods", () => {
 				scope: "workspace",
 				substitution: { headers: true, query: false, body: false },
 			}),
-		).resolves.toEqual({ restartRequired: true });
+		).resolves.toEqual({ restartRequired: true, restartKind: "sandbox" });
 		await bridge.cancelSecretRequest("personal", "c1", "s1");
 		expect(tauriMocks.invoke.mock.calls.map((call) => call[0])).toEqual([
 			"fetch_commands",

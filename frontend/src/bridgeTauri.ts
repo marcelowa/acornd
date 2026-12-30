@@ -1003,9 +1003,15 @@ export function createTauriBridge(): AppBridge {
 				requestId,
 				input,
 			});
-			return isRecord(raw) && typeof raw.restartRequired === "boolean"
-				? { restartRequired: raw.restartRequired }
-				: {};
+			if (!isRecord(raw) || typeof raw.restartRequired !== "boolean") return {};
+			const restartKind =
+				raw.restartKind === "worker" || raw.restartKind === "sandbox"
+					? raw.restartKind
+					: undefined;
+			return {
+				restartRequired: raw.restartRequired,
+				...(restartKind === undefined ? {} : { restartKind }),
+			};
 		},
 		async cancelSecretRequest(
 			workspace: string,
