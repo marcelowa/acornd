@@ -6,6 +6,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -377,7 +378,12 @@ func TestSetupTakesTheAccountFromTheInstallFolder(t *testing.T) {
 	}
 	dataDir := t.TempDir()
 	missing := absentAccountID(t)
-	if err := os.Chown(dataDir, int(missing), int(missing)); err != nil {
+	err := os.Chown(dataDir, int(missing), int(missing))
+	// A user namespace can make this process root and still map no other id to hand the folder to.
+	if errors.Is(err, syscall.EINVAL) {
+		t.Skipf("the id %d is not mapped in this user namespace", missing)
+	}
+	if err != nil {
 		t.Fatalf("cannot change the folder's owner here: %v", err)
 	}
 	// Neither sudo nor a service unit says anything: the folder is the only evidence there is.
