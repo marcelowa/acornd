@@ -415,3 +415,132 @@ func TestPreviewEntriesValidatesWithoutWriting(t *testing.T) {
 		t.Error("invalid preview should be refused")
 	}
 }
+
+func TestPlaceholderAlphabetBoundaries(t *testing.T) {
+	for _, placeholder := range []string{"A", "Z", "a", "z", "0", "9"} {
+		if err := validatePlaceholder(placeholder); err != nil {
+			t.Errorf("placeholder %q should be accepted: %v", placeholder, err)
+		}
+	}
+}
+
+func TestPlaceholderRangeBoundariesUseTheRightRefusal(t *testing.T) {
+	cases := []struct {
+		placeholder string
+		want        string
+	}{
+		{"a ", "printable ASCII"},
+		{"a!", "may use only"},
+		{"a~", "may use only"},
+	}
+	for _, test := range cases {
+		err := validatePlaceholder(test.placeholder)
+		if err == nil {
+			t.Errorf("placeholder %q should be refused", test.placeholder)
+			continue
+		}
+		if !strings.Contains(err.Error(), test.want) {
+			t.Errorf("placeholder %q refusal = %v, want %q", test.placeholder, err, test.want)
+		}
+	}
+}
+
+func TestWorkspaceListsAreSortedAndResolveIsSortedByName(t *testing.T) {
+	store, _ := openTemp(t)
+	workspace := t.TempDir()
+	for _, in := range []Upsert{
+		{Name: "ZETA", Description: "d", Scope: Global, Value: "v1"},
+		{Name: "ALPHA", Description: "d", Scope: Global, Value: "v2"},
+		{Name: "DELTA", Description: "d", Scope: Workspace, Workspace: workspace, Value: "v3"},
+		{Name: "BETA", Description: "d", Scope: Workspace, Workspace: workspace, Value: "v4"},
+	} {
+		mustUpsert(t, store, in)
+	}
+	view, err := store.ForWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGlobal := []string{"ALPHA", "ZETA"}
+	if len(view.Global) != len(wantGlobal) {
+		t.Fatalf("global list = %+v", view.Global)
+	}
+	for i, name := range wantGlobal {
+		if view.Global[i].Name != name {
+			t.Errorf("global[%d] = %q, want %q", i, view.Global[i].Name, name)
+		}
+	}
+	wantWorkspace := []string{"BETA", "DELTA"}
+	if len(view.Workspace) != len(wantWorkspace) {
+		t.Fatalf("workspace list = %+v", view.Workspace)
+	}
+	for i, name := range wantWorkspace {
+		if view.Workspace[i].Name != name {
+			t.Errorf("workspace[%d] = %q, want %q", i, view.Workspace[i].Name, name)
+		}
+	}
+	resolved, err := store.Resolve(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantResolved := []string{"ALPHA", "BETA", "DELTA", "ZETA"}
+	if len(resolved) != len(wantResolved) {
+		t.Fatalf("resolved = %+v", resolved)
+	}
+	for i, name := range wantResolved {
+		if resolved[i].Name != name {
+			t.Errorf("resolved[%d] = %q, want %q", i, resolved[i].Name, name)
+		}
+	}
+}
+
+func TestConflictingGlobalPlaceholdersAreReportedInNameOrder(t *testing.T) {
+	store, _ := openTemp(t)
+	mustUpsert(t, store, Upsert{Name: "ALPHA", Description: "d", Scope: Global, Value: "clean",
+		Placeholder: textPointer("111")})
+	mustUpsert(t, store, Upsert{Name: "BETA", Description: "d", Scope: Global, Value: "clean",
+		Placeholder: textPointer("222")})
+	_, err := store.Upsert(Upsert{Name: "ZETA", Description: "d", Scope: Global, Value: "clean",
+		Placeholder: textPointer("111222")})
+	if err == nil || !strings.Contains(err.Error(), "ALPHA and ZETA") {
+		t.Fatalf("conflict should name ALPHA and ZETA in sorted order, got %v", err)
+	}
+}
+
+func TestGlobalConflictIsCheckedInEveryWorkspaceItReaches(t *testing.T) {
+	store, _ := openTemp(t)
+	reached, override := t.TempDir(), t.TempDir()
+	mustUpsert(t, store, Upsert{Name: "OWN", Description: "d", Scope: Workspace, Workspace: reached,
+		Value: "clean", Placeholder: textPointer("123456789")})
+	mustUpsert(t, store, Upsert{Name: "GLOBAL", Description: "d", Scope: Workspace, Workspace: override,
+		Value: "clean", Placeholder: textPointer("987654321")})
+	_, err := store.Upsert(Upsert{Name: "GLOBAL", Description: "d", Scope: Global,
+		Value: "clean", Placeholder: textPointer("123456789")})
+	if err == nil || !strings.Contains(err.Error(), "OWN") || !strings.Contains(err.Error(), "GLOBAL") {
+		t.Fatalf("a global conflict in a workspace that does not override it should be refused, got %v", err)
+	}
+}
+
+func TestGlobalUpdateSkipsTheWorkspaceThatOverridesIt(t *testing.T) {
+	store, path := openTemp(t)
+	workspace := t.TempDir()
+	doc := document{Version: fileVersion, Secrets: []Entry{
+		{Name: "TOKEN", Description: "global", Scope: Global, Value: "global-value",
+			Substitution: Substitution{Headers: true}, AllowEnv: true},
+		{Name: "TOKEN", Description: "workspace override", Scope: Workspace, Workspace: workspace,
+			Value: "workspace-value", Substitution: Substitution{Headers: true}, AllowEnv: true},
+		{Name: "TOKEN_X", Description: "legacy colliding name", Scope: Workspace, Workspace: workspace,
+			Value: "other-value", Substitution: Substitution{Headers: true}, AllowEnv: true},
+	}}
+	payload, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(payload, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Upsert(Upsert{
+		Name: "TOKEN", Scope: Global, Description: "new global description",
+	}); err != nil {
+		t.Fatalf("updating an overridden global should not validate that workspace: %v", err)
+	}
+}
