@@ -2,6 +2,10 @@
 
 Written 2026-12-12, after the owner flagged explanatory copy in the settings and workspace mocks.
 
+> New UI mocks and screen states live in `frontend/` Storybook stories (`Changes` for proposed
+> mocks, `Screens` for shipped screens), following `frontend/.storybook/README.md` and ADR 0049.
+> The rules below still apply to the historical mocks in this folder and to Storybook mocks.
+
 ## No explanatory text inside a mock
 
 A mock is a picture of the product. It shows only words the product would show.
@@ -35,7 +39,8 @@ the copy.
 ## Three axes for every mock and screen
 
 Every mock and gallery entry must be clear about all three independent axes. Do not let one imply
-another.
+another. The Storybook toolbar globals switch the same three axes plus light/dark; the mapping is
+in `frontend/.storybook/README.md`.
 
 1. **Layout mode** — `wide` (rail, transcript, inspector side pane) or `compact` (screen stack,
    bottom sheets, fixed composer). This is structure only.

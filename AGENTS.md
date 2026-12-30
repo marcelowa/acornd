@@ -25,9 +25,12 @@ React interface (`frontend/`). The layers and the wire between them are ADR 0002
 
 ## UI mocks
 
-- Mocks under `docs/ui-workflow/rethink-desktop/` follow `docs/ui-workflow/rethink-desktop/AGENTS.md`:
-  no explanatory text inside a mock, only words the product would show; label and cover layout
-  mode, input capability and host capability.
+- New UI mocks and screen states are Storybook stories in `frontend/` (`Changes` for proposed
+  mocks, `Screens` for shipped screens), using the real React components, gateway fixtures and
+  toolbar axes; see `frontend/.storybook/README.md` and ADR 0049.
+- Historical mocks under `docs/ui-workflow/rethink-desktop/` follow
+  `docs/ui-workflow/rethink-desktop/AGENTS.md`: no explanatory text inside a mock, only words the
+  product would show; label and cover layout mode, input capability and host capability.
 
 ## Commits and words
 

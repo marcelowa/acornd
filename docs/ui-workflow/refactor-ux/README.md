@@ -2,8 +2,9 @@
 
 Twelve gated steps for a UI/UX pass on a product that already works. Adapted from the `refactor-ux`
 chain published with [godharness](https://github.com/tomerwave/godharness) to this repository: the
-tokens-or-nothing system (ADR-0016), Storybook as the design surface, `check:system` as the health
-check, and `design.md` / `icp.md` at the repo root as the output.
+tokens-or-nothing system (ADR-0016), Storybook as the design surface (now in `frontend/` — see
+`frontend/.storybook/README.md` and ADR 0049), `check:system` as the health check, and
+`design.md` / `icp.md` at the repo root as the output.
 
 The skills live in `.agents/skills/refactor-ux-01..12`, so every harness that reads that folder
 (Claude Code, Codex, acornd's worker) can run them. Step 1 is the entry point; each later step

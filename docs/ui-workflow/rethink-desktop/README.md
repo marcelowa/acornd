@@ -3,6 +3,10 @@
 > Historical design mocks (2026-12). Own login and device sessions (ADR 0044, 2026-12-24)
 > replaced the Cloudflare Access login, eight-character setup code and install-token keychain slot
 > shown in some mocks. Current behavior is in the root `README.md` and `ARCHITECTURE.md`.
+>
+> Storybook in `frontend/` is now the mock and review surface for UI work: see
+> `frontend/.storybook/README.md` and ADR 0049. New mocks are React stories under `Changes` or
+> `Screens`, not HTML files in this folder; this folder stays as the historical record.
 
 Acornd UI mocks: current wide and compact design surfaces, a side-by-side pairing view, and the
 round archive. Nothing here is wired to a gateway and nothing here follows `ui/`: the old rules are
