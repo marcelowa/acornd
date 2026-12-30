@@ -342,6 +342,15 @@ export async function createWorker(options: WorkerOptions, deps: WorkerDeps): Pr
 				cancelled: command.cancelled === true,
 				scope: command.secretScope,
 				restartRequired: command.restartRequired === true,
+				// The wire is a trust boundary: a restart kind this worker does not know is
+				// dropped so the wording never invents a third restart path.
+				restartKind:
+					command.restartKind === "worker" || command.restartKind === "sandbox"
+						? command.restartKind
+						: undefined,
+				substitution: command.substitution,
+				placeholder: command.placeholder,
+				format: command.format,
 				reason: command.reason,
 			}),
 		secret_list_answer: (command) =>

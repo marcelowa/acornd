@@ -583,15 +583,15 @@ test("the host filesystem is not reachable through the environment's own helpers
 test("a substitution secret reaches the command as the placeholder, never as a value", async () => {
 	const { sandbox, env } = environment([
 		{
-			name: "GITHUB_TOKEN",
-			description: "a token",
-			hosts: ["api.github.com"],
+			name: "FORM_ID",
+			description: "a customer id",
+			hosts: ["forms.example.com"],
 			delivery: "substitute",
-			placeholder: "$MSB_GITHUB_TOKEN",
+			placeholder: "123456789",
 		},
 	]);
 	await env.exec("true", {}, CONTEXT);
-	expect(sandbox.execs[0]?.options.secrets).toEqual({ GITHUB_TOKEN: "$MSB_GITHUB_TOKEN" });
+	expect(sandbox.execs[0]?.options.secrets).toEqual({ FORM_ID: "123456789" });
 });
 
 test("an environment secret is not turned into a placeholder", async () => {
