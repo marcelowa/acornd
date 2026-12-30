@@ -413,25 +413,40 @@ func normalizeUpsert(in Upsert) (Upsert, []string, error) {
 		return in, nil, err
 	}
 	in.Workspace = workspace
+	if err := validateUpsertIdentity(in); err != nil {
+		return in, nil, err
+	}
+	if err := validateUpsertText(&in); err != nil {
+		return in, nil, err
+	}
+	return normalizeUpsertHosts(in)
+}
+
+func validateUpsertIdentity(in Upsert) error {
 	if err := validateName(in.Name); err != nil {
-		return in, nil, err
+		return err
 	}
-	if err := validateScope(in.Scope, in.Workspace); err != nil {
-		return in, nil, err
-	}
+	return validateScope(in.Scope, in.Workspace)
+}
+
+func validateUpsertText(in *Upsert) error {
 	if in.Description != "" && len(in.Description) > maxDescBytes {
-		return in, nil, invalidf("description is longer than %d bytes", maxDescBytes)
+		return invalidf("description is longer than %d bytes", maxDescBytes)
 	}
 	if len(in.Value) > maxValueBytes {
-		return in, nil, invalidf("value is longer than %d bytes", maxValueBytes)
+		return invalidf("value is longer than %d bytes", maxValueBytes)
 	}
 	if in.Format != nil {
 		format, err := normalizeFormat(*in.Format)
 		if err != nil {
-			return in, nil, err
+			return err
 		}
 		in.Format = &format
 	}
+	return nil
+}
+
+func normalizeUpsertHosts(in Upsert) (Upsert, []string, error) {
 	if in.Hosts == nil {
 		return in, nil, nil
 	}
@@ -736,20 +751,28 @@ func ValidateEffectiveSet(entries []Entry) error {
 	return validateEffectiveSet(entries)
 }
 
+type effectiveSecret struct {
+	name        string
+	placeholder string
+	value       string
+}
+
 func validateEffectiveSet(entries []Entry) error {
-	type checked struct {
-		name        string
-		placeholder string
-		value       string
-	}
-	items := make([]checked, 0, len(entries))
+	items := make([]effectiveSecret, 0, len(entries))
 	for _, entry := range entries {
 		placeholder := EffectivePlaceholder(entry.Name, entry.Placeholder)
 		if err := validatePlaceholder(placeholder); err != nil {
 			return invalidf("secret %s: %s", entry.Name, err.Error())
 		}
-		items = append(items, checked{name: entry.Name, placeholder: placeholder, value: entry.Value})
+		items = append(items, effectiveSecret{name: entry.Name, placeholder: placeholder, value: entry.Value})
 	}
+	if err := uniqueEffectivePlaceholders(items); err != nil {
+		return err
+	}
+	return placeholdersOutsideValues(items)
+}
+
+func uniqueEffectivePlaceholders(items []effectiveSecret) error {
 	for i := range items {
 		for j := i + 1; j < len(items); j++ {
 			a, b := items[i].placeholder, items[j].placeholder
@@ -758,12 +781,13 @@ func validateEffectiveSet(entries []Entry) error {
 			}
 		}
 	}
+	return nil
+}
+
+func placeholdersOutsideValues(items []effectiveSecret) error {
 	for _, item := range items {
 		for _, other := range items {
-			if other.value == "" {
-				continue
-			}
-			if strings.Contains(other.value, item.placeholder) {
+			if other.value != "" && strings.Contains(other.value, item.placeholder) {
 				return invalidf("placeholder for %s appears in the value of %s", item.name, other.name)
 			}
 		}
@@ -778,6 +802,23 @@ func validateDocumentEffect(entries []Entry, scope Scope, workspace, name string
 	if scope == Workspace {
 		return validateEffectiveSet(EffectiveEntries(entries, workspace))
 	}
+	globals, workspaces := documentGlobalsAndWorkspaces(entries)
+	sort.Slice(globals, func(i, j int) bool { return globals[i].Name < globals[j].Name })
+	if err := validateEffectiveSet(globals); err != nil {
+		return err
+	}
+	for _, path := range sortedWorkspacePaths(workspaces) {
+		if workspaceOverrides(entries, path, name) {
+			continue
+		}
+		if err := validateEffectiveSet(EffectiveEntries(entries, path)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func documentGlobalsAndWorkspaces(entries []Entry) ([]Entry, map[string]bool) {
 	globals := make([]Entry, 0, len(entries))
 	workspaces := map[string]bool{}
 	for _, entry := range entries {
@@ -790,31 +831,25 @@ func validateDocumentEffect(entries []Entry, scope Scope, workspace, name string
 			}
 		}
 	}
-	sort.Slice(globals, func(i, j int) bool { return globals[i].Name < globals[j].Name })
-	if err := validateEffectiveSet(globals); err != nil {
-		return err
-	}
+	return globals, workspaces
+}
+
+func sortedWorkspacePaths(workspaces map[string]bool) []string {
 	paths := make([]string, 0, len(workspaces))
 	for path := range workspaces {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	for _, path := range paths {
-		overridden := false
-		for _, entry := range entries {
-			if entry.Scope == Workspace && entry.Workspace == path && entry.Name == name {
-				overridden = true
-				break
-			}
-		}
-		if overridden {
-			continue
-		}
-		if err := validateEffectiveSet(EffectiveEntries(entries, path)); err != nil {
-			return err
+	return paths
+}
+
+func workspaceOverrides(entries []Entry, path, name string) bool {
+	for _, entry := range entries {
+		if entry.Scope == Workspace && entry.Workspace == path && entry.Name == name {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 const (

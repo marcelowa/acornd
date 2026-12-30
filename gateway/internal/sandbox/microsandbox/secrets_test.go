@@ -583,17 +583,6 @@ func withSecret(entries []engineSecret, entry engineSecret) []engineSecret {
 	return append(entries, entry)
 }
 
-// replaceSecret sets every field, including placeholder, for the supported modify path.
-func replaceSecret(entries []engineSecret, entry engineSecret) []engineSecret {
-	for index := range entries {
-		if entries[index].EnvVar == entry.EnvVar {
-			entries[index] = entry
-			return entries
-		}
-	}
-	return append(entries, entry)
-}
-
 func withoutSecret(entries []engineSecret, name string) []engineSecret {
 	out := entries[:0]
 	for _, entry := range entries {

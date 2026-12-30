@@ -385,7 +385,28 @@ func TestSecretWorkerHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+type secretAnswerFlow struct {
+	answer        func(id, body string) *httptest.ResponseRecorder
+	ctl           *control.Control
+	store         *vault.Store
+	workspacePath string
+}
+
+type secretAnswerResult struct {
+	Secret          vault.Meta `json:"secret"`
+	RestartRequired bool       `json:"restartRequired"`
+	RestartKind     string     `json:"restartKind"`
+}
+
 func TestSecretRequestAnswerHTTPFlow(t *testing.T) {
+	flow := newSecretAnswerFlow(t)
+	assertExistingAnswerKeepsStored(t, flow, flow.answer("r1", `{"value":""}`))
+	assertNewEmptyAndAllOffRefused(t, flow)
+	assertNewAnswerStoresAndReportsSandbox(t, flow)
+}
+
+func newSecretAnswerFlow(t *testing.T) secretAnswerFlow {
+	t.Helper()
 	binaryPath, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -434,46 +455,60 @@ func TestSecretRequestAnswerHTTPFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ctl.Unsubscribe(subscription.ID) })
+	waitForSecretPrompts(t, ctl)
+	handler := New(workspaces, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, Gate{}).Handler()
+	return secretAnswerFlow{
+		answer: func(id, body string) *httptest.ResponseRecorder {
+			return do(t, handler, http.MethodPost, "/api/workspaces/w/conversations/7/secrets/"+id, body)
+		},
+		ctl: ctl, store: store, workspacePath: workspacePath,
+	}
+}
+
+func waitForSecretPrompts(t *testing.T, ctl *control.Control) {
+	t.Helper()
+	ids := []string{"r1", "r2", "r3", "r4"}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		ready := true
-		for _, id := range []string{"r1", "r2", "r3", "r4"} {
-			if _, ok := ctl.SecretPrompt(id); !ok {
-				ready = false
-			}
-		}
-		if ready {
+		if allSecretPromptsReady(ctl, ids) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	for _, id := range []string{"r1", "r2", "r3", "r4"} {
+	for _, id := range ids {
 		if _, ok := ctl.SecretPrompt(id); !ok {
 			t.Fatalf("request %s was not pending", id)
 		}
 	}
+}
 
-	handler := New(workspaces, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, Gate{}).Handler()
-	answer := func(id, body string) *httptest.ResponseRecorder {
-		return do(t, handler, http.MethodPost, "/api/workspaces/w/conversations/7/secrets/"+id, body)
+func allSecretPromptsReady(ctl *control.Control, ids []string) bool {
+	for _, id := range ids {
+		if _, ok := ctl.SecretPrompt(id); !ok {
+			return false
+		}
 	}
+	return true
+}
 
-	// Existing secret with an empty value keeps its value and omitted metadata keeps stored fields.
-	existing := answer("r1", `{"value":""}`)
+func decodeAnswerResult(t *testing.T, body []byte) secretAnswerResult {
+	t.Helper()
+	var result secretAnswerResult
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func assertExistingAnswerKeepsStored(t *testing.T, flow secretAnswerFlow, existing *httptest.ResponseRecorder) {
+	t.Helper()
 	if existing.Code != http.StatusOK {
 		t.Fatalf("existing answer = %d %s", existing.Code, existing.Body.String())
 	}
 	if strings.Contains(existing.Body.String(), "stored-secret") {
 		t.Fatalf("answer response leaked value: %s", existing.Body.String())
 	}
-	var result struct {
-		Secret          vault.Meta `json:"secret"`
-		RestartRequired bool       `json:"restartRequired"`
-		RestartKind     string     `json:"restartKind"`
-	}
-	if err := json.Unmarshal(existing.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	result := decodeAnswerResult(t, existing.Body.Bytes())
 	if result.Secret.Placeholder != "111111111" || result.Secret.Format != "old hint" ||
 		!result.Secret.Substitution.Headers || result.Secret.Description != "stored desc" {
 		t.Errorf("existing response meta = %+v", result)
@@ -481,48 +516,46 @@ func TestSecretRequestAnswerHTTPFlow(t *testing.T) {
 	if result.RestartRequired || result.RestartKind != "" {
 		t.Errorf("unchanged existing answer restart = %t %q", result.RestartRequired, result.RestartKind)
 	}
-	entries, err := store.Resolve(workspacePath)
+	entries, err := flow.store.Resolve(flow.workspacePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 1 || entries[0].Value != "stored-secret" || entries[0].Placeholder != "111111111" {
 		t.Errorf("existing answer changed stored entry: %+v", entries)
 	}
+}
 
+func assertNewEmptyAndAllOffRefused(t *testing.T, flow secretAnswerFlow) {
+	t.Helper()
 	// New secret with an empty value is refused and stays pending.
-	emptyNew := answer("r2", `{"value":"","hosts":["api.example.com"]}`)
+	emptyNew := flow.answer("r2", `{"value":"","hosts":["api.example.com"]}`)
 	if emptyNew.Code != http.StatusBadRequest || !strings.Contains(emptyNew.Body.String(), "needs a value") {
 		t.Errorf("new empty answer = %d %q", emptyNew.Code, emptyNew.Body.String())
 	}
-	if _, ok := ctl.SecretPrompt("r2"); !ok {
+	if _, ok := flow.ctl.SecretPrompt("r2"); !ok {
 		t.Error("refused new answer should leave the card pending")
 	}
-
 	// All-off substitution is refused at the HTTP boundary and writes nothing.
-	allOff := answer("r4", `{"value":"v","substitution":{}}`)
+	allOff := flow.answer("r4", `{"value":"v","substitution":{}}`)
 	if allOff.Code != http.StatusBadRequest || !strings.Contains(strings.ToLower(allOff.Body.String()), "substitution") {
 		t.Errorf("all-off answer = %d %q", allOff.Code, allOff.Body.String())
 	}
-	if _, ok := ctl.SecretPrompt("r4"); !ok {
+	if _, ok := flow.ctl.SecretPrompt("r4"); !ok {
 		t.Error("all-off answer should leave the card pending")
 	}
+}
 
+func assertNewAnswerStoresAndReportsSandbox(t *testing.T, flow secretAnswerFlow) {
+	t.Helper()
 	// New answer carries edited metadata, and a sandbox restart is reported as sandbox only.
-	created := answer("r3", `{"value":"new-secret","description":"new desc","hosts":["api.example.com"],"substitution":{"headers":true,"query":false,"body":true},"placeholder":"987654321","format":"9-digit ID"}`)
+	created := flow.answer("r3", `{"value":"new-secret","description":"new desc","hosts":["api.example.com"],"substitution":{"headers":true,"query":false,"body":true},"placeholder":"987654321","format":"9-digit ID"}`)
 	if created.Code != http.StatusOK {
 		t.Fatalf("new answer = %d %s", created.Code, created.Body.String())
 	}
 	if strings.Contains(created.Body.String(), "new-secret") {
 		t.Fatalf("new answer leaked value: %s", created.Body.String())
 	}
-	result = struct {
-		Secret          vault.Meta `json:"secret"`
-		RestartRequired bool       `json:"restartRequired"`
-		RestartKind     string     `json:"restartKind"`
-	}{}
-	if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	result := decodeAnswerResult(t, created.Body.Bytes())
 	if result.Secret.Placeholder != "987654321" || result.Secret.Format != "9-digit ID" ||
 		result.Secret.Substitution.Body != true || result.Secret.Substitution.Query {
 		t.Errorf("new response meta = %+v", result)
@@ -530,10 +563,10 @@ func TestSecretRequestAnswerHTTPFlow(t *testing.T) {
 	if !result.RestartRequired || result.RestartKind != "sandbox" {
 		t.Errorf("new answer restart = %t %q, want sandbox", result.RestartRequired, result.RestartKind)
 	}
-	if ctl.SecretsRestartKind() != "sandbox" {
-		t.Errorf("control restart kind = %q", ctl.SecretsRestartKind())
+	if flow.ctl.SecretsRestartKind() != "sandbox" {
+		t.Errorf("control restart kind = %q", flow.ctl.SecretsRestartKind())
 	}
-	entries, err = store.Resolve(workspacePath)
+	entries, err := flow.store.Resolve(flow.workspacePath)
 	if err != nil {
 		t.Fatal(err)
 	}

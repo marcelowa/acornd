@@ -118,7 +118,7 @@ func TestSecretArgsCarriesMetadataWithoutValues(t *testing.T) {
 	}
 
 	// A default literal is still included for a substitute secret.
-	fallback := secretArgs(sandbox.DeliverySubstitute, []sandbox.Secret{{Name: "TOKEN", Value: "v"}})
+	fallback := secretArgsWithFormats(sandbox.DeliverySubstitute, []sandbox.Secret{{Name: "TOKEN", Value: "v"}}, nil)
 	if !strings.Contains(fallback[1], `"placeholder":"$MSB_TOKEN"`) {
 		t.Errorf("default placeholder missing: %s", fallback[1])
 	}
@@ -148,7 +148,7 @@ func TestGrantsForUsesPerSecretPlaceholderAndActiveOverrides(t *testing.T) {
 		{Name: "FIRST", Value: "v1", Placeholder: "111111111", Hosts: []string{"a.example.com"}, Headers: true},
 		{Name: "SECOND", Value: "v2", Placeholder: "222222222", Hosts: []string{"b.example.com"}, Body: true},
 	}
-	grants := grantsFor(delivered)
+	grants := grantsForActive(delivered, nil)
 	if len(grants) != 2 || grants[0].Placeholder != "111111111" || grants[1].Placeholder != "222222222" {
 		t.Errorf("grants = %+v", grants)
 	}

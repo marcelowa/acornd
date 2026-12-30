@@ -309,35 +309,39 @@ func secretShow(argv []string) {
 			continue
 		}
 		found++
-		scope := "global"
-		if meta.Scope != vault.Global {
-			scope = "workspace " + dash(workspaceNameOf(meta.Workspace))
-		}
-		fmt.Printf("%s (%s)\n", meta.Name, scope)
-		fmt.Printf("  description    %s\n", dash(meta.Description))
-		fmt.Printf("  hosts          %s\n", dash(strings.Join(meta.Hosts, ", ")))
-		fmt.Printf("  substitution   %s\n", substitutionLabel(meta.Substitution))
-		placeholder := meta.Placeholder
-		if placeholder == vault.EffectivePlaceholder(meta.Name, "") {
-			placeholder += " (default)"
-		}
-		fmt.Printf("  placeholder    %s\n", placeholder)
-		if meta.Format != "" {
-			fmt.Printf("  format         %s\n", meta.Format)
-		}
-		fmt.Printf("  container env  %s\n", yesNo(meta.AllowEnv))
-		fmt.Printf("  rotated        %s\n", stamp(meta.RotatedAt))
-		if meta.Overridden {
-			fmt.Printf("  note           a workspace entry with this name replaces it there\n")
-		}
-		if meta.Overrides {
-			fmt.Printf("  note           this replaces the global entry here\n")
-		}
-		fmt.Println()
+		printSecretMeta(meta)
 	}
 	if found == 0 {
 		secretFail(fmt.Errorf("no secret named %q", name))
 	}
+}
+
+func printSecretMeta(meta vault.Meta) {
+	scope := "global"
+	if meta.Scope != vault.Global {
+		scope = "workspace " + dash(workspaceNameOf(meta.Workspace))
+	}
+	fmt.Printf("%s (%s)\n", meta.Name, scope)
+	fmt.Printf("  description    %s\n", dash(meta.Description))
+	fmt.Printf("  hosts          %s\n", dash(strings.Join(meta.Hosts, ", ")))
+	fmt.Printf("  substitution   %s\n", substitutionLabel(meta.Substitution))
+	placeholder := meta.Placeholder
+	if placeholder == vault.EffectivePlaceholder(meta.Name, "") {
+		placeholder += " (default)"
+	}
+	fmt.Printf("  placeholder    %s\n", placeholder)
+	if meta.Format != "" {
+		fmt.Printf("  format         %s\n", meta.Format)
+	}
+	fmt.Printf("  container env  %s\n", yesNo(meta.AllowEnv))
+	fmt.Printf("  rotated        %s\n", stamp(meta.RotatedAt))
+	if meta.Overridden {
+		fmt.Printf("  note           a workspace entry with this name replaces it there\n")
+	}
+	if meta.Overrides {
+		fmt.Printf("  note           this replaces the global entry here\n")
+	}
+	fmt.Println()
 }
 
 // workspaceNameOf is the folder's name, which is what a person called it. The vault stores the

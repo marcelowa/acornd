@@ -143,29 +143,42 @@ func (c *Control) startWorker(ctx context.Context) error {
 	c.restarting = false
 	c.sandbox = sandboxState
 	c.mu.Unlock()
-	// This worker actually started with these literals, so they are now the active ones. A
-	// placeholder change is only truly applied after this point; until then the old grants stay.
+	c.noteWorkerStarted(manager, delivery, delivered, sandboxState)
+	// The identity of the dying worker is part of the notification: a worker that has already
+	// been replaced must not be able to mark this control down.
+	worker.OnExit(func(err error) { c.workerFailed(worker, err) })
+	return nil
+}
+
+// noteWorkerStarted records the literals the new process actually started with and the restart
+// state it inherited. A placeholder change is only truly applied after this point; until then
+// the old grants stay.
+func (c *Control) noteWorkerStarted(manager *sandbox.Manager, delivery sandbox.Delivery, delivered []sandbox.Secret, sandboxState SandboxState) {
 	if delivery == sandbox.DeliverySubstitute {
-		if manager == nil || manager.SecretProxyInControl() ||
-			(sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart) {
-			c.setActiveSubstitutes(delivered)
-		}
-		c.refreshProxyGrants(delivered)
+		c.noteSubstituteStarted(manager, delivered, sandboxState)
 	} else if manager != nil && manager.SecretEnvInWorker() {
 		c.setActiveEnv(delivered)
 	}
 	if sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart {
 		c.setAppliedSecrets(delivered)
 	}
-	if sandboxState.SecretsRestart {
-		secretRuntimeOf(c).setRestartKind(c.defaultRestartKind())
-	} else {
-		secretRuntimeOf(c).setRestartKind("")
+	c.setWorkerRestartKind(sandboxState.SecretsRestart)
+}
+
+func (c *Control) noteSubstituteStarted(manager *sandbox.Manager, delivered []sandbox.Secret, sandboxState SandboxState) {
+	if manager == nil || manager.SecretProxyInControl() ||
+		(sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart) {
+		c.setActiveSubstitutes(delivered)
 	}
-	// The identity of the dying worker is part of the notification: a worker that has already
-	// been replaced must not be able to mark this control down.
-	worker.OnExit(func(err error) { c.workerFailed(worker, err) })
-	return nil
+	c.refreshProxyGrants(delivered)
+}
+
+func (c *Control) setWorkerRestartKind(restart bool) {
+	if restart {
+		secretRuntimeOf(c).setRestartKind(c.defaultRestartKind())
+		return
+	}
+	secretRuntimeOf(c).setRestartKind("")
 }
 
 // defaultWorkerCommand is the harness this gateway ships. A release needs no bun and no
@@ -211,10 +224,6 @@ func (c *Control) sandboxArgs(state SandboxState) []string {
 // secretArgs is the prompt's view of the vault: names, descriptions, hosts, locations and a
 // placeholder. A value never travels here — a substitute engine keeps it, and an environment
 // engine hands it over in the process environment instead.
-func secretArgs(delivery sandbox.Delivery, delivered []sandbox.Secret) []string {
-	return secretArgsWithFormats(delivery, delivered, nil)
-}
-
 // formatsFromState carries the free-form hint beside the delivered secrets, because the
 // engine-facing Sandbox.Secret intentionally holds only delivery fields.
 func formatsFromState(state []SandboxSecret) map[string]string {

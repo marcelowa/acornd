@@ -65,14 +65,27 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	root := c.waitForConversation("personal")
 
 	c.prompt("personal", root, "show the numeric token")
-	view := c.waitForText("personal", root, "the numeric token showed")
-	if !strings.Contains(view.all(), "guest=["+placeholder+"]") {
+	assertNumericGuest(t, c.waitForText("personal", root, "the numeric token showed"), "guest", placeholder, value)
+	configPath := assertNumericSecretState(t, c, s, placeholder, value)
+
+	rotateNumericSecret(t, c, root, s, configPath, placeholder, rotated, value)
+	assertNumericPlaceholderRefusal(t, c, root, s, configPath, placeholder, value, rotated)
+}
+
+func assertNumericGuest(t *testing.T, view view, prefix, placeholder string, forbidden ...string) {
+	t.Helper()
+	if !strings.Contains(view.all(), prefix+"=["+placeholder+"]") {
 		t.Fatalf("the guest should hold the custom numeric placeholder:\n%s", view.all())
 	}
-	if strings.Contains(view.all(), value) {
-		t.Fatalf("the secret value reached the transcript:\n%s", view.all())
+	for _, value := range forbidden {
+		if strings.Contains(view.all(), value) {
+			t.Fatalf("the secret value %q reached the transcript:\n%s", value, view.all())
+		}
 	}
+}
 
+func assertNumericSecretState(t *testing.T, c *client, s *system, placeholder, value string) string {
+	t.Helper()
 	state := c.state("personal")
 	if state.Sandbox.SecretsProblem != "" {
 		t.Fatalf("the vault should be readable: %s", state.Sandbox.SecretsProblem)
@@ -87,22 +100,30 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	if secret.Delivery != "substitute" || secret.Status != "delivered" {
 		t.Errorf("unexpected delivery state: %+v", secret)
 	}
+	configPath := filepath.Join(s.DataDir, "state", "personal", "sandbox.yaml")
+	assertConfigPlaceholder(t, configPath, placeholder, value)
+	return configPath
+}
 
-	stateDir := filepath.Join(s.DataDir, "state", "personal")
-	configPath := filepath.Join(stateDir, "sandbox.yaml")
-	configBefore, err := os.ReadFile(configPath)
+func assertConfigPlaceholder(t *testing.T, configPath, placeholder string, forbidden ...string) string {
+	t.Helper()
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read sandbox.yaml: %v", err)
 	}
-	if !strings.Contains(string(configBefore), `placeholder: "`+placeholder+`"`) {
-		t.Errorf("sandbox.yaml should quote the numeric placeholder:\n%s", configBefore)
+	if !strings.Contains(string(config), `placeholder: "`+placeholder+`"`) {
+		t.Errorf("sandbox.yaml should quote the numeric placeholder:\n%s", config)
 	}
-	if strings.Contains(string(configBefore), value) {
-		t.Errorf("sandbox.yaml must not hold the value:\n%s", configBefore)
+	for _, value := range forbidden {
+		if strings.Contains(string(config), value) {
+			t.Errorf("sandbox.yaml must not hold the value %q:\n%s", value, config)
+		}
 	}
+	return string(config)
+}
 
-	// Rotation keeps the name and custom placeholder, so it is live and does not rewrite the
-	// stored placeholder to the default.
+func rotateNumericSecret(t *testing.T, c *client, root string, s *system, configPath, placeholder, rotated, value string) {
+	t.Helper()
 	status, body := c.do("POST", "/api/secrets/NUMERIC_TOKEN/rotate", map[string]any{"value": rotated})
 	if status != 200 {
 		t.Fatalf("rotate NUMERIC_TOKEN: %d %s", status, body)
@@ -114,35 +135,25 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	if len(afterRotate.Sandbox.Secrets) != 1 || afterRotate.Sandbox.Secrets[0].Placeholder != placeholder {
 		t.Errorf("rotation changed the placeholder: %+v", afterRotate.Sandbox.Secrets)
 	}
-	configAfterRotate, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(configAfterRotate), `placeholder: "`+placeholder+`"`) {
-		t.Errorf("rotation rewrote the placeholder:\n%s", configAfterRotate)
-	}
+	assertConfigPlaceholder(t, configPath, placeholder, value)
 	c.prompt("personal", root, "show it again")
-	again := c.waitForText("personal", root, "the numeric token showed again")
-	if !strings.Contains(again.all(), "rotated=["+placeholder+"]") {
-		t.Fatalf("the guest should still hold the custom placeholder:\n%s", again.all())
-	}
-	if strings.Contains(again.all(), rotated) {
-		t.Fatalf("the rotated value reached the guest:\n%s", again.all())
-	}
+	assertNumericGuest(t, c.waitForText("personal", root, "the numeric token showed again"), "rotated", placeholder, rotated)
+}
 
+func assertNumericPlaceholderRefusal(t *testing.T, c *client, root string, s *system, configPath, placeholder, value, rotated string) {
+	t.Helper()
 	vaultPath := filepath.Join(s.DataDir, "secrets.json")
 	vaultBefore, err := os.ReadFile(vaultPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	configBeforeRefusal, err := os.ReadFile(configPath)
+	configBefore, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	// Changing the placeholder on the existing sandbox has no supported modify path. The save
 	// is refused before the vault or sandbox config changes.
-	status, body = c.do("POST", "/api/secrets", map[string]any{
+	status, body := c.do("POST", "/api/secrets", map[string]any{
 		"name":        "NUMERIC_TOKEN",
 		"description": "a token with a numeric placeholder",
 		"hosts":       []string{"httpbin.org"},
@@ -159,20 +170,8 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 			t.Errorf("refusal leaked a value %q: %s", leaked, body)
 		}
 	}
-	vaultAfter, err := os.ReadFile(vaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(vaultAfter) != string(vaultBefore) {
-		t.Errorf("a refused placeholder change rewrote the vault:\nbefore:\n%s\nafter:\n%s", vaultBefore, vaultAfter)
-	}
-	configAfter, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(configAfter) != string(configBeforeRefusal) {
-		t.Errorf("a refused placeholder change rewrote sandbox.yaml:\nbefore:\n%s\nafter:\n%s", configBeforeRefusal, configAfter)
-	}
+	assertFileUnchanged(t, "a refused placeholder change rewrote the vault", vaultPath, vaultBefore)
+	assertFileUnchanged(t, "a refused placeholder change rewrote sandbox.yaml", configPath, configBefore)
 	afterRefusal := c.state("personal")
 	if afterRefusal.Sandbox.SecretsProblem != "" {
 		t.Errorf("a refusal should not report a vault problem: %s", afterRefusal.Sandbox.SecretsProblem)
@@ -180,7 +179,6 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	if len(afterRefusal.Sandbox.Secrets) != 1 || afterRefusal.Sandbox.Secrets[0].Placeholder != placeholder {
 		t.Errorf("a refusal changed the delivered placeholder: %+v", afterRefusal.Sandbox.Secrets)
 	}
-
 	// The old grant and placeholder still work; nothing silently switched to the default or
 	// the refused literal.
 	c.prompt("personal", root, "show after refusal")
@@ -190,5 +188,16 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	}
 	if strings.Contains(still.all(), "$MSB_NUMERIC_TOKEN") || strings.Contains(still.all(), "987654321") {
 		t.Fatalf("the refused placeholder change leaked into the sandbox:\n%s", still.all())
+	}
+}
+
+func assertFileUnchanged(t *testing.T, message, path string, before []byte) {
+	t.Helper()
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("%s:\nbefore:\n%s\nafter:\n%s", message, before, after)
 	}
 }

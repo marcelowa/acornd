@@ -242,43 +242,10 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		s.cancelSecret(w, ctl, prompt)
 		return
 	}
-	scope, hosts, refusal := answerTarget(ctl, prompt, body)
-	if refusal != "" {
-		http.Error(w, refusal, http.StatusBadRequest)
+	scope, meta, ok := s.acceptSecretAnswer(w, r, store, ctl, prompt, body)
+	if !ok {
 		return
 	}
-	workspace := ""
-	if scope == vault.Workspace {
-		workspace = ctl.WorkspacePath()
-	}
-	in := vault.Upsert{
-		Name:         prompt.Name,
-		Description:  answerDescription(prompt, body),
-		Scope:        scope,
-		Workspace:    workspace,
-		Value:        body.Value,
-		Hosts:        &hosts,
-		Substitution: answerSubstitution(prompt, body),
-		Placeholder:  answerPlaceholder(prompt, body),
-		Format:       answerFormat(prompt, body),
-	}
-	entries, err := store.PreviewEntries(in)
-	if err != nil {
-		secretFailure(w, err)
-		return
-	}
-	if err := s.preflightSecrets(r, scope, workspace, entries); err != nil {
-		secretFailure(w, err)
-		return
-	}
-	meta, err := store.Upsert(in)
-	if err != nil {
-		secretFailure(w, err)
-		return
-	}
-	// This answer is always during the turn that asked: defer the engine restart until that
-	// run settles, or the sandbox would restart under the agent.
-	s.applySecrets(r, scope, workspace, true)
 	restart := ctl.SecretsRestart()
 	kind := ctl.SecretsRestartKind()
 	if restart {
@@ -300,6 +267,49 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		response["restartKind"] = kind
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// acceptSecretAnswer validates, preflights, stores and applies one card answer, writing any
+// refusal itself. It returns the stored scope and metadata; the caller reports the outcome.
+func (s *Server) acceptSecretAnswer(w http.ResponseWriter, r *http.Request, store *vault.Store, ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) (vault.Scope, vault.Meta, bool) {
+	scope, hosts, refusal := answerTarget(ctl, prompt, body)
+	if refusal != "" {
+		http.Error(w, refusal, http.StatusBadRequest)
+		return "", vault.Meta{}, false
+	}
+	workspace := ""
+	if scope == vault.Workspace {
+		workspace = ctl.WorkspacePath()
+	}
+	in := vault.Upsert{
+		Name:         prompt.Name,
+		Description:  answerDescription(prompt, body),
+		Scope:        scope,
+		Workspace:    workspace,
+		Value:        body.Value,
+		Hosts:        &hosts,
+		Substitution: answerSubstitution(prompt, body),
+		Placeholder:  answerPlaceholder(prompt, body),
+		Format:       answerFormat(prompt, body),
+	}
+	entries, err := store.PreviewEntries(in)
+	if err != nil {
+		secretFailure(w, err)
+		return "", vault.Meta{}, false
+	}
+	if err := s.preflightSecrets(r, scope, workspace, entries); err != nil {
+		secretFailure(w, err)
+		return "", vault.Meta{}, false
+	}
+	meta, err := store.Upsert(in)
+	if err != nil {
+		secretFailure(w, err)
+		return "", vault.Meta{}, false
+	}
+	// This answer is always during the turn that asked: defer the engine restart until that
+	// run settles, or the sandbox would restart under the agent.
+	s.applySecrets(r, scope, workspace, true)
+	return scope, meta, true
 }
 
 // waitingSecret is the request the path names, refused when it is not waiting or not this

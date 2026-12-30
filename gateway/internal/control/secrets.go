@@ -332,12 +332,6 @@ func (c *Control) secretProxyPolicy(proxy *secretsproxy.Proxy) *sandbox.SecretPr
 	}
 }
 
-// grantsFor is the vault's resolved set in the shape the proxy decides with. Each secret keeps
-// its own literal, so the agent is told one story about a secret.
-func grantsFor(delivered []sandbox.Secret) []secretsproxy.Grant {
-	return grantsForActive(delivered, nil)
-}
-
 // grantsForActive uses the active placeholder for a name the running worker already knows, so
 // a pending placeholder change keeps serving the old literal until the worker restarts.
 func grantsForActive(delivered []sandbox.Secret, active map[string]string) []secretsproxy.Grant {
@@ -833,43 +827,62 @@ func (c *Control) resolveSecretRequest(frame protocol.Frame) (secretRequestDefau
 	result := secretRequestDefaults{name: frame.Name}
 	existing, found := c.effectiveEntry(frame.Name)
 	result.existing = found
+	substitution, refusal := resolveRequestSubstitution(frame, existing, found)
+	if refusal != "" {
+		return result, refusal
+	}
+	result.substitution = substitution
+	result.description, result.hosts = resolveRequestText(frame, existing, found)
+	result.placeholder, result.format = resolveRequestMetadata(c, frame, existing, found, result.name)
+	return result, ""
+}
+
+func resolveRequestSubstitution(frame protocol.Frame, existing vault.Entry, found bool) (*protocol.Substitution, string) {
 	if frame.Substitution != nil {
 		if emptySubstitution(frame.Substitution) {
-			return result, "a secret needs at least one substitution location"
+			return nil, "a secret needs at least one substitution location"
 		}
-		result.substitution = copyWireSubstitution(frame.Substitution)
-	} else if found {
-		result.substitution = wireSubstitution(existing.Substitution)
-	} else {
-		result.substitution = &protocol.Substitution{Headers: true}
+		return copyWireSubstitution(frame.Substitution), ""
 	}
+	if found {
+		return wireSubstitution(existing.Substitution), ""
+	}
+	return &protocol.Substitution{Headers: true}, ""
+}
+
+func resolveRequestText(frame protocol.Frame, existing vault.Entry, found bool) (string, []string) {
+	description := ""
 	if strings.TrimSpace(frame.Description) != "" {
-		result.description = frame.Description
+		description = frame.Description
 	} else if found {
-		result.description = existing.Description
+		description = existing.Description
 	}
+	hosts := []string(nil)
 	if len(frame.Hosts) > 0 {
-		result.hosts = append([]string(nil), frame.Hosts...)
+		hosts = append([]string(nil), frame.Hosts...)
 	} else if found {
-		result.hosts = append([]string(nil), existing.Hosts...)
+		hosts = append([]string(nil), existing.Hosts...)
 	}
-	if c.SecretDelivery() == sandbox.DeliverySubstitute {
-		switch {
-		case frame.Placeholder != "":
-			result.placeholder = frame.Placeholder
-		case found:
-			result.placeholder = vault.EffectivePlaceholder(result.name, existing.Placeholder)
-		default:
-			result.placeholder = vault.EffectivePlaceholder(result.name, "")
-		}
-		switch {
-		case frame.Format != "":
-			result.format = frame.Format
-		case found:
-			result.format = existing.Format
-		}
+	return description, hosts
+}
+
+func resolveRequestMetadata(c *Control, frame protocol.Frame, existing vault.Entry, found bool, name string) (string, string) {
+	if c.SecretDelivery() != sandbox.DeliverySubstitute {
+		return "", ""
 	}
-	return result, ""
+	placeholder := frame.Placeholder
+	switch {
+	case placeholder != "":
+	case found:
+		placeholder = vault.EffectivePlaceholder(name, existing.Placeholder)
+	default:
+		placeholder = vault.EffectivePlaceholder(name, "")
+	}
+	format := frame.Format
+	if format == "" && found {
+		format = existing.Format
+	}
+	return placeholder, format
 }
 
 // handleSecretRequest turns a tool's request into a card for the people watching. A turn
@@ -957,7 +970,7 @@ func (c *Control) answerSecretList(frame protocol.Frame) {
 			Status:      status,
 		}
 		if delivery == sandbox.DeliverySubstitute {
-			sub := protocol.Substitution(secret.Substitution)
+			sub := secret.Substitution
 			info.Substitution = &sub
 			info.Placeholder = secret.Placeholder
 			info.Format = secret.Format
@@ -1190,31 +1203,17 @@ func (c *Control) defaultRestartKind() string {
 // has no supported driver modify path, before the edge writes the vault. A proxy engine
 // supports placeholder changes through the worker restart path and needs no preflight.
 func (c *Control) preflightSecretChange(ctx context.Context, entries []vault.Entry) error {
-	manager := c.sandboxManager()
-	if manager == nil || manager.Problem() != nil {
+	manager, delivery, ok := c.placeholderPreflightTarget()
+	if !ok {
 		return nil
 	}
-	delivery := manager.SecretDelivery()
-	if delivery != sandbox.DeliverySubstitute || manager.SecretProxyInControl() {
-		return nil
-	}
-	driver := manager.Driver()
-	if driver == nil {
-		return nil
-	}
-	currentEntries := []vault.Entry{}
-	if c.opts.Vault != nil {
-		if resolved, err := c.opts.Vault.Resolve(c.opts.Workspace.Path); err == nil {
-			currentEntries = resolved
-		}
-	}
-	current := resolveEntries(currentEntries, delivery).delivered
+	current := resolveEntries(c.currentVaultEntries(), delivery).delivered
 	projectedEntries := vault.EffectiveEntries(entries, c.opts.Workspace.Path)
 	projected := resolveEntries(projectedEntries, delivery).delivered
 	if !placeholderChangeNeeded(current, projected) {
 		return nil
 	}
-	checker, ok := driver.(PlaceholderPreflight)
+	checker, ok := manager.Driver().(PlaceholderPreflight)
 	if !ok {
 		return SecretRefusedError{Message: PlaceholderRefusalMessage}
 	}
@@ -1222,6 +1221,29 @@ func (c *Control) preflightSecretChange(ctx context.Context, entries []vault.Ent
 		return refusalFromDriver(err)
 	}
 	return nil
+}
+
+func (c *Control) placeholderPreflightTarget() (*sandbox.Manager, sandbox.Delivery, bool) {
+	manager := c.sandboxManager()
+	if manager == nil || manager.Problem() != nil {
+		return nil, sandbox.DeliveryEnvironment, false
+	}
+	delivery := manager.SecretDelivery()
+	if delivery != sandbox.DeliverySubstitute || manager.SecretProxyInControl() || manager.Driver() == nil {
+		return nil, delivery, false
+	}
+	return manager, delivery, true
+}
+
+func (c *Control) currentVaultEntries() []vault.Entry {
+	if c.opts.Vault == nil {
+		return nil
+	}
+	entries, err := c.opts.Vault.Resolve(c.opts.Workspace.Path)
+	if err != nil {
+		return nil
+	}
+	return entries
 }
 
 // placeholderChangeNeeded reports whether the desired set changes an existing secret's
