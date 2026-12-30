@@ -2,8 +2,17 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPreviewBridge } from "../bridgePreview";
 
+const tauriMocks = vi.hoisted(() => ({
+	invoke: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: tauriMocks.invoke }));
+
 afterEach(() => {
 	vi.restoreAllMocks();
+	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
+	Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+	tauriMocks.invoke.mockReset();
 });
 
 async function renderLinks(source: string) {
@@ -14,6 +23,18 @@ async function renderLinks(source: string) {
 	window.__ACORND_TEST_BRIDGE__ = bridge;
 	const { Markdown } = await import("../transcript/markdown");
 	return { ...render(<Markdown>{source}</Markdown>), openUrl };
+}
+
+async function renderDesktopLinks(source: string) {
+	vi.resetModules();
+	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
+	Object.defineProperty(window, "__TAURI_INTERNALS__", {
+		configurable: true,
+		value: {},
+	});
+	tauriMocks.invoke.mockResolvedValue(undefined);
+	const { Markdown } = await import("../transcript/markdown");
+	return render(<Markdown>{source}</Markdown>);
 }
 
 function click(element: Element): MouseEvent {
@@ -75,5 +96,40 @@ describe("markdown links", () => {
 		await vi.waitFor(() =>
 			expect(errorLog).toHaveBeenCalledWith("acornd: could not open the link", failure),
 		);
+	});
+});
+
+describe("markdown links on the Tauri desktop host", () => {
+	it("opens http and https links once through open_url and prevents default", async () => {
+		await renderDesktopLinks(
+			"[docs](https://example.com/docs?x=1#top) and [plain](http://example.com/plain)",
+		);
+
+		const https = click(screen.getByRole("link", { name: "docs" }));
+		expect(https.defaultPrevented).toBe(true);
+		const http = click(screen.getByRole("link", { name: "plain" }));
+		expect(http.defaultPrevented).toBe(true);
+
+		await vi.waitFor(() =>
+			expect(tauriMocks.invoke.mock.calls).toEqual([
+				["open_url", { url: "https://example.com/docs?x=1#top" }],
+				["open_url", { url: "http://example.com/plain" }],
+			]),
+		);
+		expect(tauriMocks.invoke).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		{ scheme: "javascript", source: "[script](javascript:alert(1))" },
+		{ scheme: "file", source: "[file](file:///etc/passwd)" },
+		{ scheme: "mailto", source: "[mail](mailto:someone@example.com)" },
+	] as const)("blocks $scheme links without calling the native opener", async ({ source }) => {
+		const { container } = await renderDesktopLinks(source);
+		const link = container.querySelector("a");
+		expect(link).not.toBeNull();
+		if (link === null) return;
+		const event = click(link);
+		expect(event.defaultPrevented).toBe(true);
+		expect(tauriMocks.invoke).not.toHaveBeenCalled();
 	});
 });
