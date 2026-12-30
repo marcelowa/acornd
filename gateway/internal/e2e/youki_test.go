@@ -260,7 +260,7 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				Reply: "the request ran",
 			},
 			scriptRule{
-				Match: "use the token again",
+				Match: "use it after rotation",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					"command": `printf 'after-rotation:[%s] ' "$E2E_TOKEN"; ` +
 						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
@@ -310,7 +310,7 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 		afterRotate.Sandbox.Secrets[0].Placeholder != placeholder {
 		t.Fatalf("rotation changed the placeholder state = %+v", afterRotate.Sandbox)
 	}
-	c.prompt("personal", root, "use the token again")
+	c.prompt("personal", root, "use it after rotation")
 	again := c.waitForText("personal", root, "the request ran again")
 	second := again.lastToolResult()
 	if !strings.Contains(second, "after-rotation:["+placeholder+"]") {
