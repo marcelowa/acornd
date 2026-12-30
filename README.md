@@ -403,7 +403,8 @@ cookies are refused once and require a sign-in.
   `desktop/README.md` and ADR 0045.
 - **Mobile** loads the gateway frontend in its WebView (client label `mobile`) and keeps the
   session cookie across close; sign-out or 401 clears only the browser session and keeps the saved
-  gateway address.
+  gateways. The app keeps a list of them: tap the gateway name on Sessions, or open Settings >
+  Gateways, to switch, rename, connect or forget one (ADR 0048).
 - **macOS signing:** release and pull-request builds sign with a stable self-signed
   certificate when three GitHub Actions secrets exist (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
   `APPLE_SIGNING_IDENTITY`); no Apple Developer Program account is needed. Builds are not notarized

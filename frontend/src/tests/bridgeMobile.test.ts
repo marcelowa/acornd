@@ -75,7 +75,7 @@ describe("Tauri mobile gateway bridge", () => {
 		]);
 	});
 
-	it("keeps the saved mobile gateway on sign-out and 401, and clears it only on explicit forget", async () => {
+	it("keeps the saved mobile gateway on sign-out and 401", async () => {
 		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url =
 				typeof input === "string"
@@ -119,9 +119,39 @@ describe("Tauri mobile gateway bridge", () => {
 			),
 		).toEqual([]);
 
+		// The page cannot forget it either: the app's own list does that (ADR 0048).
 		await bridge.gateways.forget("web");
-		expect(tauriMocks.invoke.mock.calls).toEqual([["mobile_gateway_clear", undefined]]);
+		expect(tauriMocks.invoke.mock.calls).toEqual([]);
 		stop();
+	});
+
+	it("shows the app's gateway list and the name it saved for this gateway", async () => {
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			return command === "mobile_gateway_current" ? "Home lab" : undefined;
+		});
+		const bridge = createMobileBridge();
+		expect(bridge.gateways.openList).toBeUndefined();
+		await bridge.initialize();
+		expect(bridge.gateways.read().gateways[0]?.name).toBe("Home lab");
+		tauriMocks.invoke.mockClear();
+		await bridge.gateways.openList?.();
+		expect(tauriMocks.invoke.mock.calls).toEqual([["mobile_gateway_choose", undefined]]);
+	});
+
+	it("keeps the host as the name of an unnamed gateway", async () => {
+		tauriMocks.invoke.mockResolvedValue("");
+		const bridge = createMobileBridge();
+		await bridge.initialize();
+		expect(bridge.gateways.read().gateways[0]?.name).toBe(window.location.hostname);
+		expect(bridge.gateways.openList).toBeDefined();
+	});
+
+	it("keeps its own Gateways screen on an app from before the list", async () => {
+		tauriMocks.invoke.mockRejectedValue("Command mobile_gateway_current not found");
+		const bridge = createMobileBridge();
+		await expect(bridge.initialize()).resolves.toBeUndefined();
+		expect(bridge.gateways.openList).toBeUndefined();
+		expect(bridge.gateways.read().gateways[0]?.name).toBe(window.location.hostname);
 	});
 
 	it("uses native lifecycle, back, notification and link commands", async () => {

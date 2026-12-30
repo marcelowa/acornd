@@ -25,7 +25,7 @@ use std::time::Duration;
 use acornd_core::config::{FileConfigStore, CONFIG_FILE_NAME};
 use acornd_core::credentials::SecretStore;
 use acornd_core::gateway::{Event, SessionInfo, StreamControl, StreamItem};
-use acornd_core::mobile::{MobileGatewayStore, MOBILE_GATEWAY_FILE};
+use acornd_core::mobile::{MobileGatewayList, MobileGatewayStore, MOBILE_GATEWAY_FILE};
 #[cfg(mobile)]
 use acornd_core::native::BundleReceipt;
 use acornd_core::native::{Notifier, RunFinished, RunOutcome};
@@ -87,6 +87,7 @@ struct AppState {
     stream: Mutex<Option<StreamControl>>,
     auth_generation: Arc<AtomicU64>,
     auth_stream: Mutex<Option<StreamControl>>,
+    mobile_home: Mutex<Option<tauri::Url>>,
 }
 
 impl AppState {
@@ -103,7 +104,14 @@ impl AppState {
             stream: Mutex::new(None),
             auth_generation: Arc::new(AtomicU64::new(0)),
             auth_stream: Mutex::new(None),
+            mobile_home: Mutex::new(None),
         }
+    }
+
+    fn lock_mobile_home(&self) -> std::sync::MutexGuard<'_, Option<tauri::Url>> {
+        self.mobile_home
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn lock_stream(&self) -> std::sync::MutexGuard<'_, Option<StreamControl>> {
@@ -250,41 +258,78 @@ fn mobile_gateway_store(app: &AppHandle) -> Result<MobileGatewayStore, String> {
     ))
 }
 
-/// Read the saved mobile gateway origin. None means first run: show the bundled setup page.
+/// The saved gateways, for the bundled page only: a gateway page must not learn the addresses of
+/// the others (ADR 0048). `home` is that page's own address, kept so `mobile_gateway_choose` can
+/// bring a gateway page back to it.
 #[tauri::command(async)]
-fn mobile_gateway_get(app: AppHandle) -> Result<Option<String>, String> {
+fn mobile_gateway_list(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    home: tauri::Url,
+) -> Result<MobileGatewayList, String> {
+    *state.lock_mobile_home() = Some(home);
     mobile_gateway_store(&app)?.load()
 }
 
-/// Forget the saved mobile gateway origin on an explicit forget/change action. Sign-out and
-/// session expiry clear only the browser session cookie.
+/// The active gateway's saved name, empty when it has none. This is all a gateway page is told.
 #[tauri::command(async)]
-fn mobile_gateway_clear(app: AppHandle) -> Result<(), String> {
-    mobile_gateway_store(&app)?.clear()
+fn mobile_gateway_current(app: AppHandle) -> Result<String, String> {
+    Ok(mobile_gateway_store(&app)?
+        .load()?
+        .active_name()
+        .to_string())
 }
 
-/// Save the mobile gateway origin and move the main webview to it. The gateway-served page
-/// then uses the web bridge; only the bundled setup page runs the unauthenticated probe_gateway
+/// Bring the main webview back to the bundled page's gateway list.
+#[tauri::command(async)]
+fn mobile_gateway_choose(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut url = state
+        .lock_mobile_home()
+        .clone()
+        .ok_or_else(|| "mobile: the app page is unknown".to_string())?;
+    url.set_fragment(Some("gateways"));
+    navigate_main(&app, url)
+}
+
+/// Save a gateway, make it the active one and move the main webview to it. The gateway-served
+/// page then uses the web bridge; only the bundled page runs the unauthenticated probe_gateway
 /// check on mobile, and the remote view never reaches the Rust gateway client.
 #[tauri::command(async)]
-fn mobile_gateway_set(app: AppHandle, address: String) -> Result<String, String> {
-    let store = mobile_gateway_store(&app)?;
-    let origin = store.save(&address)?;
+fn mobile_gateway_set(
+    app: AppHandle,
+    address: String,
+    name: Option<String>,
+) -> Result<String, String> {
+    let origin = mobile_gateway_store(&app)?.open(&address, name.as_deref().unwrap_or(""))?;
     #[cfg(mobile)]
-    navigate_main_to_gateway(&app, &origin)?;
-    #[cfg(not(mobile))]
-    let _ = (&app, &origin);
+    {
+        let url: tauri::Url = format!("{origin}/")
+            .parse()
+            .map_err(|error| format!("gateway address: {error}"))?;
+        navigate_main(&app, url)?;
+    }
     Ok(origin)
 }
 
-#[cfg(mobile)]
-fn navigate_main_to_gateway(app: &AppHandle, origin: &str) -> Result<(), String> {
+#[tauri::command(async)]
+fn mobile_gateway_update(
+    app: AppHandle,
+    address: String,
+    next: String,
+    name: String,
+) -> Result<MobileGatewayList, String> {
+    mobile_gateway_store(&app)?.update(&address, &next, &name)
+}
+
+#[tauri::command(async)]
+fn mobile_gateway_forget(app: AppHandle, address: String) -> Result<MobileGatewayList, String> {
+    mobile_gateway_store(&app)?.forget(&address)
+}
+
+fn navigate_main(app: &AppHandle, url: tauri::Url) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "mobile: main window is missing".to_string())?;
-    let url: tauri::Url = format!("{origin}/")
-        .parse()
-        .map_err(|error| format!("gateway address: {error}"))?;
     window
         .navigate(url)
         .map_err(|error| format!("gateway address: {error}"))
@@ -1801,9 +1846,12 @@ pub fn run() {
             snapshot,
             platform_capabilities,
             subscribe_lifecycle,
-            mobile_gateway_get,
+            mobile_gateway_list,
+            mobile_gateway_current,
+            mobile_gateway_choose,
             mobile_gateway_set,
-            mobile_gateway_clear,
+            mobile_gateway_update,
+            mobile_gateway_forget,
             secret_store_set,
             secret_store_delete,
             secret_store_has,

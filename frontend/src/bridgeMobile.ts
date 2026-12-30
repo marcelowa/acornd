@@ -31,7 +31,8 @@ function errorText(error: unknown): string {
 /**
  * Tauri mobile at the gateway origin (ADR 0043): the gateway-served view talks to the gateway
  * through the web bridge (same-origin fetch, cookies, SSE); only native work goes through Tauri
- * commands. Desktop gateway commands are never called on this bridge.
+ * commands. Desktop gateway commands are never called on this bridge, and the saved gateway list
+ * belongs to the app (ADR 0048).
  */
 export function createMobileBridge(): AppBridge {
 	const web = createWebBridge("mobile");
@@ -50,8 +51,18 @@ export function createMobileBridge(): AppBridge {
 		});
 	}
 
+	// The name the app saved for this gateway. The app tells the page nothing about the others.
+	let savedName = "";
 	const gateways: GatewayBridge = {
 		...web.gateways,
+		read() {
+			const store = web.gateways.read();
+			if (savedName === "") return store;
+			return {
+				...store,
+				gateways: store.gateways.map((gateway) => ({ ...gateway, name: savedName })),
+			};
+		},
 		async add(input) {
 			try {
 				await saveOrigin(input.address);
@@ -60,20 +71,25 @@ export function createMobileBridge(): AppBridge {
 				return { ok: false, error: errorText(error) };
 			}
 		},
-		async update(_id, patch) {
-			if (patch.address !== undefined && patch.address.trim() !== "") {
-				await saveOrigin(patch.address);
-			}
-		},
-		async forget() {
-			await tauriInvoke<unknown>("mobile_gateway_clear");
-		},
 	};
 
 	return {
 		...web,
 		kind: "web",
 		capabilities,
+		async initialize(): Promise<void> {
+			await web.initialize();
+			try {
+				const name = await tauriInvoke<unknown>("mobile_gateway_current");
+				savedName = typeof name === "string" ? name : "";
+				gateways.openList = async () => {
+					await tauriInvoke<unknown>("mobile_gateway_choose");
+				};
+			} catch {
+				// An app from before the list refuses the command: this page keeps its own
+				// Gateways screen there.
+			}
+		},
 		async passkeysAvailable(): Promise<boolean> {
 			if (!(await web.passkeysAvailable())) return false;
 			try {

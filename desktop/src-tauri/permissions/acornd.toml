@@ -129,14 +129,17 @@ commands.allow = [
   "secret_store_has",
   "open_url",
   "onboarding_done",
-  "mobile_gateway_get",
-  "mobile_gateway_set",
-  "mobile_gateway_clear"
+  "mobile_gateway_current",
+  "mobile_gateway_choose",
+  "mobile_gateway_set"
 ]
 
 [[permission]]
 identifier = "allow-mobile-setup-commands"
-description = "Allows the bundled mobile setup page to run the unauthenticated gateway reachability probe."
+description = "Allows the bundled mobile page to probe gateways without signing in and to manage the saved list."
 commands.allow = [
-  "probe_gateway"
+  "probe_gateway",
+  "mobile_gateway_list",
+  "mobile_gateway_update",
+  "mobile_gateway_forget"
 ]

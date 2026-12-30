@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/mobile-schema.json",
 	"identifier": "mobile-setup",
-	"description": "Bundled mobile setup page: local-only reachability probe before opening a gateway",
+	"description": "Bundled mobile page: local-only reachability probe and the saved gateway list",
 	"platforms": [
 		"iOS",
 		"android"

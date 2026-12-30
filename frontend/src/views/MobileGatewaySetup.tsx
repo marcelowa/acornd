@@ -1,21 +1,29 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { errorSentence } from "../bridge";
-import { addGateway } from "../gateways";
+import { closeTopCloser } from "../backStack";
 import {
-	clearSavedMobileGateway,
+	gatewayHost,
+	gatewayLabel,
 	gatewayStartUrl,
 	normalizeGatewayOrigin,
+	openSavedGateway,
 	probeMobileGateway,
-	readSavedMobileGateway,
+	readSavedGateways,
+	type SavedGateway,
+	type SavedGateways,
 } from "../mobileGateway";
+import { installFocusedFieldVisibility } from "../lib/keyboard";
 import { useThemePreference } from "../preferences";
 import { Button } from "../components/primitives";
+import { listenNativeBack } from "../tauriNative";
+import { MobileGateways } from "./MobileGateways";
 
 type StartupPhase =
 	| { kind: "checking" }
 	| { kind: "setup" }
-	| { kind: "opening"; origin: string }
-	| { kind: "unreachable"; origin: string; message: string; firstConnect: boolean };
+	| { kind: "opening"; label: string }
+	| { kind: "unreachable"; gateway: SavedGateway; firstConnect: boolean }
+	| { kind: "list" };
 
 function Brand() {
 	return (
@@ -28,57 +36,59 @@ function Brand() {
 	);
 }
 
-function hostLabel(origin: string): string {
-	return new URL(origin).host;
-}
-
-function unreachableMessage(origin: string): string {
-	return `Could not reach ${origin}. Check the connection, then try again.`;
+function activeOf(saved: SavedGateways): SavedGateway | undefined {
+	return saved.gateways.find((gateway) => gateway.origin === saved.active);
 }
 
 function openGatewayUrl(url: string): void {
 	window.location.replace(url);
 }
 
-/** Bundled mobile start page: opens the saved gateway when reachable and probes a newly entered
- * gateway before saving, otherwise shows a local loading or error state with Retry and Change
- * gateway. Navigation and the saved-origin read stay out of the Android page-load callback so the
- * main thread never waits on a native plugin call. */
+/** Bundled mobile start page: opens the active gateway when it answers and probes a newly entered
+ * one before saving it, otherwise shows a local loading or error state. It also shows the saved
+ * gateways, on its own or when a gateway page asks for them with `#gateways` (ADR 0048).
+ * Navigation and the saved-list read stay out of the Android page-load callback so the main thread
+ * never waits on a native plugin call. */
 export function MobileGatewaySetup({
 	navigate = openGatewayUrl,
 }: { navigate?: ((url: string) => void) | undefined } = {}) {
 	useThemePreference();
 	const [phase, setPhase] = useState<StartupPhase>({ kind: "checking" });
-	const [changing, setChanging] = useState(false);
+	const [saved, setSaved] = useState<SavedGateways>({ gateways: [], active: null });
 	const [address, setAddress] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const navigateRef = useRef(navigate);
 	navigateRef.current = navigate;
+	/** The gateway whose page asked for the list: that page is one history entry back. */
+	const askedByRef = useRef<string | null>(null);
 
-	const openCandidate = async (origin: string, firstConnect: boolean): Promise<void> => {
+	/** Probe a saved gateway, then go to it: its start page, unless `go` says otherwise. */
+	const openSaved = useCallback(
+		async (gateway: SavedGateway, go?: () => void, signal?: AbortSignal): Promise<void> => {
+			setPhase({ kind: "opening", label: gatewayLabel(gateway) });
+			const reachable = await probeMobileGateway(gateway.origin, undefined, signal);
+			if (signal?.aborted === true) return;
+			if (!reachable) setPhase({ kind: "unreachable", gateway, firstConnect: false });
+			else if (go !== undefined) go();
+			else navigateRef.current(gatewayStartUrl(gateway.origin));
+		},
+		[],
+	);
+
+	const openFirst = async (origin: string): Promise<void> => {
 		const reachable = await probeMobileGateway(origin);
 		if (!reachable) {
 			setBusy(false);
 			setPhase({
 				kind: "unreachable",
-				origin,
-				message: unreachableMessage(origin),
-				firstConnect,
+				gateway: { origin, name: "" },
+				firstConnect: true,
 			});
 			return;
 		}
-		if (!firstConnect) {
-			navigateRef.current(gatewayStartUrl(origin));
-			return;
-		}
 		try {
-			const result = await addGateway({ name: "", address: origin, token: "" });
-			if (!result.ok) {
-				setBusy(false);
-				setPhase({ kind: "setup" });
-				setError(result.error);
-			}
+			await openSavedGateway(origin);
 		} catch (caught) {
 			setBusy(false);
 			setPhase({ kind: "setup" });
@@ -86,44 +96,67 @@ export function MobileGatewaySetup({
 		}
 	};
 
+	const leaveList = (): void => {
+		const active = activeOf(saved);
+		if (active === undefined) return;
+		// Going back returns to the screen the person left, not to the start of that gateway.
+		const goBack = askedByRef.current === active.origin && window.history.length > 1;
+		void openSaved(active, goBack ? () => window.history.back() : undefined);
+	};
+
+	const nativeBackRef = useRef(() => {});
+	nativeBackRef.current = () => {
+		if (!closeTopCloser() && phase.kind === "list") leaveList();
+	};
+
+	// The Connect sheet's fields must stay above the keyboard here as they do in the console.
+	useEffect(() => installFocusedFieldVisibility(), []);
+
+	useEffect(() => {
+		let disposed = false;
+		let dispose: (() => void) | undefined;
+		void listenNativeBack(() => nativeBackRef.current()).then(
+			(cleanup) => {
+				if (disposed) cleanup();
+				else dispose = cleanup;
+			},
+			// A browser preview has no native back.
+			() => undefined,
+		);
+		return () => {
+			disposed = true;
+			dispose?.();
+		};
+	}, []);
+
 	useEffect(() => {
 		let alive = true;
 		const controller = new AbortController();
 		void (async () => {
-			let saved: string | null = null;
+			let list: SavedGateways;
 			try {
-				saved = await readSavedMobileGateway();
+				list = await readSavedGateways();
 			} catch (caught) {
 				if (!alive) return;
-				console.error("acornd: could not read the saved gateway", caught);
-				setError(`Could not read the saved gateway: ${errorSentence(caught)}`);
+				console.error("acornd: could not read the saved gateways", caught);
+				setError(`Could not read the saved gateways: ${errorSentence(caught)}`);
 				setPhase({ kind: "setup" });
 				return;
 			}
 			if (!alive) return;
-			if (saved === null) {
-				setPhase({ kind: "setup" });
-				return;
-			}
-			setPhase({ kind: "opening", origin: saved });
-			const reachable = await probeMobileGateway(saved, undefined, controller.signal);
-			if (!alive) return;
-			if (reachable) {
-				navigateRef.current(gatewayStartUrl(saved));
-				return;
-			}
-			setPhase({
-				kind: "unreachable",
-				origin: saved,
-				message: unreachableMessage(saved),
-				firstConnect: false,
-			});
+			setSaved(list);
+			const active = activeOf(list);
+			const asked = window.location.hash === "#gateways";
+			if (asked) askedByRef.current = list.active;
+			if (list.gateways.length === 0) setPhase({ kind: "setup" });
+			else if (asked || active === undefined) setPhase({ kind: "list" });
+			else await openSaved(active, undefined, controller.signal);
 		})();
 		return () => {
 			alive = false;
 			controller.abort();
 		};
-	}, []);
+	}, [openSaved]);
 
 	const submit = async (event: FormEvent): Promise<void> => {
 		event.preventDefault();
@@ -135,40 +168,42 @@ export function MobileGatewaySetup({
 		}
 		setBusy(true);
 		setError(null);
-		await openCandidate(parsed.origin, true);
+		await openFirst(parsed.origin);
 	};
 
 	const retry = (): void => {
 		if (phase.kind !== "unreachable") return;
-		const { origin, firstConnect } = phase;
-		setPhase({ kind: "opening", origin });
-		void openCandidate(origin, firstConnect);
+		const { gateway, firstConnect } = phase;
+		if (!firstConnect) {
+			void openSaved(gateway);
+			return;
+		}
+		setPhase({ kind: "opening", label: gatewayLabel(gateway) });
+		void openFirst(gateway.origin);
 	};
 
-	const changeGateway = async (): Promise<void> => {
-		if (phase.kind !== "unreachable" || changing) return;
-		const { origin, firstConnect } = phase;
-		setChanging(true);
-		try {
-			await clearSavedMobileGateway();
-			setAddress("");
-			setError(null);
-			setBusy(false);
-			setPhase({ kind: "setup" });
-		} catch (caught) {
-			setPhase({
-				kind: "unreachable",
-				origin,
-				message: `Could not forget the saved gateway: ${errorSentence(caught)}`,
-				firstConnect,
-			});
-		} finally {
-			setChanging(false);
-		}
+	/** Off the unreachable screen without forgetting anything. */
+	const chooseAnother = (): void => {
+		setAddress("");
+		setError(null);
+		setBusy(false);
+		setPhase({ kind: saved.gateways.length > 0 ? "list" : "setup" });
 	};
+
+	if (phase.kind === "list") {
+		return (
+			<MobileGateways
+				saved={saved}
+				onSaved={(next) => {
+					setSaved(next);
+					if (next.gateways.length === 0) setPhase({ kind: "setup" });
+				}}
+				onLeave={leaveList}
+			/>
+		);
+	}
 
 	if (phase.kind === "checking" || phase.kind === "opening") {
-		const host = phase.kind === "opening" ? hostLabel(phase.origin) : null;
 		return (
 			<div className="compact compact-onboarding" data-testid="mobile-gateway-opening">
 				<div className="ob-page">
@@ -176,7 +211,9 @@ export function MobileGatewaySetup({
 						<Brand />
 						<h1>Opening acornd</h1>
 						<div className="ob-meta">
-							{host === null ? "Checking this device…" : `Connecting to ${host}…`}
+							{phase.kind === "opening"
+								? `Connecting to ${phase.label}…`
+								: "Checking this device…"}
 						</div>
 					</div>
 				</div>
@@ -185,37 +222,36 @@ export function MobileGatewaySetup({
 	}
 
 	if (phase.kind === "unreachable") {
+		const { origin } = phase.gateway;
 		return (
 			<div className="compact compact-onboarding" data-testid="mobile-gateway-unreachable">
 				<div className="ob-page">
 					<div className="ob">
 						<Brand />
 						<h1>Can&apos;t reach the gateway</h1>
-						<div className="ob-meta">{hostLabel(phase.origin)}</div>
+						<div className="ob-meta">{gatewayHost(origin)}</div>
 						<div
 							className="ob-err"
 							role="alert"
 							dir="auto"
 							data-testid="mobile-gateway-unreachable-error"
 						>
-							{phase.message}
+							{`Could not reach ${origin}. Check the connection, then try again.`}
 						</div>
 						<Button
+							variant="primary"
 							className="ob-btn"
-							disabled={changing}
 							onClick={retry}
 							data-testid="mobile-gateway-retry"
 						>
 							Try again
 						</Button>
 						<Button
-							variant="primary"
 							className="ob-btn"
-							disabled={changing}
-							onClick={() => void changeGateway()}
+							onClick={chooseAnother}
 							data-testid="mobile-gateway-change"
 						>
-							{changing ? "Changing…" : "Change gateway"}
+							{saved.gateways.length > 0 ? "Gateways" : "Change gateway"}
 						</Button>
 					</div>
 				</div>

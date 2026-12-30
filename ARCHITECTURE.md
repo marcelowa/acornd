@@ -14,7 +14,8 @@ Three programs make one install:
 
 `desktop/` wraps the same view in Tauri: the desktop shell talks to the gateway through
 `bridgeTauri` and `acornd-core`; the mobile shell loads the gateway-served frontend at the
-gateway origin with the web bridge plus native Tauri commands (ADR 0043). Desktop logs in with a
+gateway origin with the web bridge plus native Tauri commands (ADR 0043). The mobile app keeps
+the list of gateways and draws it from its own bundled page (ADR 0048). Desktop logs in with a
 password, link or install token and stores the returned session cookie in the OS keychain service
 `dev.acornd.console.session` under `session:<gateway id>`; old unsigned-build `gateway:<id>` items in
 `dev.acornd.console` are never read or deleted. Desktop sends client `desktop` and reports passkeys
