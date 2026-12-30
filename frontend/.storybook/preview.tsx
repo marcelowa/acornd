@@ -1,10 +1,15 @@
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Decorator, Preview } from "@storybook/react-vite";
 import { loadFonts } from "../src/fonts";
 import {
-	installConsoleStory,
+	cleanupInstallation,
+	installStory,
+	isStoryInstalled,
 	normalizeStoryGlobals,
-	type ConsoleFrame,
-} from "../src/storybook/consoleStory";
+	type StoryInstallation,
+	type StoryGlobals,
+	type StorybookStoryOptions,
+} from "../src/storybook/installStory";
 import "../src/styles/tailwind.css";
 import "../src/styles/tokens.css";
 import "../src/styles/app.css";
@@ -13,7 +18,7 @@ import "./storybook.css";
 /**
  * The three layout/input/host axes are independent. The toolbar writes one global per axis, and
  * this decorator maps them to the bridge's capability records and fake data. A state story owns
- * its data; modes never become separate stories.
+ * its fixture, route and storage under parameters.storybook; modes never become separate stories.
  */
 export const globalTypes = {
 	layout: {
@@ -68,47 +73,56 @@ export const globalTypes = {
 	},
 };
 
-let lastSignature = "";
+let activeSignature = "";
+let activeInstallation: StoryInstallation | null = null;
 
-const withProductAxes: Decorator = (Story, context) => {
-	const globals = normalizeStoryGlobals(context.globals);
-	const rawFrame = context.parameters.consoleFrame;
-	const frame: ConsoleFrame =
-		rawFrame === "empty" ||
-		rawFrame === "opening" ||
-		rawFrame === "offline" ||
-		rawFrame === "hidden"
-			? rawFrame
-			: "default";
-	const signature = [
-		context.id,
-		globals.layout,
-		globals.input,
-		globals.host,
-		globals.theme,
-		frame,
-	].join("|");
-	if (signature !== lastSignature) {
-		lastSignature = signature;
-		installConsoleStory({ globals, frame });
-	}
-	document.documentElement.dataset.theme = globals.theme;
+function StoryFrame({
+	installation,
+	globals,
+	children,
+}: {
+	installation: StoryInstallation;
+	globals: StoryGlobals;
+	children: ReactNode;
+}) {
+	const cancelCleanup = useRef<(() => void) | null>(null);
+	useEffect(() => {
+		cancelCleanup.current?.();
+		cancelCleanup.current = null;
+		return () => {
+			// Defer one turn so React StrictMode's setup-cleanup-setup cycle does not drop the bridge.
+			const timer = window.setTimeout(() => cleanupInstallation(installation), 0);
+			cancelCleanup.current = () => window.clearTimeout(timer);
+		};
+	}, [installation]);
 	const compact = globals.layout === "compact";
 	return (
 		<div
-			key={signature}
 			className={`storybook-console-root${compact ? " storybook-console-root--compact" : ""}`}
 		>
 			{compact ? (
 				<div className="storybook-phone-frame" data-testid="storybook-phone-frame">
-					<div className="storybook-phone-screen">
-						<Story />
-					</div>
+					<div className="storybook-phone-screen">{children}</div>
 				</div>
 			) : (
-				<Story />
+				children
 			)}
 		</div>
+	);
+}
+
+const withProductAxes: Decorator = (Story, context) => {
+	const globals = normalizeStoryGlobals(context.globals);
+	const options = (context.parameters as { storybook?: StorybookStoryOptions }).storybook ?? {};
+	const signature = JSON.stringify([context.id, globals, options]);
+	if (signature !== activeSignature || !isStoryInstalled(activeInstallation)) {
+		activeSignature = signature;
+		activeInstallation = installStory({ ...options, globals });
+	}
+	return (
+		<StoryFrame key={signature} installation={activeInstallation} globals={globals}>
+			<Story />
+		</StoryFrame>
 	);
 };
 

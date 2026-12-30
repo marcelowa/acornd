@@ -13,27 +13,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
-	name: "Default",
-	parameters: { consoleFrame: "default" },
+export const SessionOpen: Story = {
+	name: "Session open — transcript and composer",
+	parameters: { storybook: { fixture: "console-default" } },
 };
 
-export const Empty: Story = {
-	name: "Empty",
-	parameters: { consoleFrame: "empty" },
+export const EmptySessions: Story = {
+	name: "Sessions empty — No sessions yet",
+	parameters: { storybook: { fixture: "console-empty" } },
 };
 
 export const Opening: Story = {
-	name: "Opening",
-	parameters: { consoleFrame: "opening" },
+	name: "Workspace opening — attaching",
+	parameters: { storybook: { fixture: "console-opening" } },
 };
 
 export const Offline: Story = {
-	name: "Offline",
-	parameters: { consoleFrame: "offline" },
-};
-
-export const HiddenSession: Story = {
-	name: "Hidden session",
-	parameters: { consoleFrame: "hidden" },
+	name: "Gateway offline — No answer, Retry and Gateways…",
+	parameters: { storybook: { fixture: "console-offline" } },
 };
