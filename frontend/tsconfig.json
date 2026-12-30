@@ -23,5 +23,5 @@
 		"paths": { "@/*": ["./src/*"] },
 		"types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"]
 	},
-	"include": ["src", "tests", "vite.config.ts", "playwright.config.ts", "playwright.journeys.config.ts"]
+	"include": ["src", "tests", ".storybook", "vite.config.ts", "playwright.config.ts", "playwright.journeys.config.ts"]
 }

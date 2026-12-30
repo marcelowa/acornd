@@ -26,6 +26,20 @@ describe("desktopBridge host selection", () => {
 		expect(bridge.gateways).toBe(injected.gateways);
 	});
 
+	it("replaces the cached bridge when a new test bridge is injected", async () => {
+		const first = createPreviewBridge({ layout: "wide" });
+		window.__ACORND_TEST_BRIDGE__ = first;
+		const module = await import("../bridge");
+		expect(module.desktopBridge().layoutMode()).toBe("wide");
+
+		const second = createPreviewBridge({ layout: "compact" });
+		window.__ACORND_TEST_BRIDGE__ = second;
+		const bridge = module.desktopBridge();
+		expect(bridge).not.toBe(first);
+		expect(bridge.layoutMode()).toBe("compact");
+		expect(bridge.gateways).toBe(second.gateways);
+	});
+
 	it("uses the Tauri bridge when the Tauri runtime is present", async () => {
 		Object.defineProperty(window, "__TAURI_INTERNALS__", {
 			configurable: true,
