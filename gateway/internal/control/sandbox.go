@@ -142,6 +142,12 @@ func (c *Control) provisionSandbox(ctx context.Context) SandboxState {
 	if delivery == sandbox.DeliverySubstitute && resolved.problem == "" {
 		c.reconcileStoredSecrets(ctx, manager, policy, resolved, &state)
 	}
+	if resolved.problem == "" && state.SecretsProblem == "" && !state.SecretsRestart {
+		c.setAppliedSecrets(resolved.delivered)
+		if delivery == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+			c.setActiveSubstitutes(resolved.delivered)
+		}
+	}
 	// Whether the sandbox that is running nests is what it was created with; this says what
 	// the next one gets, and why it cannot when it cannot. A workspace that disables nesting
 	// carries neither: its own setting, visible beside this state, is the reason.
@@ -245,6 +251,10 @@ func (c *Control) reconcileStoredSecrets(
 		return
 	}
 	if !change.RestartRequired {
+		c.setAppliedSecrets(resolved.delivered)
+		if manager.SecretDelivery() == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+			c.setActiveSubstitutes(resolved.delivered)
+		}
 		return
 	}
 	if err := manager.Stop(ctx, policy.Workspace); err != nil {
@@ -255,6 +265,10 @@ func (c *Control) reconcileStoredSecrets(
 		state.SecretsRestart = true
 		workerpool.Log("apply stored secrets to %s: %v", c.opts.Workspace.Name, err)
 		return
+	}
+	c.setAppliedSecrets(resolved.delivered)
+	if manager.SecretDelivery() == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+		c.setActiveSubstitutes(resolved.delivered)
 	}
 	if status, err := manager.Status(ctx, policy.Workspace); err == nil {
 		state.Status = status

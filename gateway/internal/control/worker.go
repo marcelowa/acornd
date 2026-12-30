@@ -115,8 +115,9 @@ func (c *Control) startWorker(ctx context.Context) error {
 		return err
 	}
 	delivery := c.SecretDelivery()
-	delivered := c.resolveSecrets(delivery).delivered
-	args = append(args, secretArgs(delivery, delivered)...)
+	resolved := c.resolveSecrets(delivery)
+	delivered := resolved.delivered
+	args = append(args, secretArgsWithFormats(delivery, delivered, formatsFromState(resolved.state))...)
 	manager := c.sandboxManager()
 	worker := workerpool.New(workerpool.Config{
 		Command: command[0],
@@ -142,6 +143,25 @@ func (c *Control) startWorker(ctx context.Context) error {
 	c.restarting = false
 	c.sandbox = sandboxState
 	c.mu.Unlock()
+	// This worker actually started with these literals, so they are now the active ones. A
+	// placeholder change is only truly applied after this point; until then the old grants stay.
+	if delivery == sandbox.DeliverySubstitute {
+		if manager == nil || manager.SecretProxyInControl() ||
+			(sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart) {
+			c.setActiveSubstitutes(delivered)
+		}
+		c.refreshProxyGrants(delivered)
+	} else if manager != nil && manager.SecretEnvInWorker() {
+		c.setActiveEnv(delivered)
+	}
+	if sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart {
+		c.setAppliedSecrets(delivered)
+	}
+	if sandboxState.SecretsRestart {
+		secretRuntimeOf(c).setRestartKind(c.defaultRestartKind())
+	} else {
+		secretRuntimeOf(c).setRestartKind("")
+	}
 	// The identity of the dying worker is part of the notification: a worker that has already
 	// been replaced must not be able to mark this control down.
 	worker.OnExit(func(err error) { c.workerFailed(worker, err) })
@@ -188,22 +208,53 @@ func (c *Control) sandboxArgs(state SandboxState) []string {
 	return args
 }
 
-// secretArgs is the prompt's view of the vault: names, descriptions, hosts and a placeholder.
-// A value never travels here — a substitute engine keeps it, and an environment engine hands
-// it over in the process environment instead.
+// secretArgs is the prompt's view of the vault: names, descriptions, hosts, locations and a
+// placeholder. A value never travels here — a substitute engine keeps it, and an environment
+// engine hands it over in the process environment instead.
 func secretArgs(delivery sandbox.Delivery, delivered []sandbox.Secret) []string {
+	return secretArgsWithFormats(delivery, delivered, nil)
+}
+
+// formatsFromState carries the free-form hint beside the delivered secrets, because the
+// engine-facing Sandbox.Secret intentionally holds only delivery fields.
+func formatsFromState(state []SandboxSecret) map[string]string {
+	formats := make(map[string]string, len(state))
+	for _, secret := range state {
+		if secret.Delivery == sandbox.DeliverySubstitute.String() {
+			formats[secret.Name] = secret.Format
+		}
+	}
+	return formats
+}
+
+func secretArgsWithFormats(delivery sandbox.Delivery, delivered []sandbox.Secret, formats map[string]string) []string {
 	if len(delivered) == 0 {
 		return nil
 	}
 	metadata := make([]map[string]any, 0, len(delivered))
 	for _, secret := range delivered {
-		metadata = append(metadata, map[string]any{
+		entry := map[string]any{
 			"name":        secret.Name,
 			"description": secret.Description,
 			"hosts":       secret.Hosts,
 			"delivery":    delivery.String(),
-			"placeholder": secretPlaceholder(delivery, secret.Name),
-		})
+		}
+		if delivery == sandbox.DeliverySubstitute {
+			entry["placeholder"] = secretPlaceholderFor(secret)
+			entry["substitution"] = map[string]bool{
+				"headers": secret.Headers,
+				"query":   secret.Query,
+				"body":    secret.Body,
+			}
+			if format := formats[secret.Name]; format != "" {
+				entry["format"] = format
+			}
+		} else {
+			// An environment engine has the real value in the guest, so its placeholder is
+			// empty and it makes no substitution claim.
+			entry["placeholder"] = ""
+		}
+		metadata = append(metadata, entry)
 	}
 	// A secret list that cannot be encoded is better absent than half-sent: the worker then
 	// reports the vault empty, which is the same answer it gives when it is.
