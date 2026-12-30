@@ -52,7 +52,8 @@ func secretUsage(w *os.File) {
 
   list                  every secret; --workspace NAME for what one workspace receives
   add <NAME>            store one, from stdin: --global or --workspace NAME, --description,
-                        --hosts a,b, --query, --body, --no-headers, --no-env
+                        --hosts a,b, --query, --body, --no-headers, --no-env,
+                        --placeholder TEXT, --format TEXT
   show <NAME>           everything about it except the value
   rotate <NAME>         replace the value, from stdin
   remove <NAME>         delete it
@@ -121,6 +122,8 @@ type addFlags struct {
 	dataDir     string
 	description string
 	hosts       string
+	placeholder string
+	format      string
 	query       bool
 	body        bool
 	noHeaders   bool
@@ -135,6 +138,8 @@ func secretAdd(argv []string) {
 	dataDir := flags.String("data-dir", "", "the acornd folder")
 	flags.StringVar(&values.description, "description", "", "what the secret is for, shown in lists")
 	flags.StringVar(&values.hosts, "hosts", "", "comma-separated hosts the secret may reach")
+	flags.StringVar(&values.placeholder, "placeholder", "", "literal placeholder shown to forms (default $MSB_<NAME>)")
+	flags.StringVar(&values.format, "format", "", "free-form hint about the value's shape, never enforced")
 	flags.BoolVar(&values.query, "query", false, "allow substitution in the URL query")
 	flags.BoolVar(&values.body, "body", false, "allow substitution in the request body")
 	flags.BoolVar(&values.noHeaders, "no-headers", false, "refuse substitution in request headers")
@@ -146,12 +151,15 @@ func secretAdd(argv []string) {
   --description TEXT            what it is for, shown in lists
   --hosts a,b                   the hosts it may reach; anything else gets no value
   --query --body --no-headers   where in the request it may be substituted
+  --placeholder TEXT            literal placeholder for forms (default: $MSB_<NAME>)
+  --format TEXT                 free-form hint about the value's shape; never enforced
   --no-env                      keep the value out of a container sandbox
   --data-dir DIR                the acornd folder (default: ~/.acornd)
 `)
 	}
 	flagArgs, positional := splitFlags(argv, map[string]bool{
 		"data-dir": true, "workspace": true, "description": true, "hosts": true,
+		"placeholder": true, "format": true,
 	})
 	if err := flags.Parse(flagArgs); err != nil {
 		os.Exit(2)
@@ -195,6 +203,8 @@ func (f addFlags) request(name string, kind vault.Scope, folder string) (vault.U
 	}
 	hosts := splitHosts(f.hosts)
 	envAllowed := !f.noEnv
+	placeholder := f.placeholder
+	format := f.format
 	return vault.Upsert{
 		Name:         name,
 		Description:  f.description,
@@ -203,6 +213,8 @@ func (f addFlags) request(name string, kind vault.Scope, folder string) (vault.U
 		Value:        value,
 		Hosts:        &hosts,
 		Substitution: &substitution,
+		Placeholder:  &placeholder,
+		Format:       &format,
 		AllowEnv:     &envAllowed,
 	}, nil
 }
@@ -305,6 +317,14 @@ func secretShow(argv []string) {
 		fmt.Printf("  description    %s\n", dash(meta.Description))
 		fmt.Printf("  hosts          %s\n", dash(strings.Join(meta.Hosts, ", ")))
 		fmt.Printf("  substitution   %s\n", substitutionLabel(meta.Substitution))
+		placeholder := meta.Placeholder
+		if placeholder == vault.EffectivePlaceholder(meta.Name, "") {
+			placeholder += " (default)"
+		}
+		fmt.Printf("  placeholder    %s\n", placeholder)
+		if meta.Format != "" {
+			fmt.Printf("  format         %s\n", meta.Format)
+		}
 		fmt.Printf("  container env  %s\n", yesNo(meta.AllowEnv))
 		fmt.Printf("  rotated        %s\n", stamp(meta.RotatedAt))
 		if meta.Overridden {
@@ -341,7 +361,7 @@ func substitutionLabel(substitution vault.Substitution) string {
 		parts = append(parts, "body")
 	}
 	if len(parts) == 0 {
-		return "none (the value is only ever stored)"
+		return "none"
 	}
 	return strings.Join(parts, ", ")
 }
@@ -376,11 +396,12 @@ func secretList(argv []string) {
 		return
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "NAME\tSCOPE\tWORKSPACE\tDESCRIPTION\tHOSTS\tENV\tROTATED")
+	fmt.Fprintln(writer, "NAME\tSCOPE\tWORKSPACE\tDESCRIPTION\tHOSTS\tLOCATIONS\tENV\tROTATED")
 	for _, meta := range all {
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			meta.Name, meta.Scope, dash(workspaceNameOf(meta.Workspace)), meta.Description,
-			dash(strings.Join(meta.Hosts, ",")), yesNo(meta.AllowEnv), stamp(meta.RotatedAt))
+			dash(strings.Join(meta.Hosts, ",")), substitutionLabel(meta.Substitution),
+			yesNo(meta.AllowEnv), stamp(meta.RotatedAt))
 	}
 	_ = writer.Flush()
 }
@@ -391,15 +412,16 @@ func printEffective(effective []vault.Meta) {
 		return
 	}
 	writer := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "NAME\tSOURCE\tDESCRIPTION\tHOSTS\tENV\tROTATED\tNOTE")
+	fmt.Fprintln(writer, "NAME\tSOURCE\tDESCRIPTION\tHOSTS\tLOCATIONS\tENV\tROTATED\tNOTE")
 	for _, meta := range effective {
 		note := ""
 		if meta.Overrides {
 			note = "overrides global"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			meta.Name, meta.Source, meta.Description,
-			dash(strings.Join(meta.Hosts, ",")), yesNo(meta.AllowEnv), stamp(meta.RotatedAt), note)
+			dash(strings.Join(meta.Hosts, ",")), substitutionLabel(meta.Substitution),
+			yesNo(meta.AllowEnv), stamp(meta.RotatedAt), note)
 	}
 	_ = writer.Flush()
 }

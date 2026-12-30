@@ -279,22 +279,47 @@ You are a researcher. Read before you answer, and name the paths you relied on.
 Tool secrets are values a command needs. They stay out of the transcript and out of the model.
 
 - Global or per workspace. A workspace secret with the same name wins.
-- The model sees names and descriptions. It asks for a value through a card, and the value goes to
-  the gateway, never the model.
-- In a sandbox, the variable holds a placeholder: `$MSB_<NAME>`. The engine swaps in the real value
-  only for the secret's allowed hosts and only over HTTPS. A plain HTTP request is not intercepted.
+- The model sees names, descriptions, allowed hosts, substitution locations, placeholder and format
+  hint. It asks for a value through a card, and the value goes to the gateway, never the model.
+- A secret chooses where substitution applies: `headers` by default, and `--query` / `--body`
+  opt-in. At least one location is required. The card and Settings warn that query and body values
+  can appear in upstream logs, browser history or caches.
+- On a substitute engine, the sandbox variable holds the secret's placeholder: `$MSB_<NAME>` by
+  default, or a literal chosen for a form. An agent can propose another literal through a secret
+  request when a form rejects it; the card shows the literal for approval. The format hint is a
+  free-form suggestion only and is never enforced.
+- Server checks keep placeholders safe and unique: printable ASCII without spaces, no duplicate or
+  containing placeholders, and no placeholder inside any effective secret value. Old version-1
+  vault files load with the default placeholder; a legacy conflict is reported loudly and blocks
+  delivery until it is fixed.
+- The engine swaps in the real value only for the secret's allowed hosts and only over HTTPS. A
+  plain HTTP request is not intercepted. On an environment engine the value is in the sandbox
+  environment instead, and no substitution is claimed.
 - `${NAME}` and `{{NAME}}` are not placeholders. They pass through.
 - Stored 0600 in `~/.acornd/secrets.json`.
 
 ```bash
 acornd secret add GITHUB_TOKEN --global --description "release token" \
   --hosts api.github.com,github.com < token.txt
-acornd secret list
-acornd secret show GITHUB_TOKEN      # what it is for and where, never the value
+acornd secret add ACCOUNT_ID --global --description "form account" \
+  --hosts api.example.com --placeholder 123456789 --format "9-digit ID number" < id.txt
+acornd secret list                    # includes the LOCATIONS column
+acornd secret list --workspace demo
+acornd secret show ACCOUNT_ID         # placeholder, format and locations, never the value
 ```
 
-A secret added during a run is stored first. The gateway restarts the sandbox when the turn
-settles and continues the run itself, so you do not resend anything. Rotating a value is live.
+A card can override locations, placeholder or format on an existing secret, and a blank value keeps
+the stored value. `secret request` uses the same card. The tool result says whether the running
+sandbox already has it or a worker or sandbox restart is owed.
+
+A secret added during a run is stored first. The gateway restarts the sandbox or worker when the
+turn settles and continues the run itself, so you do not resend anything. Rotating a value with the
+same placeholder is live on a substitute engine.
+
+On microsandbox, a new sandbox renders a custom placeholder in `sandbox.yaml`. Changing or adding a
+custom placeholder on an existing sandbox needs a supported engine/SDK modify path; without one the
+save is refused with a readable error before anything changes. The sandbox is never recreated for a
+placeholder change, and the placeholder never falls back to the default.
 
 The default image has no `curl`. Install one inside the sandbox, or use the project's own HTTPS
 client.

@@ -1,6 +1,8 @@
 # ADR 0021 — A vault for tool secrets, global and per workspace
 
-Status: accepted, built — microsandbox substitution, host environment delivery, and the conversation card; the real container driver is its own ticket
+Status: accepted, built — microsandbox substitution, host environment delivery, and the conversation
+card; the real container driver is its own ticket. Amended 2026-12-30: substitution locations,
+form placeholders and formats.
 Date: 2026-10-25
 
 ## Context
@@ -67,24 +69,29 @@ workspace. The name is the environment variable the guest sees, so it is
 
 **Stored beside the provider credentials.** `<home>/secrets.json`, mode 0600, a JSON
 object with a version and an array of entries: name, description, scope, workspace path for
-a workspace secret, value, hosts, substitution locations, `allowEnv`, `rotatedAt`. Atomic
-write; a lock file serializes read-modify-write. The file is never mounted into a sandbox
-(`<home>` already is not), and self-update backups drop it the way they drop
-`credentials.json`, including from old backups. Encryption at rest is a follow-up, not a
+a workspace secret, value, hosts, substitution locations, optional placeholder and format
+hint, `allowEnv`, `rotatedAt`. The format stays version 1; old files load with the default
+placeholder and no format. Atomic write; a lock file serializes read-modify-write. The file is
+never mounted into a sandbox (`<home>` already is not), and self-update backups drop it the way
+they drop `credentials.json`, including from old backups. Encryption at rest is a follow-up, not a
 rejection: the version lets a key source wrap the values later without changing the API or
 the interface. Until then, 0600 is the bar credentials already meet.
 
 **The value is write-only.** No API response, log line, error, state file, or transcript
 contains it. The interface shows the name, description, scope, hosts, substitution,
-`allowEnv`, and when it was rotated. The value is entered once and never returned.
+effective placeholder, format hint, `allowEnv`, and when it was rotated. The value is
+entered once and never returned.
 
 **The guest holds a placeholder, and the prompt says how to send it.** On a substitute engine
-the environment variable `<NAME>` holds the literal `$MSB_<NAME>`; a command sends that value, for
-example in an `Authorization` header. `${NAME}` and `{{NAME}}` are not placeholders and pass
-through unchanged, and substitution is HTTPS only: the engine intercepts TLS on 443, so a
-plain HTTP request is never substituted. The prompt and the list tool name the placeholder
-and the HTTPS limit, because a success that never reaches a command is the worst failure
-mode this feature has.
+the environment variable `<NAME>` holds the secret's effective placeholder: `$MSB_<NAME>` by
+default, or a literal chosen for a form. A command sends that value, for example in an
+`Authorization` header. `${NAME}` and `{{NAME}}` are not placeholders and pass through
+unchanged, and substitution is HTTPS only: the engine intercepts TLS on 443, so a plain HTTP
+request is never substituted. A secret may also store a free-form `format` hint as a
+suggestion only; it is never parsed, enforced or used to validate a value. The prompt and
+the list tool name the placeholder, its locations, the format hint when present, and the
+HTTPS limit, because a success that never reaches a command is the worst failure mode this
+feature has.
 
 **A no-host substitute secret is refused at the card.** On microsandbox a secret with no
 allowed host has nowhere to be substituted, so the card will not store one and the settings
@@ -95,7 +102,7 @@ need a host, so the vault can still hold an entry for one.
 
 | Delivery | Engine | Guest gets | Value reaches the guest |
 |---|---|---|---|
-| `substitute` | microsandbox 0.7.6 | `$MSB_<NAME>` placeholder | no; substituted for allowed hosts over HTTPS |
+| `substitute` | microsandbox 0.7.6, bwrap, youki | effective placeholder (`$MSB_<NAME>` by default) | no; substituted for allowed hosts over HTTPS |
 | `environment` | containers (future) | the real value in the environment | yes, by default; `allowEnv: false` keeps it out |
 
 `allowEnv` defaults true: a container engine supports secrets without asking. On a
@@ -117,10 +124,12 @@ attaches to the guest, where the env var holds the placeholder. A container driv
 set the variables in `docker run`/`podman run` and say `environment`; the vault, policy,
 API, and interface do not change.
 
-**Rotation is live where the engine can do it.** Updating the file, then:
-microsandbox `msb modify --secret NAME@HOST` (or `--secret-rm`) with the value in the
-modify process environment; containers recreate the sandbox, which the interface states.
-A rotated value never touches a sandbox's files or its transcript.
+**Rotation is live where the engine can do it.** Updating the value with the same placeholder
+is live: microsandbox `msb modify --secret NAME@HOST` (or `--secret-rm`) with the value in the
+modify process environment; a proxy-backed substitute workspace swaps grants under the
+running proxy. On a container environment engine it restarts the worker, which the interface
+states. A rotated value never touches a sandbox's files or its transcript. Placeholder
+changes follow the amendment below.
 
 **A change that needs a start is applied after the run, and the control starts the next
 turn itself.** Adding a name or changing a host stores the next-start config; the card tool
@@ -144,19 +153,24 @@ substitution happens, and that layer is the engine's, not a portable one.
 
 **The prompt carries names, not values.** The workspace's system prompt lists `NAME`, its
 description, and its allowed hosts (or "value in the sandbox" for an environment engine),
-and says a placeholder is not the secret. On a substitute engine that is all the agent ever
-has; on an environment engine the value is in the guest and the agent can read it, which
-`allowEnv` accepted. The inspector has a Secrets card with the same list. The worker
-protocol gains one optional `secrets` field; it carries names, descriptions, and hosts only.
-The prompt is the starting snapshot; the `list` tool asks control for the current set, so a
-secret added mid-conversation shows up without a restart.
+and on a substitute engine its substitution locations, effective placeholder and format
+hint. It says a placeholder is not the secret and that the placeholder is a suggestion that
+can be changed through a request. An environment engine does not claim substitution or a
+placeholder. On a substitute engine that is all the agent ever has; on an environment
+engine the value is in the guest and the agent can read it, which `allowEnv` accepted. The
+inspector has a Secrets card with the same list. The worker protocol gains one optional
+`secrets` field; it carries metadata only: names, descriptions, hosts, delivery, and for a
+substitute engine locations, placeholder and format. The prompt is the starting snapshot;
+the `list` tool asks control for the current set, so a secret added mid-conversation shows
+up without a restart.
 
 **Management is part of the console.** Settings > Secrets manages global entries; a
 workspace's settings manages its own and shows the global ones it inherits, marking the
 ones its own value overrides. Add, rotate, delete, and a CLI (`acornd secret
-add|rotate|rm`, value from stdin, never argv) for a headless install. The console is open by
-default (ADR 0020): anyone who can reach it can add a secret or ask the agent to use a
-granted one. They cannot read a value. On a container engine a global secret is readable
+add|show|list|rotate|remove`, value from stdin, never argv, with `--placeholder` and
+`--format` on add, a compact locations column on list, and placeholder/format on show) for a
+headless install. The console is open by default (ADR 0020): anyone who can reach it can add a
+secret or ask the agent to use a granted one. They cannot read a value. On a container engine a global secret is readable
 inside every workspace; the interface warns about that, and `allowEnv: false` opts out. The
 value crosses the network when it is saved: WireGuard covers the tailnet, and an untrusted
 LAN needs an SSH tunnel or an HTTPS proxy in front. A token authenticates the console; it
@@ -205,6 +219,10 @@ after the answer.
    value ever entering the transcript.
 4. The `environment` delivery contract (`allowEnv` default true) with a fake driver and the
    refusal path. The real container driver is its own ticket.
+5. Substitution locations and form placeholders (issue #154): the tool request, card,
+   wire types, state, CLI and Settings carry locations and optional placeholder/format;
+   the proxy matches whole tokens; active placeholders survive deferred restarts; an
+   unsupported microsandbox placeholder change is refused without recreating the sandbox.
 
 ## Tests
 
@@ -257,3 +275,71 @@ file and a 0600 default let a key source wrap the values later without a schema 
   (`environment`, `allowEnv` default true); the host engine already exercises that contract
   in `TestHostEngineDeliversSecretsIntoTheWorkerEnvironment`, including the
   card-without-a-restart path.
+
+## Amendment — 2026-12-30: locations, placeholders and formats
+
+Issue #154 widened the secret contract. The rest of this ADR still holds; these rules replace
+the fixed placeholder and the bare request shape above.
+
+**Locations are part of the request and the secret.** Substitution is one object:
+`{"headers": true, "query": false, "body": false}`. Headers are on by default. Every layer
+refuses all three off: the worker tool before a card opens, the control request handler, the
+HTTP API and the vault. The vault stores the locations; `SandboxSecret`, `secret_request`,
+`secret_list_answer`, `secret_answer`, the worker prompt, the CLI and Settings carry them.
+A query or body location shows a short warning on the card and in Settings: query and body
+values can appear in upstream logs, browser history or caches. Plain HTTP substitution policy
+is unchanged; ADR 0031's open question still stands.
+
+**Placeholder and format.** A secret stores an optional literal `placeholder` and a free-form
+`format` hint. An empty stored placeholder means the default `$MSB_<NAME>`, which every
+metadata reader reports as the effective literal. The format hint is a suggestion only:
+trimmed on save, at most 120 bytes, no NUL/CR/LF, never parsed or enforced, and never used to
+validate a value or placeholder. The vault stays version 1; old files load with the default
+placeholder and no hint.
+
+The server checks placeholders on every save, rotation and resolve without printing a secret
+value: 1–256 bytes of printable ASCII from the safe set `A-Z a-z 0-9 _ $ . - + @ : / =`, at
+least one letter or digit, no spaces. In each affected effective secret set no two
+placeholders may be equal or contain each other, and no placeholder may appear in any
+effective value (its own included). A legacy file that already has a conflict, for example
+`TOKEN` and `TOKEN_X` with default placeholders, resolves to `SecretsProblem` naming the
+conflicting secrets and delivers nothing until the user sets a distinct placeholder. It does
+not silently drop or rewrite a secret.
+
+**Request, card and override.** The tool gains optional `substitution`, `placeholder` and
+`format`. An omitted field keeps the stored value for an existing secret; a new secret
+defaults to headers-only substitution, `$MSB_<NAME>` and no format hint. The request event and
+prompt carry the resolved fields plus `existing`, so the card shows the editable `substitute
+in` checkboxes, requires at least one, shows the destination summary, and on a substitute
+engine shows the placeholder literal and format hint. The card keeps the location checkboxes on
+an environment engine because the vault requires one, but hides placeholder and format and
+says the value enters the sandbox environment. An existing secret allows a blank value, which
+keeps the stored value. The card answer sends the final locations and pointers for
+placeholder and format: omitted keeps the prompt value, empty clears to the default or no
+hint. The tool result and list answer report the saved fields and the restart kind. A refused
+save shows the server's sentence on the card and keeps the entered fields.
+
+Reusing `secret request` on an existing name is the runtime override path: the agent may
+propose a different literal, the card shows it for approval, and the user can edit it. No
+format label is enforced, so an agent can answer a form refusal with a new literal through
+the same flow. The wire keeps one shape in Go, worker and frontend, with fixtures pinning it.
+
+**Active placeholders and restarts.** Control keeps the active placeholder per workspace
+separate from the desired vault value, recorded only when a worker or sandbox actually starts.
+A placeholder change on a proxy-backed substitute workspace owes a `worker` restart; the proxy
+keeps serving the old active placeholder until that restart. A rotation, host change or
+location change with the same placeholder is a live grant swap. A format-only change needs no
+restart. A global change is applied to each workspace separately, so a running workspace keeps
+its old placeholder until its own restart. `secret_answer`, the resolved event and the HTTP
+answer carry `restartKind` as `worker` or `sandbox` only.
+
+**Microsandbox placeholder changes.** New sandboxes render a custom placeholder force-quoted
+in `sandbox.yaml` at create time. `msb inspect --format json` reports the placeholder, and
+comparison includes it. The pinned CLI `msb modify --secret` has no placeholder option. A
+placeholder change or a new custom placeholder on an existing sandbox uses a supported
+engine/SDK modify path when one is available. Until one is verified, the save is refused
+before anything changes with HTTP 400 and the sentence `This sandbox cannot apply the
+placeholder change. Nothing was saved; the existing placeholder is unchanged.` The vault,
+sandbox config, active placeholder and grants stay unchanged; `msb modify` is not called, the
+default placeholder is never substituted silently, and the sandbox is never recreated or
+removed for a placeholder change. A rotation that keeps a custom placeholder stays live.
