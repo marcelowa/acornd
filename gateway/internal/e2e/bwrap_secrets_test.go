@@ -1,6 +1,9 @@
 package e2e
 
 import (
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +20,8 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 	t.Parallel()
 	bwrapEngine(t)
 	const value = "e2e-bwrap-proxy-value"
-	const placeholder = "$MSB_E2E_TOKEN"
+	const rotated = "e2e-bwrap-rotated-value"
+	const placeholder = "123456789"
 	s := start(t,
 		withSetup(func(t *testing.T, s *system) {
 			writeVault(t, s.DataDir, []map[string]any{{
@@ -26,7 +30,8 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				"scope":        "global",
 				"value":        value,
 				"hosts":        []string{"httpbin.org"},
-				"substitution": map[string]bool{"headers": true},
+				"substitution": map[string]bool{"headers": true, "query": true, "body": true},
+				"placeholder":  placeholder,
 				"allowEnv":     false,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
@@ -36,8 +41,10 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				Match: "use the token",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					// The first printf is what the guest holds; the request is what the proxy does
-					// with it. httpbin echoes the headers it received, so the answer is the proof
-					// that the upstream saw the value and the guest never did.
+					// with it. httpbin echoes the headers, query and body it received, so the
+					// answer is the proof that the upstream saw the value and the guest never did.
+					// X-Boundary puts digits and word characters against the numeric placeholder:
+					// those occurrences are not whole tokens and must pass through unchanged.
 					//
 					// apt goes direct: its own traffic is not what this test is about, and a package
 					// fetch that had to present the proxy's session token would be a second thing
@@ -46,9 +53,20 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 						`(command -v curl >/dev/null 2>&1 || (` +
 						`if ! ((` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq || true) && ` +
 						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl) >/tmp/apt.log 2>&1; then command -v curl >/dev/null 2>&1 || cat /tmp/apt.log; fi)); ` +
-						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" ` +
+						`-H "X-Boundary: 9${E2E_TOKEN}0 ${E2E_TOKEN}_tail" ` +
+						`--data-urlencode "payload=$E2E_TOKEN" ` +
+						`"https://httpbin.org/anything?token=$E2E_TOKEN" | tr -d '\n'`,
 				}}},
 				Reply: "the request ran",
+			},
+			scriptRule{
+				Match: "use the token again",
+				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+					"command": `printf 'after-rotation:[%s] ' "$E2E_TOKEN"; ` +
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+				}}},
+				Reply: "the request ran again",
 			},
 		),
 	)
@@ -62,8 +80,16 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 	if !strings.Contains(output, "in-the-sandbox:["+placeholder+"]") {
 		t.Fatalf("the guest should hold the placeholder, got %q", output)
 	}
-	if !strings.Contains(output, value) {
-		t.Fatalf("the upstream should have received the value, got %q", output)
+	if strings.Count(output, value) < 3 {
+		t.Fatalf("the upstream should have received the value in headers, query and body, got %q", output)
+	}
+	for _, boundary := range []string{"91234567890", "123456789_tail"} {
+		if !strings.Contains(output, boundary) {
+			t.Errorf("the whole-token boundary should have left %q unchanged, got %q", boundary, output)
+		}
+	}
+	if strings.Contains(output, "9"+value) || strings.Contains(output, value+"_tail") {
+		t.Errorf("a whole-token boundary was substituted, got %q", output)
 	}
 	// The failure that this test exists to catch looks like a successful command: curl failing to
 	// reach the proxy, or the proxy failing to trust the host, still prints something.
@@ -71,5 +97,148 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 		if strings.Contains(output, failure) {
 			t.Fatalf("the request should have reached the upstream, got %q", output)
 		}
+	}
+	state := c.state("personal")
+	if state.Sandbox.SecretsRestart || len(state.Sandbox.Secrets) != 1 ||
+		state.Sandbox.Secrets[0].Placeholder != placeholder {
+		t.Fatalf("the custom placeholder state = %+v", state.Sandbox)
+	}
+
+	// Rotation keeps the same placeholder, so it is live and the guest keeps the literal.
+	status, body := c.do(http.MethodPost, "/api/secrets/E2E_TOKEN/rotate", map[string]any{"value": rotated})
+	if status != http.StatusOK {
+		t.Fatalf("rotate E2E_TOKEN: %d %s", status, body)
+	}
+	afterRotate := c.state("personal")
+	if afterRotate.Sandbox.SecretsRestart || len(afterRotate.Sandbox.Secrets) != 1 ||
+		afterRotate.Sandbox.Secrets[0].Placeholder != placeholder {
+		t.Fatalf("rotation changed the placeholder state = %+v", afterRotate.Sandbox)
+	}
+	c.prompt("personal", root, "use the token again")
+	again := c.waitForText("personal", root, "the request ran again")
+	second := again.lastToolResult()
+	if !strings.Contains(second, "after-rotation:["+placeholder+"]") {
+		t.Fatalf("the guest should still hold the custom placeholder, got %q", second)
+	}
+	if !strings.Contains(second, rotated) || strings.Contains(second, value) {
+		t.Fatalf("the upstream should have received the rotated value, got %q", second)
+	}
+}
+
+// Changing a substitute secret's placeholder while a command is running keeps serving the old
+// placeholder in the live grants until the worker restarts; the running command finishes with the
+// old literal, then the deferred restart gives the next command the new literal.
+func TestABwrapWorkspaceKeepsActivePlaceholderUntilRestart(t *testing.T) {
+	t.Parallel()
+	bwrapEngine(t)
+	const (
+		value          = "e2e-bwrap-pending-value"
+		oldPlaceholder = "111111111"
+		newPlaceholder = "222222222"
+	)
+	s := start(t,
+		withSetup(func(t *testing.T, s *system) {
+			writeVault(t, s.DataDir, []map[string]any{{
+				"name":         "E2E_TOKEN",
+				"description":  "a token whose placeholder will change",
+				"scope":        "global",
+				"value":        value,
+				"hosts":        []string{"httpbin.org"},
+				"substitution": map[string]bool{"headers": true},
+				"placeholder":  oldPlaceholder,
+				"allowEnv":     false,
+				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
+			}})
+		}),
+		withScript(
+			scriptRule{
+				Match: "hold the old placeholder",
+				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+					"command": `(command -v curl >/dev/null 2>&1 || (` +
+						`if ! ((` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq || true) && ` +
+						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl) >/tmp/apt.log 2>&1; then command -v curl >/dev/null 2>&1 || cat /tmp/apt.log; fi)); ` +
+						`printf 'marker' > holding.marker; sleep 5; ` +
+						`printf 'held:[%s] ' "$E2E_TOKEN"; ` +
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+				}}},
+				Reply: "the held request finished",
+			},
+			scriptRule{
+				Match: "show the new placeholder",
+				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+					"command": `printf 'new:[%s] ' "$E2E_TOKEN"; ` +
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+				}}},
+				Reply: "the new placeholder ran",
+			},
+		),
+	)
+	c := s.client()
+	root := c.waitForConversation("personal")
+	c.prompt("personal", root, "hold the old placeholder")
+
+	marker := filepath.Join(s.General, "holding.marker")
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the running command never wrote its marker")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Change the placeholder while the turn is still active: the vault and state desirably show
+	// the new literal, but the restart waits for the run to settle.
+	status, body := c.do(http.MethodPost, "/api/secrets", map[string]any{
+		"name":        "E2E_TOKEN",
+		"placeholder": newPlaceholder,
+		"format":      "new hint",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("change E2E_TOKEN placeholder: %d %s", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("the placeholder change leaked the value: %s", body)
+	}
+	pending := c.state("personal")
+	if !pending.Sandbox.SecretsRestart {
+		t.Fatalf("a placeholder change during a turn should owe a worker restart: %+v", pending.Sandbox)
+	}
+	if len(pending.Sandbox.Secrets) != 1 || pending.Sandbox.Secrets[0].Placeholder != newPlaceholder {
+		t.Fatalf("the state should carry the desired placeholder: %+v", pending.Sandbox.Secrets)
+	}
+
+	held := c.waitForText("personal", root, "the held request finished")
+	heldOutput := held.lastToolResult()
+	if !strings.Contains(heldOutput, "held:["+oldPlaceholder+"]") {
+		t.Fatalf("the running command should still hold the old placeholder, got %q", heldOutput)
+	}
+	if !strings.Contains(heldOutput, value) {
+		t.Fatalf("the pending change should keep the old grant working, got %q", heldOutput)
+	}
+
+	// Once the run settles the deferred worker restart lands and the next command has the new
+	// placeholder on the new grant.
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		after := c.state("personal")
+		if !after.Sandbox.SecretsRestart {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the deferred restart did not settle: %+v", after.Sandbox)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	c.prompt("personal", root, "show the new placeholder")
+	shown := c.waitForText("personal", root, "the new placeholder ran")
+	shownOutput := shown.lastToolResult()
+	if !strings.Contains(shownOutput, "new:["+newPlaceholder+"]") {
+		t.Fatalf("the restarted worker should hold the new placeholder, got %q", shownOutput)
+	}
+	if !strings.Contains(shownOutput, value) {
+		t.Fatalf("the proxy should substitute the new placeholder with the value, got %q", shownOutput)
 	}
 }

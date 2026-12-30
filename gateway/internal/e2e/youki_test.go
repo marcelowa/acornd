@@ -224,7 +224,8 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 	t.Parallel()
 	youkiEngine(t)
 	const value = "e2e-youki-proxy-value"
-	const placeholder = "$MSB_E2E_TOKEN"
+	const rotated = "e2e-youki-rotated-value"
+	const placeholder = "123456789"
 	s := start(t,
 		withSetup(func(t *testing.T, s *system) {
 			writeVault(t, s.DataDir, []map[string]any{{
@@ -233,7 +234,8 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				"scope":        "global",
 				"value":        value,
 				"hosts":        []string{"httpbin.org"},
-				"substitution": map[string]bool{"headers": true},
+				"substitution": map[string]bool{"headers": true, "query": true, "body": true},
+				"placeholder":  placeholder,
 				"allowEnv":     false,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
@@ -243,15 +245,27 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				Match: "use the token",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					// The first printf is what the guest holds; the request is what the proxy does
-					// with it. httpbin echoes the headers it received, so the answer is the proof
-					// that the upstream saw the value and the guest never did.
+					// with it. httpbin echoes the headers, query and body it received, and the
+					// X-Boundary header puts digits next to the numeric placeholder so only the
+					// whole-token occurrences are substituted.
 					"command": `printf 'in-the-sandbox:[%s] ' "$E2E_TOKEN"; ` +
 						`(command -v curl >/dev/null 2>&1 || (` +
 						`(` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq >/dev/null 2>&1 || true) && ` +
 						aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl >/dev/null 2>&1)); ` +
-						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" ` +
+						`-H "X-Boundary: 9${E2E_TOKEN}0 ${E2E_TOKEN}_tail" ` +
+						`--data-urlencode "payload=$E2E_TOKEN" ` +
+						`"https://httpbin.org/anything?token=$E2E_TOKEN" | tr -d '\n'`,
 				}}},
 				Reply: "the request ran",
+			},
+			scriptRule{
+				Match: "use the token again",
+				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+					"command": `printf 'after-rotation:[%s] ' "$E2E_TOKEN"; ` +
+						`curl -sS --max-time 30 -H "Authorization: Bearer $E2E_TOKEN" https://httpbin.org/headers | tr -d '\n'`,
+				}}},
+				Reply: "the request ran again",
 			},
 		),
 	)
@@ -265,12 +279,44 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 	if !strings.Contains(output, "in-the-sandbox:["+placeholder+"]") {
 		t.Fatalf("the guest should hold the placeholder, got %q", output)
 	}
-	if !strings.Contains(output, value) {
-		t.Fatalf("the upstream should have received the value, got %q", output)
+	if strings.Count(output, value) < 3 {
+		t.Fatalf("the upstream should have received the value in headers, query and body, got %q", output)
+	}
+	for _, boundary := range []string{"91234567890", "123456789_tail"} {
+		if !strings.Contains(output, boundary) {
+			t.Errorf("the whole-token boundary should have left %q unchanged, got %q", boundary, output)
+		}
+	}
+	if strings.Contains(output, "9"+value) || strings.Contains(output, value+"_tail") {
+		t.Errorf("a whole-token boundary was substituted, got %q", output)
 	}
 	for _, failure := range []string{"Connection refused", "proxy connect", "Could not resolve", "certificate"} {
 		if strings.Contains(output, failure) {
 			t.Fatalf("the request should have reached the upstream, got %q", output)
 		}
+	}
+	state := c.state("personal")
+	if state.Sandbox.SecretsRestart || len(state.Sandbox.Secrets) != 1 ||
+		state.Sandbox.Secrets[0].Placeholder != placeholder {
+		t.Fatalf("the custom placeholder state = %+v", state.Sandbox)
+	}
+
+	status, body := c.do("POST", "/api/secrets/E2E_TOKEN/rotate", map[string]any{"value": rotated})
+	if status != 200 {
+		t.Fatalf("rotate E2E_TOKEN: %d %s", status, body)
+	}
+	afterRotate := c.state("personal")
+	if afterRotate.Sandbox.SecretsRestart || len(afterRotate.Sandbox.Secrets) != 1 ||
+		afterRotate.Sandbox.Secrets[0].Placeholder != placeholder {
+		t.Fatalf("rotation changed the placeholder state = %+v", afterRotate.Sandbox)
+	}
+	c.prompt("personal", root, "use the token again")
+	again := c.waitForText("personal", root, "the request ran again")
+	second := again.lastToolResult()
+	if !strings.Contains(second, "after-rotation:["+placeholder+"]") {
+		t.Fatalf("the guest should still hold the custom placeholder, got %q", second)
+	}
+	if !strings.Contains(second, rotated) || strings.Contains(second, value) {
+		t.Fatalf("the upstream should have received the rotated value, got %q", second)
 	}
 }
