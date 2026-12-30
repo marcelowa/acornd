@@ -248,3 +248,13 @@ of the container's boot; `Youki.RestartRequired` is the check that decides it.
 
 `TestAYoukiWorkspaceSubstitutesASecretAtItsProxy` is the live proof — a real youki workspace
 holds the placeholder, the upstream sees the value, and the guest never does.
+
+## Amendment — 2026-12-30: whole-token placeholders
+
+Placeholders now match as whole tokens in the proxy: the byte before and after a placeholder
+must be absent or outside `A-Z a-z 0-9 _`, in header values, raw query and body alike. A numeric
+form placeholder such as `123456789` therefore does not match inside a longer number or
+identifier. Vault validation forbids duplicate or containing placeholders, rewrite replaces all
+occurrences in one pass with the longest placeholder first as a safety belt, and
+`Proxy-Authorization` stays skipped. Gate 4 (a placeholder in a disabled location is refused)
+and the plain HTTP policy are unchanged; the open question above still stands.

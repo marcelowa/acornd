@@ -175,7 +175,7 @@ func TestSecretCommandsStoreAndForget(t *testing.T) {
 	notSandbox(t)
 	dir := t.TempDir()
 
-	add := []string{"secret", "add", "REGISTRY_TOKEN", "--global", "--description", "for the registry", "--hosts", "registry.example.com", "--no-headers", "--query", "--data-dir", dir}
+	add := []string{"secret", "add", "REGISTRY_TOKEN", "--global", "--description", "for the registry", "--hosts", "registry.example.com", "--no-headers", "--query", "--placeholder", "123456789", "--format", "9-digit ID number", "--data-dir", dir}
 	if _, stderr, code := cli(t, dir, "s3cret\n", add...); code != 0 {
 		t.Fatalf("secret add: exit %d\n%s", code, stderr)
 	}
@@ -183,8 +183,29 @@ func TestSecretCommandsStoreAndForget(t *testing.T) {
 	if code != 0 || !strings.Contains(list, "REGISTRY_TOKEN") {
 		t.Errorf("secret list should show it: exit %d\n%s", code, list)
 	}
+	for _, want := range []string{"LOCATIONS", "query"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("secret list should show %q:\n%s", want, list)
+		}
+	}
 	if strings.Contains(list, "s3cret") {
 		t.Errorf("a list never carries a value:\n%s", list)
+	}
+	_, usage, code := cli(t, dir, "", "secret", "add", "-h")
+	if code == 0 {
+		t.Errorf("secret add -h should exit non-zero, got 0")
+	}
+	for _, flag := range []string{"--placeholder", "--format", "--query", "--body", "--no-headers"} {
+		if !strings.Contains(usage, flag) {
+			t.Errorf("secret add help should list %s:\n%s", flag, usage)
+		}
+	}
+
+	// All-off substitution remains a refusal before anything is stored.
+	if _, stderr, code := cli(t, dir, "value\n", "secret", "add", "NO_LOCATION", "--global", "--description", "x", "--no-headers", "--data-dir", dir); code == 0 {
+		t.Error("a secret with every substitution location off should be refused")
+	} else if !strings.Contains(stderr, "at least one substitution location") {
+		t.Errorf("the refusal should name the location rule: %q", stderr)
 	}
 
 	// An empty value is refused rather than stored: a secret nobody can use is worse than none.
