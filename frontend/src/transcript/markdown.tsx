@@ -33,7 +33,11 @@ function handleMarkdownClick(event: MouseEvent<HTMLDivElement>): void {
 	const parsed = parseHttpUrl(href, window.location.href);
 	if (!parsed.ok) return;
 	const targetUrl = /^https?:\/\//i.test(href) ? href : parsed.url.href;
-	void desktopBridge().openUrl(targetUrl);
+	void desktopBridge()
+		.openUrl(targetUrl)
+		.catch((caught: unknown) => {
+			console.error("acornd: could not open the link", caught);
+		});
 }
 
 export function Markdown({ children, className, streaming = false, live = false }: MarkdownProps) {

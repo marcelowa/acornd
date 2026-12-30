@@ -1,6 +1,10 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPreviewBridge } from "../bridgePreview";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 async function renderLinks(source: string) {
 	vi.resetModules();
@@ -41,5 +45,17 @@ describe("markdown links", () => {
 		const event = click(link);
 		expect(event.defaultPrevented).toBe(true);
 		expect(openUrl).not.toHaveBeenCalled();
+	});
+
+	it("logs a rejected bridge open without throwing unhandled", async () => {
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { openUrl } = await renderLinks("[docs](https://example.com/docs)");
+		const failure = new Error("opening links: no browser");
+		openUrl.mockRejectedValue(failure);
+		const event = click(screen.getByRole("link", { name: "docs" }));
+		expect(event.defaultPrevented).toBe(true);
+		await vi.waitFor(() =>
+			expect(errorLog).toHaveBeenCalledWith("acornd: could not open the link", failure),
+		);
 	});
 });
