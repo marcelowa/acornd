@@ -188,6 +188,12 @@ describe("Tauri mobile gateway bridge", () => {
 		]);
 
 		tauriMocks.invoke.mockClear();
+		await bridge.openUrl("https:example.com");
+		expect(tauriMocks.invoke.mock.calls).toEqual([
+			["open_url", { url: "https://example.com/" }],
+		]);
+
+		tauriMocks.invoke.mockClear();
 		await expect(bridge.openUrl("javascript:alert(1)")).rejects.toThrow(
 			"url must be http or https",
 		);

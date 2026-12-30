@@ -100,8 +100,7 @@ export async function downloadSupportBundleViaWebview(
 }
 
 export async function openNativeUrl(url: string): Promise<void> {
-	const value = url.trim();
-	const parsed = parseHttpUrl(value);
+	const parsed = parseHttpUrl(url);
 	if (!parsed.ok) throw new Error(parsed.error);
-	await tauriInvoke<unknown>("open_url", { url: value });
+	await tauriInvoke<unknown>("open_url", { url: parsed.url.href });
 }
