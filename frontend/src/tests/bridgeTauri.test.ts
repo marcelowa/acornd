@@ -811,6 +811,25 @@ describe("Tauri desktop passkey handoff commands", () => {
 	});
 });
 
+describe("Tauri link opening", () => {
+	it("opens only http links through the native browser command", async () => {
+		tauriMocks.invoke.mockResolvedValue(undefined);
+		const bridge = createTauriBridge();
+		await bridge.openUrl("https://example.com/docs");
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("open_url", {
+			url: "https://example.com/docs",
+		});
+		tauriMocks.invoke.mockClear();
+		await expect(bridge.openUrl("javascript:alert(1)")).rejects.toThrow(
+			"url must be http or https",
+		);
+		await expect(bridge.openUrl("file:///etc/passwd")).rejects.toThrow(
+			"url must be http or https",
+		);
+		expect(tauriMocks.invoke).not.toHaveBeenCalled();
+	});
+});
+
 describe("Tauri gateway down", () => {
 	it("maps down errors and marks the active gateway offline while other gateways stay saved", async () => {
 		let restored = false;

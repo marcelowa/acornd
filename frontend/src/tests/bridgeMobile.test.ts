@@ -216,6 +216,21 @@ describe("Tauri mobile gateway bridge", () => {
 		expect(tauriMocks.invoke.mock.calls).toEqual([
 			["open_url", { url: "https://example.com/login" }],
 		]);
+
+		tauriMocks.invoke.mockClear();
+		await bridge.openUrl("https:example.com");
+		expect(tauriMocks.invoke.mock.calls).toEqual([
+			["open_url", { url: "https://example.com/" }],
+		]);
+
+		tauriMocks.invoke.mockClear();
+		await expect(bridge.openUrl("javascript:alert(1)")).rejects.toThrow(
+			"url must be http or https",
+		);
+		await expect(bridge.openUrl("file:///etc/passwd")).rejects.toThrow(
+			"url must be http or https",
+		);
+		expect(tauriMocks.invoke).not.toHaveBeenCalled();
 	});
 
 	it("shares a support bundle fetched with cookies through the native command", async () => {

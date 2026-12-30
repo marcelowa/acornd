@@ -78,6 +78,7 @@ import {
 import { createPasskeyCredential, getPasskeyCredential, isWebAuthnAvailable } from "./webauthn";
 import { normalizeProviderAuthPayload } from "./providerData";
 import { parseUpdateNotes, parseUpdateRelease, parseUpdateReleases } from "./updatesData";
+import { parseHttpUrl } from "./lib/httpUrl";
 import { parseCommands } from "./slashData";
 import {
 	parseRouteTarget,
@@ -1749,22 +1750,13 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		},
 		subscribeProviderAuth,
 		async openUrl(url: string): Promise<void> {
-			const value = url.trim();
-			if (value === "") throw new Error("url is required");
-			let parsed: URL;
-			try {
-				parsed = new URL(
-					value,
-					typeof window === "undefined" ? undefined : window.location.href,
-				);
-			} catch {
-				throw new Error("url is not valid");
-			}
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-				throw new Error("url must be http or https");
-			}
+			const parsed = parseHttpUrl(
+				url,
+				typeof window === "undefined" ? undefined : window.location.href,
+			);
+			if (!parsed.ok) throw new Error(parsed.error);
 			if (typeof window !== "undefined") {
-				window.open(parsed.href, "_blank", "noopener,noreferrer");
+				window.open(parsed.url.href, "_blank", "noopener,noreferrer");
 			}
 		},
 		async setInstallDefaultModel(provider: string, modelId: string): Promise<unknown> {

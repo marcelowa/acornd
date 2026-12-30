@@ -1558,3 +1558,23 @@ describe("gateway down responses", () => {
 		expect(bridge.gateways.read().gateways[0]?.state).toBe("offline");
 	});
 });
+
+describe("web link opening", () => {
+	it("opens http links in a new tab and refuses other schemes", async () => {
+		const open = vi.spyOn(window, "open").mockReturnValue(null);
+		const bridge = createWebBridge();
+		await bridge.openUrl("https://example.com/docs");
+		expect(open).toHaveBeenCalledWith(
+			"https://example.com/docs",
+			"_blank",
+			"noopener,noreferrer",
+		);
+		await expect(bridge.openUrl("javascript:alert(1)")).rejects.toThrow(
+			"url must be http or https",
+		);
+		await expect(bridge.openUrl("file:///etc/passwd")).rejects.toThrow(
+			"url must be http or https",
+		);
+		expect(open).toHaveBeenCalledTimes(1);
+	});
+});

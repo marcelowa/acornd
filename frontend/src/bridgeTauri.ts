@@ -64,6 +64,7 @@ import {
 	listenNativeBack,
 	listenNativeLifecycle,
 	notifyNativeRunFinished,
+	openNativeUrl,
 } from "./tauriNative";
 import {
 	parseDesktopHandoffStart,
@@ -411,7 +412,7 @@ export function createTauriBridge(): AppBridge {
 			});
 			const start = parseDesktopHandoffStart(raw);
 			try {
-				await tauriInvoke<unknown>("open_url", { url: start.url });
+				await openNativeUrl(start.url);
 			} catch (error) {
 				try {
 					await tauriInvoke<unknown>("passkey_handoff_cancel", { id: start.id });
@@ -1157,7 +1158,7 @@ export function createTauriBridge(): AppBridge {
 			};
 		},
 		async openUrl(url: string): Promise<void> {
-			await tauriInvoke<unknown>("open_url", { url });
+			await openNativeUrl(url);
 		},
 		async setInstallDefaultModel(provider: string, modelId: string): Promise<unknown> {
 			return await tauriInvoke<unknown>("set_install_default_model", {
