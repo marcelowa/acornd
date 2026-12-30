@@ -1417,6 +1417,8 @@
 .msheet-input.masked { letter-spacing: 0.14em; color: var(--fg-dim); }
 .msheet-input .tri { margin-left: auto; }
 .msheet-note { font-size: 11.5px; color: var(--fg-faint); line-height: 1.45; }
+.warn-line { font-size: 11.5px; }
+.warn-line .dot { margin-top: 5px; }
 .msheet-actions { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px; border-top: 1px solid var(--line-soft); flex: none; }
 .msheet-actions .spacer { flex: 1; }
 .msheet-actions .mbtn { min-height: 42px; }

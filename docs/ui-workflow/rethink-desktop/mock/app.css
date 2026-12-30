@@ -558,6 +558,8 @@ table.runs tr.mute td { color: var(--fg-dim); }
 .empty-main { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .empty-main .em-t { font-size: 13px; color: var(--fg-dim); }
 .block-strip { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); border-radius: 7px; font-size: 12px; color: var(--fg); margin-bottom: 8px; }
+.warn-line { display: flex; align-items: flex-start; gap: 6px; font-size: 10.5px; line-height: 1.4; color: var(--warn); }
+.warn-line .dot { margin-top: 4px; }
 .block-strip .spacer { flex: 1; }
 .ob-head { display: flex; align-items: center; gap: 9px; }
 .steps { display: flex; flex-direction: column; gap: 15px; }
