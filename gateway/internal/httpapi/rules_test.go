@@ -190,10 +190,8 @@ func TestAnEngineThatSubstitutesNeedsAHost(t *testing.T) {
 	if refusal == "" {
 		t.Fatal("a substitute engine with no host should be refused")
 	}
-	// And a value is never optional, whatever the scope.
-	if _, _, refusal = answerTarget(ctl, control.SecretPrompt{Name: "token"}, secretAnswerBody{}); refusal != "a secret needs a value" {
-		t.Errorf("refusal = %q, want the missing value to be named first", refusal)
-	}
+	// A value is not checked here: the vault refuses an empty value only on a create and
+	// keeps the stored value on an update.
 	if _, _, refusal = answerTarget(ctl, control.SecretPrompt{Name: "token"}, secretAnswerBody{Value: "v", Scope: "elsewhere"}); refusal == "" {
 		t.Error("a scope this build does not have should be refused")
 	}

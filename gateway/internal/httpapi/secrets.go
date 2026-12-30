@@ -20,6 +20,8 @@ type secretBody struct {
 	Value        string              `json:"value"`
 	Hosts        *[]string           `json:"hosts"`
 	Substitution *vault.Substitution `json:"substitution"`
+	Placeholder  *string             `json:"placeholder"`
+	Format       *string             `json:"format"`
 	AllowEnv     *bool               `json:"allowEnv"`
 }
 
@@ -151,7 +153,7 @@ func (s *Server) secretPut(w http.ResponseWriter, r *http.Request, store *vault.
 	if !decode(w, r, &body) {
 		return
 	}
-	meta, err := store.Upsert(vault.Upsert{
+	in := vault.Upsert{
 		Name:         body.Name,
 		Description:  body.Description,
 		Scope:        scope,
@@ -159,8 +161,20 @@ func (s *Server) secretPut(w http.ResponseWriter, r *http.Request, store *vault.
 		Value:        body.Value,
 		Hosts:        body.Hosts,
 		Substitution: body.Substitution,
+		Placeholder:  body.Placeholder,
+		Format:       body.Format,
 		AllowEnv:     body.AllowEnv,
-	})
+	}
+	entries, err := store.PreviewEntries(in)
+	if err != nil {
+		secretFailure(w, err)
+		return
+	}
+	if err := s.preflightSecrets(r, scope, workspace, entries); err != nil {
+		secretFailure(w, err)
+		return
+	}
+	meta, err := store.Upsert(in)
 	if err != nil {
 		secretFailure(w, err)
 		return
@@ -201,11 +215,14 @@ func (s *Server) secretDelete(w http.ResponseWriter, r *http.Request, store *vau
 // secretAnswerBody is the card's answer. A pointer is "not mentioned": an answer that names no
 // description keeps the one the tool asked with.
 type secretAnswerBody struct {
-	Value       string    `json:"value"`
-	Description *string   `json:"description"`
-	Hosts       *[]string `json:"hosts"`
-	Scope       string    `json:"scope"`
-	Cancelled   bool      `json:"cancelled"`
+	Value        string              `json:"value"`
+	Description  *string             `json:"description"`
+	Hosts        *[]string           `json:"hosts"`
+	Substitution *vault.Substitution `json:"substitution"`
+	Placeholder  *string             `json:"placeholder"`
+	Format       *string             `json:"format"`
+	Scope        string              `json:"scope"`
+	Cancelled    bool                `json:"cancelled"`
 }
 
 func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
@@ -234,14 +251,27 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 	if scope == vault.Workspace {
 		workspace = ctl.WorkspacePath()
 	}
-	meta, err := store.Upsert(vault.Upsert{
-		Name:        prompt.Name,
-		Description: answerDescription(prompt, body),
-		Scope:       scope,
-		Workspace:   workspace,
-		Value:       body.Value,
-		Hosts:       &hosts,
-	})
+	in := vault.Upsert{
+		Name:         prompt.Name,
+		Description:  answerDescription(prompt, body),
+		Scope:        scope,
+		Workspace:    workspace,
+		Value:        body.Value,
+		Hosts:        &hosts,
+		Substitution: answerSubstitution(prompt, body),
+		Placeholder:  answerPlaceholder(prompt, body),
+		Format:       answerFormat(prompt, body),
+	}
+	entries, err := store.PreviewEntries(in)
+	if err != nil {
+		secretFailure(w, err)
+		return
+	}
+	if err := s.preflightSecrets(r, scope, workspace, entries); err != nil {
+		secretFailure(w, err)
+		return
+	}
+	meta, err := store.Upsert(in)
 	if err != nil {
 		secretFailure(w, err)
 		return
@@ -250,16 +280,26 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 	// run settles, or the sandbox would restart under the agent.
 	s.applySecrets(r, scope, workspace, true)
 	restart := ctl.SecretsRestart()
+	kind := ctl.SecretsRestartKind()
 	if restart {
 		// The turn will end because the sandbox has to restart. The control starts the
 		// continuation itself once that restart lands; the user does not resume.
 		ctl.QueueSecretContinuation(prompt.ConversationID, prompt.Name)
 	}
-	ctl.ResolveSecret(prompt.RequestID, false, string(scope), restart, "")
-	writeJSON(w, http.StatusOK, map[string]any{
+	ctl.ResolveSecretOutcome(prompt.RequestID, control.SecretResolution{
+		Scope:           string(scope),
+		RestartRequired: restart,
+		RestartKind:     kind,
+		Meta:            &meta,
+	})
+	response := map[string]any{
 		"secret":          meta,
 		"restartRequired": restart,
-	})
+	}
+	if restart {
+		response["restartKind"] = kind
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 // waitingSecret is the request the path names, refused when it is not waiting or not this
@@ -292,12 +332,12 @@ func (s *Server) cancelSecret(w http.ResponseWriter, ctl *control.Control, promp
 // answerTarget is where the value goes and what it may reach, or the sentence saying why the
 // card cannot be answered as written.
 func answerTarget(ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) (vault.Scope, []string, string) {
-	if body.Value == "" {
-		return "", nil, "a secret needs a value"
-	}
 	scope, err := answerScope(body.Scope)
 	if err != nil {
 		return "", nil, err.Error()
+	}
+	if body.Substitution != nil && !body.Substitution.Headers && !body.Substitution.Query && !body.Substitution.Body {
+		return "", nil, "a secret needs at least one substitution location"
 	}
 	hosts, refusal := answerHosts(ctl, prompt, body)
 	return scope, hosts, refusal
@@ -322,6 +362,45 @@ func answerDescription(prompt control.SecretPrompt, body secretAnswerBody) strin
 	return strings.TrimSpace(*body.Description)
 }
 
+func answerSubstitution(prompt control.SecretPrompt, body secretAnswerBody) *vault.Substitution {
+	if body.Substitution != nil {
+		value := *body.Substitution
+		return &value
+	}
+	if prompt.Substitution != nil {
+		return &vault.Substitution{
+			Headers: prompt.Substitution.Headers,
+			Query:   prompt.Substitution.Query,
+			Body:    prompt.Substitution.Body,
+		}
+	}
+	return nil
+}
+
+func answerPlaceholder(prompt control.SecretPrompt, body secretAnswerBody) *string {
+	if body.Placeholder != nil {
+		value := *body.Placeholder
+		return &value
+	}
+	if prompt.Placeholder != "" {
+		value := prompt.Placeholder
+		return &value
+	}
+	return nil
+}
+
+func answerFormat(prompt control.SecretPrompt, body secretAnswerBody) *string {
+	if body.Format != nil {
+		value := *body.Format
+		return &value
+	}
+	if prompt.Format != "" {
+		value := prompt.Format
+		return &value
+	}
+	return nil
+}
+
 // answerHosts is the set the value may reach: what the card names, or what the tool asked with.
 // An engine that substitutes the value needs one, because it has nowhere else to send it.
 func answerHosts(ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) ([]string, string) {
@@ -333,6 +412,17 @@ func answerHosts(ctl *control.Control, prompt control.SecretPrompt, body secretA
 		return hosts, "this engine needs at least one allowed host for a secret: name the host the value may reach"
 	}
 	return hosts, ""
+}
+
+// preflightSecrets refuses a change an existing sandbox cannot apply before the vault is
+// written. The work is bounded like applySecrets.
+func (s *Server) preflightSecrets(r *http.Request, scope vault.Scope, workspace string, entries []vault.Entry) error {
+	if s.workspaces == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+	return s.workspaces.PreflightSecrets(ctx, scope, workspace, entries)
 }
 
 // applySecrets asks the running workspaces a change affects to pick it up. The store already
@@ -349,8 +439,11 @@ func (s *Server) applySecrets(r *http.Request, scope vault.Scope, workspace stri
 // ever carries a value.
 func secretFailure(w http.ResponseWriter, err error) {
 	var invalid vault.InvalidError
+	var refused control.SecretRefusedError
 	switch {
 	case errors.As(err, &invalid):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.As(err, &refused):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, vault.ErrNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
