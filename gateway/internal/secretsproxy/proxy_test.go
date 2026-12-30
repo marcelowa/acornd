@@ -365,6 +365,92 @@ func TestAPlaceholderInADisabledLocationIsRefused(t *testing.T) {
 	}
 }
 
+// A numeric placeholder in a disabled location is still refused, naming only the secret and the
+// location. A longer number that merely contains the digits is not a placeholder, so it forwards.
+func TestANumericPlaceholderInADisabledLocationIsRefusedWithoutLeakingTheValue(t *testing.T) {
+	t.Parallel()
+	const placeholder = "123456789"
+	const value = "secret-value-9f2c"
+	origin := newOrigin(t)
+	h := newHarness(t, origin, Grant{
+		Name: "NUMERIC", Value: value, Placeholder: placeholder,
+		Hosts: []string{fakeHost}, Headers: true,
+	})
+	client := h.client(t, h.token, h.caCert, origin.cert(t))
+
+	status, body := do(t, client, http.MethodPost, "https://"+fakeHost+"/v1/things", nil, "id="+placeholder)
+	if status != http.StatusForbidden {
+		t.Fatalf("status %d, want 403: %s", status, body)
+	}
+	if !strings.Contains(body, "NUMERIC") || !strings.Contains(body, "body") {
+		t.Errorf("the refusal should name the secret and the location: %q", body)
+	}
+	if strings.Contains(body, value) {
+		t.Fatalf("the refusal carried the value: %q", body)
+	}
+	logged := h.logs.all()
+	if !strings.Contains(logged, "NUMERIC") || !strings.Contains(logged, "body") {
+		t.Errorf("the log should name the secret and the location: %q", logged)
+	}
+	if strings.Contains(logged, value) {
+		t.Fatalf("the log carried the value: %q", logged)
+	}
+	if origin.hits.Load() != 0 {
+		t.Errorf("the upstream was contacted %d times for a refused request", origin.hits.Load())
+	}
+
+	// The digits are part of a longer number, not a whole-token placeholder.
+	status, body = do(t, client, http.MethodPost, "https://"+fakeHost+"/v1/things", nil, "id=9"+placeholder+"0")
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, body)
+	}
+	if !strings.Contains(body, "body=id=9"+placeholder+"0") {
+		t.Errorf("a longer number should forward unchanged: %q", body)
+	}
+	if origin.hits.Load() != 1 {
+		t.Errorf("the upstream was contacted %d times, want 1", origin.hits.Load())
+	}
+}
+
+// Two grants in one request are both substituted, and the result does not depend on the order the
+// grants arrive in. A longer placeholder wins over a shorter one it contains, so nothing is
+// rewritten partially.
+func TestTwoGrantsAreSubstitutedTogetherWithoutPartialMatches(t *testing.T) {
+	t.Parallel()
+	grants := []Grant{
+		{Name: "SHORT", Value: "short-value", Placeholder: "$MSB_A", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
+		{Name: "LONG", Value: "long-value", Placeholder: "$MSB_A-X", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
+	}
+	for _, one := range []struct {
+		name   string
+		grants []Grant
+	}{
+		{"short first", grants},
+		{"long first", []Grant{grants[1], grants[0]}},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			origin := newOrigin(t)
+			h := newHarness(t, origin, one.grants...)
+			client := h.client(t, h.token, h.caCert, origin.cert(t))
+
+			status, body := do(t, client, http.MethodPost,
+				"https://"+fakeHost+"/v1/things?a=$MSB_A-X&b=$MSB_A",
+				map[string]string{"Authorization": "Bearer $MSB_A-X $MSB_A"},
+				`{"a":"$MSB_A-X","b":"$MSB_A"}`)
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			if !strings.Contains(body, "auth=Bearer long-value short-value query=a=long-value&b=short-value") {
+				t.Errorf("the header or query was rewritten partially: %q", body)
+			}
+			if !strings.Contains(body, `body={"a":"long-value","b":"short-value"}`) {
+				t.Errorf("the body was rewritten partially: %q", body)
+			}
+		})
+	}
+}
+
 // A request with no placeholder is none of the proxy's business: it is forwarded as it arrived.
 func TestARequestWithoutAPlaceholderIsForwardedUntouched(t *testing.T) {
 	t.Parallel()
@@ -448,6 +534,133 @@ func TestTheQueryIsRewritten(t *testing.T) {
 	}
 	if !strings.Contains(body, "query=api_key="+theValue) {
 		t.Errorf("the upstream saw %q", body)
+	}
+}
+
+// A numeric placeholder is matched as a whole token in a header: delimited digits become the
+// value, while digits inside a longer number, word or identifier stay as the client wrote them.
+func TestANumericPlaceholderInAHeaderMustBeAWholeToken(t *testing.T) {
+	t.Parallel()
+	const placeholder = "123456789"
+	const value = "real-value-3f9a"
+	origin := newOrigin(t)
+	h := newHarness(t, origin, Grant{
+		Name: "NUMERIC", Value: value, Placeholder: placeholder,
+		Hosts: []string{fakeHost}, Headers: true,
+	})
+	client := h.client(t, h.token, h.caCert, origin.cert(t))
+
+	cases := []struct {
+		name   string
+		header string
+		want   string
+	}{
+		{"delimited", "Bearer " + placeholder, "Bearer " + value},
+		{"punctuation", "id=" + placeholder + "&x=1", "id=" + value + "&x=1"},
+		{"inside longer digits", "Bearer 9" + placeholder + "0", "Bearer 9" + placeholder + "0"},
+		{"inside letters", "Bearer abc" + placeholder, "Bearer abc" + placeholder},
+		{"underscore suffix", "Bearer " + placeholder + "_extra", "Bearer " + placeholder + "_extra"},
+		{"longer number", "Bearer " + placeholder + "0", "Bearer " + placeholder + "0"},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			status, body := do(t, client, http.MethodGet, "https://"+fakeHost+"/v1/things",
+				map[string]string{"Authorization": one.header}, "")
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, body)
+			}
+			if want := "auth=" + one.want + " query="; !strings.Contains(body, want) {
+				t.Errorf("the upstream saw %q, want %q", body, want)
+			}
+		})
+	}
+}
+
+// The whole-token rule applies to the raw query and body too. Every delimited occurrence is
+// rewritten, while longer numbers, words and identifiers stay unchanged.
+func TestANumericPlaceholderInQueryAndBodyMustBeAWholeToken(t *testing.T) {
+	t.Parallel()
+	const placeholder = "123456789"
+	const value = "real-value-3f9a"
+	origin := newOrigin(t)
+	h := newHarness(t, origin, Grant{
+		Name: "NUMERIC", Value: value, Placeholder: placeholder,
+		Hosts: []string{fakeHost}, Query: true, Body: true,
+	})
+	client := h.client(t, h.token, h.caCert, origin.cert(t))
+
+	query := "a=" + placeholder + "&b=" + placeholder +
+		"&long=9" + placeholder + "0&letters=abc" + placeholder +
+		"&under=" + placeholder + "_extra&ten=" + placeholder + "0"
+	wantQuery := "a=" + value + "&b=" + value +
+		"&long=9" + placeholder + "0&letters=abc" + placeholder +
+		"&under=" + placeholder + "_extra&ten=" + placeholder + "0"
+	body := `{"a":"` + placeholder + `","b":"` + placeholder +
+		`","long":9` + placeholder + `0,"letters":"abc` + placeholder +
+		`","under":"` + placeholder + `_extra","ten":` + placeholder + `0}`
+	wantBody := `{"a":"` + value + `","b":"` + value +
+		`","long":9` + placeholder + `0,"letters":"abc` + placeholder +
+		`","under":"` + placeholder + `_extra","ten":` + placeholder + `0}`
+
+	status, response := do(t, client, http.MethodPost,
+		"https://"+fakeHost+"/v1/things?"+query, nil, body)
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, response)
+	}
+	if !strings.Contains(response, "query="+wantQuery+" body=") {
+		t.Errorf("the upstream saw query %q, want %q", response, wantQuery)
+	}
+	if !strings.Contains(response, "body="+wantBody+" length=") {
+		t.Errorf("the upstream saw body %q, want %q", response, wantBody)
+	}
+	if want := fmt.Sprintf("length=%d", len(wantBody)); !strings.Contains(response, want) {
+		t.Errorf("the body length did not follow the rewrite: %q, want %s", response, want)
+	}
+}
+
+// A replacement can be longer or shorter than the placeholder. The body length follows the new
+// bytes in both cases, and the raw query gets the same replacement.
+func TestQueryAndBodyRewriteHandlesLongerAndShorterValues(t *testing.T) {
+	t.Parallel()
+	const placeholder = "123456789"
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{"shorter", "short"},
+		{"longer", "a-much-longer-secret-value"},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			t.Parallel()
+			origin := newOrigin(t)
+			h := newHarness(t, origin, Grant{
+				Name: "NUMERIC", Value: one.value, Placeholder: placeholder,
+				Hosts: []string{fakeHost}, Query: true, Body: true,
+			})
+			client := h.client(t, h.token, h.caCert, origin.cert(t))
+
+			sentQuery := "id=" + placeholder + "&x=" + placeholder
+			wantQuery := "id=" + one.value + "&x=" + one.value
+			sentBody := `{"id":"` + placeholder + `","x":"` + placeholder + `"}`
+			wantBody := `{"id":"` + one.value + `","x":"` + one.value + `"}`
+
+			status, response := do(t, client, http.MethodPost,
+				"https://"+fakeHost+"/v1/things?"+sentQuery, nil, sentBody)
+			if status != http.StatusOK {
+				t.Fatalf("status %d: %s", status, response)
+			}
+			if !strings.Contains(response, "query="+wantQuery+" body=") {
+				t.Errorf("the upstream saw query %q, want %q", response, wantQuery)
+			}
+			if !strings.Contains(response, "body="+wantBody+" length=") {
+				t.Errorf("the upstream saw body %q, want %q", response, wantBody)
+			}
+			if want := fmt.Sprintf("length=%d", len(wantBody)); !strings.Contains(response, want) {
+				t.Errorf("the length did not follow the body: %q, want %s", response, want)
+			}
+		})
 	}
 }
 

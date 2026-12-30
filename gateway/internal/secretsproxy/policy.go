@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -98,13 +99,77 @@ func (p places) refusal(grant Grant, host string) string {
 	return ""
 }
 
+// tokenByte reports whether b continues a token. A placeholder matches only as a whole token: the
+// bytes on either side must be absent or outside this set, so a digit placeholder is not found
+// inside a longer number, word or identifier.
+func tokenByte(b byte) bool {
+	return b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_'
+}
+
+// tokenIndexFrom returns the index of the first whole-token occurrence of placeholder in data at or
+// after offset, or -1. Boundaries are checked against all of data, not just the slice from offset:
+// an adjacent replacement must not make the next occurrence look like a new token.
+func tokenIndexFrom(data, placeholder []byte, offset int) int {
+	if len(placeholder) == 0 {
+		return -1
+	}
+	for offset+len(placeholder) <= len(data) {
+		index := bytes.Index(data[offset:], placeholder)
+		if index < 0 {
+			return -1
+		}
+		start := offset + index
+		end := start + len(placeholder)
+		if (start == 0 || !tokenByte(data[start-1])) && (end == len(data) || !tokenByte(data[end])) {
+			return start
+		}
+		offset = start + 1
+	}
+	return -1
+}
+
+func containsToken(data []byte, placeholder string) bool {
+	return tokenIndexFrom(data, []byte(placeholder), 0) >= 0
+}
+
+// replaceToken replaces every whole-token occurrence of placeholder in data in one pass. Bytes
+// inserted for a replacement are not searched again, so a value cannot create another match.
+func replaceToken(data []byte, placeholder, value string) []byte {
+	needle := []byte(placeholder)
+	if len(needle) == 0 {
+		return data
+	}
+	var out []byte
+	written, offset := 0, 0
+	replaced := false
+	for offset+len(needle) <= len(data) {
+		index := tokenIndexFrom(data, needle, offset)
+		if index < 0 {
+			break
+		}
+		out = append(out, data[written:index]...)
+		out = append(out, value...)
+		offset = index + len(needle)
+		written = offset
+		replaced = true
+	}
+	if !replaced {
+		return data
+	}
+	return append(out, data[written:]...)
+}
+
+func replaceTokenString(text, placeholder, value string) string {
+	return string(replaceToken([]byte(text), placeholder, value))
+}
+
 // findPlaces looks for one placeholder in the locations a request has. The proxy's own credential
 // is not one of them (see placeholderInHeader).
 func findPlaces(placeholder string, header http.Header, rawQuery string, body []byte) places {
 	return places{
 		header: placeholderInHeader(header, placeholder),
-		query:  strings.Contains(rawQuery, placeholder),
-		body:   len(body) > 0 && bytes.Contains(body, []byte(placeholder)),
+		query:  containsToken([]byte(rawQuery), placeholder),
+		body:   len(body) > 0 && containsToken(body, placeholder),
 	}
 }
 
@@ -151,7 +216,7 @@ func placeholderInHeader(header http.Header, placeholder string) bool {
 			continue
 		}
 		for _, value := range values {
-			if strings.Contains(value, placeholder) {
+			if containsToken([]byte(value), placeholder) {
 				return true
 			}
 		}
@@ -159,18 +224,28 @@ func placeholderInHeader(header http.Header, placeholder string) bool {
 	return false
 }
 
-// rewrite replaces every granted placeholder in the locations each grant enables. It is called
-// only after decide has accepted the request, so every placeholder here is one that may move.
+// rewrite replaces every whole-token occurrence of each granted placeholder in the locations the
+// grant enables. It is called only after decide has accepted the request, so every placeholder here
+// is one that may move. Grants are ordered longest placeholder first as a safety belt: validation
+// elsewhere forbids one placeholder containing another, but if that invariant is broken the longer
+// literal must win rather than being partly rewritten.
 func rewrite(header http.Header, rawQuery *string, body *[]byte, grants []Grant) {
-	for _, grant := range grants {
+	ordered := append([]Grant(nil), grants...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return len(ordered[i].Placeholder) > len(ordered[j].Placeholder)
+	})
+	for _, grant := range ordered {
+		if grant.Placeholder == "" {
+			continue
+		}
 		if grant.Headers {
 			replaceInHeader(header, grant)
 		}
 		if grant.Query && rawQuery != nil {
-			*rawQuery = strings.ReplaceAll(*rawQuery, grant.Placeholder, grant.Value)
+			*rawQuery = replaceTokenString(*rawQuery, grant.Placeholder, grant.Value)
 		}
 		if grant.Body && body != nil {
-			*body = bytes.ReplaceAll(*body, []byte(grant.Placeholder), []byte(grant.Value))
+			*body = replaceToken(*body, grant.Placeholder, grant.Value)
 		}
 	}
 }
@@ -183,7 +258,7 @@ func replaceInHeader(header http.Header, grant Grant) {
 			continue
 		}
 		for index, value := range values {
-			values[index] = strings.ReplaceAll(value, grant.Placeholder, grant.Value)
+			values[index] = replaceTokenString(value, grant.Placeholder, grant.Value)
 		}
 	}
 }
