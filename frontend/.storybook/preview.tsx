@@ -8,6 +8,7 @@ import {
 import "../src/styles/tailwind.css";
 import "../src/styles/tokens.css";
 import "../src/styles/app.css";
+import "./storybook.css";
 
 /**
  * The three layout/input/host axes are independent. The toolbar writes one global per axis, and
@@ -92,9 +93,21 @@ const withProductAxes: Decorator = (Story, context) => {
 		installConsoleStory({ globals, frame });
 	}
 	document.documentElement.dataset.theme = globals.theme;
+	const compact = globals.layout === "compact";
 	return (
-		<div key={signature} className="storybook-console-root">
-			<Story />
+		<div
+			key={signature}
+			className={`storybook-console-root${compact ? " storybook-console-root--compact" : ""}`}
+		>
+			{compact ? (
+				<div className="storybook-phone-frame" data-testid="storybook-phone-frame">
+					<div className="storybook-phone-screen">
+						<Story />
+					</div>
+				</div>
+			) : (
+				<Story />
+			)}
 		</div>
 	);
 };

@@ -37,6 +37,14 @@ bridge. The mapping lives in `src/storybook/consoleStory.ts`.
 The axes are independent. A wide tablet is `layout: wide` with `input: touch` and `host: mobile`;
 a compact browser can use `input: mouse` with `host: web`.
 
+## Viewport frame
+
+The `layout` global controls the review frame as well as the shell. `wide` stories fill the
+Storybook preview like the desktop window. `compact` stories render inside a centered phone
+frame with a 360 × 780 CSS px screen (Samsung Galaxy S25) and a rounded border. The frame lives
+in the `preview.tsx` decorator and `.storybook/storybook.css`; it does not change the three
+toolbar axes or the light/dark tokens.
+
 ## Story data
 
 The console stories render the real `App` component with `createPreviewBridge` and data from

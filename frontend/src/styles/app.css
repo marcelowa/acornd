@@ -3735,7 +3735,12 @@ button.chip:hover {
 	white-space: nowrap;
 	min-width: 0;
 }
+.compact .mgw-strip > span:not(.dot):not(.spacer) {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
 .compact .mgw-strip .btn {
+	flex: none;
 	min-height: 36px;
 	padding: 0 10px;
 	font-size: 12px;
