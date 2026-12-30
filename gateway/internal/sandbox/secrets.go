@@ -35,6 +35,7 @@ type Secret struct {
 	Description string
 	Value       string
 	Hosts       []string
+	Placeholder string
 	Headers     bool
 	Query       bool
 	Body        bool

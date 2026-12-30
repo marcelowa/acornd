@@ -30,7 +30,9 @@ type SandboxSecret struct {
 	Status      string   `json:"status,omitempty"`
 	// Placeholder is the literal the guest environment holds on a substitute engine, for
 	// the prompt and the list tool. Empty on an environment engine.
-	Placeholder string `json:"placeholder,omitempty"`
+	Placeholder  string                `json:"placeholder,omitempty"`
+	Substitution protocol.Substitution `json:"substitution"`
+	Format       string                `json:"format,omitempty"`
 }
 
 // pendingSecret is one tool's open request. The worker pointer is the process to answer: a

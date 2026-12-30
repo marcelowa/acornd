@@ -123,6 +123,10 @@ export type Command =
 			cancelled?: boolean;
 			secretScope?: "global" | "workspace";
 			restartRequired?: boolean;
+			restartKind?: "worker" | "sandbox";
+			substitution?: Substitution;
+			placeholder?: string;
+			format?: string;
 			reason?: string;
 	  }
 	| {
@@ -175,6 +179,12 @@ export interface DescribeData {
 	};
 }
 
+export interface Substitution {
+	headers: boolean;
+	query: boolean;
+	body: boolean;
+}
+
 /** A secret as the agent may know it: name, description, and delivery. Never a value. */
 export interface SecretInfo {
 	name: string;
@@ -183,8 +193,11 @@ export interface SecretInfo {
 	hosts?: string[];
 	delivery?: string;
 	status?: string;
-	/** The literal the guest environment holds on a substitute engine; empty for env. */
+	/** Present for substitute delivery; omitted on an environment engine. */
+	substitution?: Substitution;
+	/** The effective literal for a substitute engine; empty for env. */
 	placeholder?: string;
+	format?: string;
 }
 
 /** One conversation as the UI lists it. The id is the harness's own, stringified. */
@@ -270,6 +283,9 @@ export type Frame =
 			name: string;
 			description?: string;
 			hosts?: string[];
+			substitution?: Substitution;
+			placeholder?: string;
+			format?: string;
 	  }
 	| { type: "secret_list"; id: string; conversationId: string }
 	| { type: "sandbox_wake"; id: string };

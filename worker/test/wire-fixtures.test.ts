@@ -79,7 +79,9 @@ const secret: Keys<SecretInfo> = {
 	hosts: "optional",
 	delivery: "optional",
 	status: "optional",
+	substitution: "optional",
 	placeholder: "optional",
+	format: "optional",
 };
 
 type CommandOf<K extends Command["type"]> = Extract<Command, { type: K }>;
@@ -175,6 +177,10 @@ const commandShapes: { [K in Command["type"]]: Keys<CommandOf<K>> } = {
 		cancelled: "optional",
 		secretScope: "optional",
 		restartRequired: "optional",
+		restartKind: "optional",
+		substitution: "optional",
+		placeholder: "optional",
+		format: "optional",
 		reason: "optional",
 	},
 	secret_list_answer: {
@@ -259,6 +265,9 @@ const frameShapes = {
 		name: "required",
 		description: "optional",
 		hosts: "optional",
+		substitution: "optional",
+		placeholder: "optional",
+		format: "optional",
 	} satisfies Keys<FrameOf<"secret_request">>,
 	secret_list: { type: "required", id: "required", conversationId: "required" } satisfies Keys<
 		FrameOf<"secret_list">

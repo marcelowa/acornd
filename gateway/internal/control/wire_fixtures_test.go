@@ -53,7 +53,10 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 	}
 	secrets := []protocol.SecretInfo{{
 		Name: "GITHUB_TOKEN", Description: "for gh", Scope: "workspace", Hosts: []string{"github.com"},
-		Delivery: "substitute", Status: "ok", Placeholder: "ph_123",
+		Delivery: "substitute", Status: "ok",
+		Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
+		Placeholder:  "ph_123",
+		Format:       "9-digit ID number",
 	}}
 	c := func(kind string) protocol.Command { return protocol.Command{ID: "c1", Type: kind} }
 	with := func(kind string, set func(*protocol.Command)) protocol.Command {
@@ -121,6 +124,10 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 		x.Cancelled = true
 		x.SecretScope = "workspace"
 		x.RestartRequired = true
+		x.RestartKind = "worker"
+		x.Substitution = &protocol.Substitution{Headers: true, Query: true, Body: false}
+		x.Placeholder = "123456789"
+		x.Format = "9-digit ID number"
 		x.Reason = "declined"
 	})
 	commands["secret_list_answer"] = with("secret_list_answer", func(x *protocol.Command) {
@@ -156,13 +163,25 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 			Type: "view", ConversationID: "7", Seq: 3, Value: raw(`{"entries":[]}`), Pages: true,
 			Acornd: raw(`{"senders":{"8":{"conversationId":"8","name":"helper","kind":"ask"}}}`),
 		},
-		"submission":     {Type: "submission", ConversationID: "7", SubmissionID: "u1", Status: "accepted"},
-		"secret_request": {Type: "secret_request", ID: "f1", ConversationID: "7", Name: "TOKEN", Description: "for gh", Hosts: []string{"github.com"}},
-		"secret_list":    {Type: "secret_list", ID: "f2", ConversationID: "7"},
-		"sandbox_wake":   {Type: "sandbox_wake", ID: "f3"},
+		"submission": {Type: "submission", ConversationID: "7", SubmissionID: "u1", Status: "accepted"},
+		"secret_request": {
+			Type: "secret_request", ID: "f1", ConversationID: "7", Name: "TOKEN", Description: "for gh", Hosts: []string{"github.com"},
+			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
+			Placeholder:  "ph_123",
+			Format:       "9-digit ID number",
+		},
+		"secret_list":  {Type: "secret_list", ID: "f2", ConversationID: "7"},
+		"sandbox_wake": {Type: "sandbox_wake", ID: "f3"},
 		"secret_event": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
 			Kind: "request", RequestID: "s1", ConversationID: "7", Name: "TOKEN", Description: "for gh",
-			Hosts: []string{"github.com"}, Scope: "workspace", RestartRequired: true, Reason: "declined",
+			Hosts: []string{"github.com"}, Scope: "workspace",
+			Substitution:    &protocol.Substitution{Headers: true, Query: false, Body: true},
+			Placeholder:     "ph_123",
+			Format:          "9-digit ID number",
+			Existing:        true,
+			RestartRequired: true,
+			RestartKind:     "worker",
+			Reason:          "declined",
 		}},
 		"auth_prompt": auth(protocol.AuthEvent{
 			Kind: "prompt", PromptID: "p1", PromptType: "select", Message: "Pick one", Placeholder: "code",
@@ -227,6 +246,8 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 			Secrets: []SandboxSecret{{
 				Name: "TOKEN", Description: "d", Scope: "workspace", Hosts: []string{"github.com"},
 				Delivery: "substitute", Status: "ok", Placeholder: "ph",
+				Substitution: protocol.Substitution{Headers: true, Query: false, Body: true},
+				Format:       "9-digit ID number",
 			}},
 			SecretsRestart: true, SecretsProblem: "locked",
 		},

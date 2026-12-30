@@ -266,10 +266,14 @@ export interface SecretAnswerInput {
 	description: string;
 	hosts: string[];
 	scope: "workspace" | "global";
+	substitution: { headers: boolean; query: boolean; body: boolean };
+	placeholder?: string | undefined;
+	format?: string | undefined;
 }
 
 export interface SecretAnswerResult {
 	restartRequired?: boolean | undefined;
+	restartKind?: "worker" | "sandbox" | undefined;
 }
 
 export interface DraftAttachment {
@@ -370,6 +374,8 @@ export interface SecretMeta {
 	workspace?: string | undefined;
 	hosts?: string[] | undefined;
 	substitution?: { headers: boolean; query: boolean; body: boolean } | undefined;
+	placeholder?: string | undefined;
+	format?: string | undefined;
 	allowEnv: boolean;
 	rotatedAt: string;
 	overrides?: boolean | undefined;
@@ -392,6 +398,8 @@ export interface SecretWrite {
 	substitution?:
 		| { headers?: boolean | undefined; query?: boolean | undefined; body?: boolean | undefined }
 		| undefined;
+	placeholder?: string | undefined;
+	format?: string | undefined;
 	allowEnv?: boolean | undefined;
 }
 
