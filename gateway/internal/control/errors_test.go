@@ -390,7 +390,7 @@ func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
 	if env := workerEnv(nil, delivered); len(env) != 0 {
 		t.Errorf("with no engine there is nowhere to put a value, got %v", env)
 	}
-	args := secretArgs(sandbox.DeliverySubstitute, delivered)
+	args := secretArgsWithFormats(sandbox.DeliverySubstitute, delivered, nil)
 	if len(args) != 2 || args[0] != "--secrets" {
 		t.Fatalf("args = %v", args)
 	}
@@ -403,7 +403,7 @@ func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
 
 	// An environment engine hands the value over in the process environment, and says so in the
 	// metadata so the interface can warn that the guest can read it.
-	args = secretArgs(sandbox.DeliveryEnvironment, delivered)
+	args = secretArgsWithFormats(sandbox.DeliveryEnvironment, delivered, nil)
 	if !strings.Contains(args[1], `"delivery":"environment"`) {
 		t.Errorf("the metadata should name the delivery: %s", args[1])
 	}
@@ -413,7 +413,7 @@ func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
 
 	// Nothing to deliver is no argument at all, rather than an empty list the worker has to
 	// interpret.
-	if args := secretArgs(sandbox.DeliverySubstitute, nil); args != nil {
+	if args := secretArgsWithFormats(sandbox.DeliverySubstitute, nil, nil); args != nil {
 		t.Errorf("no secrets, no arguments: %v", args)
 	}
 }

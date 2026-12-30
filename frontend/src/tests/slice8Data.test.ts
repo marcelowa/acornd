@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { SecretMeta } from "../bridge";
 import { createPreviewBridge } from "../bridgePreview";
 import {
 	formatBytes,
@@ -16,7 +15,6 @@ import {
 	parseUpdateStatus,
 	parseWorkspacesListing,
 	parseWorkspaceSupportPreview,
-	secretDelivery,
 	workspaceSlug,
 } from "../slice8Data";
 
@@ -332,6 +330,8 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 					scope: "global",
 					hosts: ["api.github.com"],
 					substitution: { headers: false, query: false, body: false },
+					placeholder: "123456789",
+					format: "9-digit ID number",
 					allowEnv: true,
 					rotatedAt: "2026-12-10T09:00:00Z",
 					overridden: true,
@@ -367,6 +367,8 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 		expect(parsed.global[0]).toMatchObject({
 			name: "GITHUB_TOKEN",
 			hosts: ["api.github.com"],
+			placeholder: "123456789",
+			format: "9-digit ID number",
 			allowEnv: true,
 			overridden: true,
 			overrides: false,
@@ -485,35 +487,6 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 });
 
 describe("slice 8 helpers", () => {
-	it("chooses secret delivery from substitution locations", () => {
-		const base: SecretMeta = {
-			name: "TOKEN",
-			description: "token",
-			scope: "global",
-			allowEnv: true,
-			rotatedAt: "2026-12-10T09:00:00Z",
-		};
-		expect(secretDelivery(base)).toBe("env");
-		expect(
-			secretDelivery({
-				...base,
-				substitution: { headers: false, query: false, body: false },
-			}),
-		).toBe("env");
-		expect(
-			secretDelivery({
-				...base,
-				substitution: { headers: false, query: true, body: false },
-			}),
-		).toBe("substitute");
-		expect(
-			secretDelivery({
-				...base,
-				substitution: { headers: true, query: false, body: false },
-			}),
-		).toBe("substitute");
-	});
-
 	it("formats bytes, currency, clock, relative time and workspace slugs", () => {
 		expect(formatBytes(0)).toBe("0 B");
 		expect(formatBytes(999)).toBe("999 B");

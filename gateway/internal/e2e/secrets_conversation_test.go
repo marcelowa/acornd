@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,19 +35,16 @@ func TestTheConversationAsksForASecretWithoutShowingItsValue(t *testing.T) {
 	c := s.client()
 	root := c.waitForConversation("personal")
 
-	requests := make(chan string, 1)
-	go func() { requests <- c.waitForSecretRequest("personal", root) }()
-	time.Sleep(200 * time.Millisecond)
-	c.prompt("personal", root, "ask for the card token")
-
-	var requestID string
-	select {
-	case requestID = <-requests:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the secret request never reached the stream")
+	event := c.awaitSecretEvent("personal", root, "ask for the card token")
+	requestID := event.RequestID
+	if event.Existing {
+		t.Error("a new request should not say it is an existing secret")
 	}
-	if requestID == "" {
-		t.Fatal("the secret request had no id")
+	if event.Substitution == nil || !event.Substitution.Headers || event.Substitution.Query || event.Substitution.Body {
+		t.Errorf("a request with no locations should default to headers, got %+v", event.Substitution)
+	}
+	if event.Placeholder != "$MSB_CARD_TOKEN" || event.Format != "" {
+		t.Errorf("a request with no placeholder should carry the default and no format, got %q / %q", event.Placeholder, event.Format)
 	}
 
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, requestID)
@@ -155,17 +154,8 @@ func TestACardRefusesASecretWithoutHosts(t *testing.T) {
 	}))
 	c := s.client()
 	root := c.waitForConversation("personal")
-	requests := make(chan string, 1)
-	go func() { requests <- c.waitForSecretRequest("personal", root) }()
-	time.Sleep(200 * time.Millisecond)
-	c.prompt("personal", root, "ask for a hostless token")
-	var requestID string
-	select {
-	case requestID = <-requests:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the hostless request never reached the stream")
-	}
-	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, requestID)
+	event := c.awaitSecretEvent("personal", root, "ask for a hostless token")
+	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, event.RequestID)
 	status, body := c.do(http.MethodPost, path, map[string]any{
 		"value":       "hostless-value",
 		"description": "a token with nowhere to go",
@@ -211,9 +201,360 @@ func TestTheConversationListsNoSecrets(t *testing.T) {
 	}
 }
 
+// A shaped request carries its locations, placeholder and format through the worker frame and
+// the stream event to the card. The card's edited answer becomes the stored metadata and the
+// final tool answer and list both report it. A second request for the same secret with no
+// fields keeps the stored metadata and, with a blank value, the stored value.
+func TestTheConversationCarriesTheSecretRequestShapeAndKeepsStoredValues(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	const value = "shaped-card-value-that-must-not-be-shown"
+	s := start(t, withScript(
+		scriptRule{
+			Match: "ask for the shaped card token",
+			Tools: []scriptTool{{
+				Name: "secret",
+				Args: map[string]any{
+					"action":       "request",
+					"name":         "SHAPED_TOKEN",
+					"description":  "a shaped card token",
+					"hosts":        []string{"api.example.com"},
+					"substitution": map[string]bool{"headers": true, "query": true, "body": false},
+					"placeholder":  "123456789",
+					"format":       "9-digit ID number",
+				},
+			}},
+			Reply: "the shaped card finished",
+		},
+		scriptRule{
+			Match: "list the shaped token",
+			Tools: []scriptTool{{Name: "secret", Args: map[string]any{"action": "list"}}},
+			Reply: "the shaped token was listed",
+		},
+		scriptRule{
+			Match: "ask again for the shaped token",
+			Tools: []scriptTool{{
+				Name: "secret",
+				Args: map[string]any{"action": "request", "name": "SHAPED_TOKEN"},
+			}},
+			Reply: "the shaped card adjusted",
+		},
+	))
+	c := s.client()
+	root := c.waitForConversation("personal")
+
+	event := c.awaitSecretEvent("personal", root, "ask for the shaped card token")
+	assertShapedRequestEvent(t, event)
+
+	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, event.RequestID)
+	answerShapedCard(t, c, path, value)
+	finished := c.waitForText("personal", root, "the shaped card finished")
+	assertShapedCardFinished(t, finished, value)
+
+	c.prompt("personal", root, "list the shaped token")
+	listed := c.waitForText("personal", root, "the shaped token was listed")
+	assertShapedListed(t, listed, value)
+
+	vaultPath := assertShapedSecretStored(t, c, s.DataDir, value)
+
+	existing := c.awaitSecretEvent("personal", root, "ask again for the shaped token")
+	assertExistingShapedRequest(t, existing)
+
+	existingPath := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, existing.RequestID)
+	answerExistingShapedCard(t, c, existingPath, value)
+	assertShapedValueKept(t, vaultPath, value)
+	adjusted := c.waitForText("personal", root, "the shaped card adjusted")
+	if strings.Contains(adjusted.all(), value) {
+		t.Fatalf("the existing card's value reached the transcript:\n%s", adjusted.all())
+	}
+	assertNoValueInStateOrLogs(t, s, c, value)
+}
+
+// The worker refuses a request with every location off before it emits a frame, so no card
+// ever opens and the model gets the readable tool result instead.
+func TestASecretRequestWithNoSubstitutionLocationIsRefusedBeforeACard(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	s := start(t, withScript(scriptRule{
+		Match: "ask for an all-off token",
+		Tools: []scriptTool{{
+			Name: "secret",
+			Args: map[string]any{
+				"action":       "request",
+				"name":         "ALL_OFF_TOKEN",
+				"description":  "a token with every location off",
+				"hosts":        []string{"api.example.com"},
+				"substitution": map[string]bool{"headers": false, "query": false, "body": false},
+			},
+		}},
+		Reply: "the all-off request finished",
+	}))
+	c := s.client()
+	root := c.waitForConversation("personal")
+	c.prompt("personal", root, "ask for an all-off token")
+	view := c.waitForText("personal", root, "the all-off request finished")
+	result := view.lastToolResult()
+	if !strings.Contains(result, "at least one substitution location") {
+		t.Fatalf("an all-off request should be refused in the tool result:\n%s", result)
+	}
+	status, body := c.do(http.MethodGet, "/api/workspaces/personal/secrets", nil)
+	if status != http.StatusOK {
+		t.Fatalf("read workspace secrets: %d %s", status, body)
+	}
+	if strings.Contains(string(body), "ALL_OFF_TOKEN") {
+		t.Fatalf("an all-off request must not be stored:\n%s", body)
+	}
+}
+
+func assertShapedRequestEvent(t *testing.T, event secretEvent) {
+	t.Helper()
+	if event.RequestID == "" || event.Name != "SHAPED_TOKEN" {
+		t.Fatalf("unexpected request event: %+v", event)
+	}
+	if event.Existing {
+		t.Error("the first request should not say it is an existing secret")
+	}
+	if event.Description != "a shaped card token" || len(event.Hosts) != 1 || event.Hosts[0] != "api.example.com" {
+		t.Errorf("request description/hosts = %q / %v", event.Description, event.Hosts)
+	}
+	if event.Substitution == nil || !event.Substitution.Headers || !event.Substitution.Query || event.Substitution.Body {
+		t.Errorf("request substitution = %+v", event.Substitution)
+	}
+	if event.Placeholder != "123456789" || event.Format != "9-digit ID number" {
+		t.Errorf("request placeholder/format = %q / %q", event.Placeholder, event.Format)
+	}
+}
+
+func answerShapedCard(t *testing.T, c *client, path, value string) {
+	t.Helper()
+	// All-off is refused at the HTTP boundary and leaves the card waiting.
+	status, body := c.do(http.MethodPost, path, map[string]any{
+		"value":        value,
+		"description":  "an edited shaped token",
+		"hosts":        []string{"api.example.com"},
+		"scope":        "workspace",
+		"substitution": map[string]bool{"headers": false, "query": false, "body": false},
+	})
+	if status != http.StatusBadRequest || !strings.Contains(string(body), "substitution") {
+		t.Fatalf("all-off answer = %d %s, want a readable 400", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("the all-off refusal leaked the value: %s", body)
+	}
+
+	// The card's edited answer stores the final locations, placeholder and format.
+	status, body = c.do(http.MethodPost, path, map[string]any{
+		"value":        value,
+		"description":  "an edited shaped token",
+		"hosts":        []string{"api.example.com"},
+		"scope":        "workspace",
+		"substitution": map[string]bool{"headers": false, "query": false, "body": true},
+		"placeholder":  "555000111",
+		"format":       "  customer number  ",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("answer the shaped card: %d %s", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("the answer response leaked the value: %s", body)
+	}
+	var answer struct {
+		Secret          vaultMeta `json:"secret"`
+		RestartRequired bool      `json:"restartRequired"`
+		RestartKind     string    `json:"restartKind"`
+	}
+	decodeInto(t, "shaped answer", body, &answer)
+	if answer.Secret.Placeholder != "555000111" || answer.Secret.Format != "customer number" {
+		t.Errorf("stored placeholder/format = %q / %q", answer.Secret.Placeholder, answer.Secret.Format)
+	}
+	if answer.Secret.Substitution.Headers || answer.Secret.Substitution.Query || !answer.Secret.Substitution.Body {
+		t.Errorf("stored substitution = %+v", answer.Secret.Substitution)
+	}
+	if answer.RestartKind != "" && answer.RestartKind != "worker" && answer.RestartKind != "sandbox" {
+		t.Errorf("restart kind = %q, want worker, sandbox or empty", answer.RestartKind)
+	}
+}
+
+func assertShapedCardFinished(t *testing.T, finished view, value string) {
+	t.Helper()
+	if strings.Contains(finished.all(), value) {
+		t.Fatalf("the card value reached the transcript:\n%s", finished.all())
+	}
+	toolResult := finished.lastToolResult()
+	for _, want := range []string{"substitutes in body", "placeholder 555000111", "format customer number"} {
+		if !strings.Contains(toolResult, want) {
+			t.Errorf("the tool answer should report %q:\n%s", want, toolResult)
+		}
+	}
+	if strings.Contains(toolResult, "substitutes in headers") {
+		t.Errorf("the tool answer should report the final body-only locations:\n%s", toolResult)
+	}
+}
+
+func assertShapedListed(t *testing.T, listed view, value string) {
+	t.Helper()
+	if strings.Contains(listed.all(), value) {
+		t.Fatalf("the list leaked the value into the transcript:\n%s", listed.all())
+	}
+	listResult := listed.lastToolResult()
+	for _, want := range []string{
+		"SHAPED_TOKEN", "substitutes in body", "placeholder 555000111", `format hint "customer number"`,
+	} {
+		if !strings.Contains(listResult, want) {
+			t.Errorf("the list should report %q:\n%s", want, listResult)
+		}
+	}
+}
+
+func assertShapedSecretStored(t *testing.T, c *client, dataDir, value string) string {
+	t.Helper()
+	status, body := c.do(http.MethodGet, "/api/workspaces/personal/secrets", nil)
+	if status != http.StatusOK {
+		t.Fatalf("read workspace secrets: %d %s", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("the secrets API returned the value:\n%s", body)
+	}
+	var view vaultWorkspace
+	decodeInto(t, "workspace secrets", body, &view)
+	found := false
+	for _, secret := range view.Own {
+		if secret.Name == "SHAPED_TOKEN" {
+			found = true
+			if secret.Placeholder != "555000111" || secret.Format != "customer number" ||
+				!secret.Substitution.Body || secret.Substitution.Headers || secret.Substitution.Query {
+				t.Errorf("workspace API metadata = %+v", secret)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the shaped secret should be stored: %+v", view.Own)
+	}
+	return filepath.Join(dataDir, "secrets.json")
+}
+
+func assertExistingShapedRequest(t *testing.T, existing secretEvent) {
+	t.Helper()
+	if existing.RequestID == "" {
+		t.Fatal("the existing-secret request had no id")
+	}
+	if !existing.Existing {
+		t.Error("a request for a stored name should say it is an existing secret")
+	}
+	if existing.Description != "an edited shaped token" || len(existing.Hosts) != 1 || existing.Hosts[0] != "api.example.com" {
+		t.Errorf("existing description/hosts = %q / %v", existing.Description, existing.Hosts)
+	}
+	if existing.Substitution == nil || existing.Substitution.Headers ||
+		existing.Substitution.Query || !existing.Substitution.Body {
+		t.Errorf("existing substitution = %+v", existing.Substitution)
+	}
+	if existing.Placeholder != "555000111" || existing.Format != "customer number" {
+		t.Errorf("existing placeholder/format = %q / %q", existing.Placeholder, existing.Format)
+	}
+}
+
+func answerExistingShapedCard(t *testing.T, c *client, path, value string) {
+	t.Helper()
+	status, body := c.do(http.MethodPost, path, map[string]any{"value": "", "scope": "workspace"})
+	if status != http.StatusOK {
+		t.Fatalf("answer the existing card with a blank value: %d %s", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("the metadata-only answer leaked the value: %s", body)
+	}
+	var kept struct {
+		Secret vaultMeta `json:"secret"`
+	}
+	decodeInto(t, "existing answer", body, &kept)
+	if kept.Secret.Placeholder != "555000111" || kept.Secret.Format != "customer number" ||
+		kept.Secret.Substitution.Headers || kept.Secret.Substitution.Query || !kept.Secret.Substitution.Body {
+		t.Errorf("existing answer changed metadata: %+v", kept.Secret)
+	}
+	if kept.Secret.Description != "an edited shaped token" || len(kept.Secret.Hosts) != 1 {
+		t.Errorf("existing answer lost description/hosts: %+v", kept.Secret)
+	}
+}
+
+func assertShapedValueKept(t *testing.T, vaultPath, value string) {
+	t.Helper()
+	after, err := os.ReadFile(vaultPath)
+	if err != nil {
+		t.Fatalf("read the vault after the metadata-only answer: %v", err)
+	}
+	if !strings.Contains(string(after), value) {
+		t.Error("a blank value on an existing secret should keep the stored value")
+	}
+}
+
+func assertNoValueInStateOrLogs(t *testing.T, s *system, c *client, value string) {
+	t.Helper()
+	status, body := c.do(http.MethodGet, "/api/workspaces/personal/state", nil)
+	if status != http.StatusOK {
+		t.Fatalf("read state: %d %s", status, body)
+	}
+	if strings.Contains(string(body), value) {
+		t.Fatalf("state returned the value:\n%s", body)
+	}
+	if strings.Contains(s.logs.String(), value) {
+		t.Fatalf("the gateway log carried the value:\n%s", s.logs.String())
+	}
+}
+
+// secretEvent is the subset of the wire's secret event these e2e tests assert. It is local so
+// the test package keeps its import boundary (arch.AllowedInTests) without a new edge.
+type secretEvent struct {
+	Kind            string              `json:"kind"`
+	RequestID       string              `json:"requestId"`
+	ConversationID  string              `json:"conversationId,omitempty"`
+	Name            string              `json:"name,omitempty"`
+	Description     string              `json:"description,omitempty"`
+	Hosts           []string            `json:"hosts,omitempty"`
+	Scope           string              `json:"scope,omitempty"`
+	Substitution    *secretSubstitution `json:"substitution,omitempty"`
+	Placeholder     string              `json:"placeholder,omitempty"`
+	Format          string              `json:"format,omitempty"`
+	Existing        bool                `json:"existing,omitempty"`
+	RestartRequired bool                `json:"restartRequired,omitempty"`
+	RestartKind     string              `json:"restartKind,omitempty"`
+	Reason          string              `json:"reason,omitempty"`
+}
+
+type secretSubstitution struct {
+	Headers bool `json:"headers"`
+	Query   bool `json:"query"`
+	Body    bool `json:"body"`
+}
+
+// awaitSecretEvent opens a stream, prompts, and returns the card request event the stream
+// carries. It is the test's card: the control only shows the request while someone is watching.
+func (c *client) awaitSecretEvent(workspace, conversation, prompt string) secretEvent {
+	c.t.Helper()
+	requests := make(chan secretEvent, 1)
+	go func() { requests <- c.waitForSecretEvent(workspace, conversation) }()
+	time.Sleep(200 * time.Millisecond)
+	c.prompt(workspace, conversation, prompt)
+	select {
+	case event := <-requests:
+		if event.RequestID == "" {
+			c.t.Fatal("the secret request had no id")
+		}
+		return event
+	case <-time.After(10 * time.Second):
+		c.t.Fatal("the secret request never reached the stream")
+		return secretEvent{}
+	}
+}
+
 // waitForSecretRequest opens a stream and reads until a secret request arrives. It is the
 // test's card: the control only shows the request while someone is watching.
 func (c *client) waitForSecretRequest(workspace, conversation string) string {
+	c.t.Helper()
+	return c.waitForSecretEvent(workspace, conversation).RequestID
+}
+
+// waitForSecretEvent is waitForSecretRequest with the whole card event, so a test can assert
+// every field the interface receives before it answers.
+func (c *client) waitForSecretEvent(workspace, conversation string) secretEvent {
 	c.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -221,12 +562,12 @@ func (c *client) waitForSecretRequest(workspace, conversation string) string {
 		fmt.Sprintf("%s/api/stream?workspace=%s&conversation=%s", c.base, workspace, conversation), nil)
 	if err != nil {
 		c.t.Error(err)
-		return ""
+		return secretEvent{}
 	}
 	response, err := c.stream.Do(request)
 	if err != nil {
 		c.t.Error(err)
-		return ""
+		return secretEvent{}
 	}
 	defer response.Body.Close()
 	scanner := bufio.NewScanner(response.Body)
@@ -237,18 +578,15 @@ func (c *client) waitForSecretRequest(workspace, conversation string) string {
 		}
 		payload := strings.TrimPrefix(line, "data: ")
 		var frame struct {
-			Type   string `json:"type"`
-			Secret *struct {
-				Kind      string `json:"kind"`
-				RequestID string `json:"requestId"`
-			} `json:"secret"`
+			Type   string       `json:"type"`
+			Secret *secretEvent `json:"secret"`
 		}
 		if err := json.Unmarshal([]byte(payload), &frame); err != nil {
 			continue
 		}
 		if frame.Type == "secret" && frame.Secret != nil && frame.Secret.Kind == "request" {
-			return frame.Secret.RequestID
+			return *frame.Secret
 		}
 	}
-	return ""
+	return secretEvent{}
 }

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 )
@@ -57,6 +58,8 @@ type Entry struct {
 	Value        string       `json:"value"`
 	Hosts        []string     `json:"hosts,omitempty"`
 	Substitution Substitution `json:"substitution"`
+	Placeholder  string       `json:"placeholder,omitempty"`
+	Format       string       `json:"format,omitempty"`
 	AllowEnv     bool         `json:"allowEnv"`
 	RotatedAt    time.Time    `json:"rotatedAt"`
 }
@@ -69,6 +72,8 @@ type Meta struct {
 	Workspace    string       `json:"workspace,omitempty"`
 	Hosts        []string     `json:"hosts,omitempty"`
 	Substitution Substitution `json:"substitution"`
+	Placeholder  string       `json:"placeholder,omitempty"`
+	Format       string       `json:"format,omitempty"`
 	AllowEnv     bool         `json:"allowEnv"`
 	RotatedAt    time.Time    `json:"rotatedAt"`
 	// Overrides is true on a workspace entry whose name also exists globally.
@@ -89,9 +94,20 @@ func (e Entry) Meta() Meta {
 		Workspace:    e.Workspace,
 		Hosts:        hosts,
 		Substitution: e.Substitution,
+		Placeholder:  EffectivePlaceholder(e.Name, e.Placeholder),
+		Format:       e.Format,
 		AllowEnv:     e.AllowEnv,
 		RotatedAt:    e.RotatedAt,
 	}
+}
+
+// EffectivePlaceholder is the literal a guest holds for a secret: the stored literal when one was
+// chosen, otherwise the default the engine builds from the name.
+func EffectivePlaceholder(name, stored string) string {
+	if stored != "" {
+		return stored
+	}
+	return "$MSB_" + name
 }
 
 // Resolved is one workspace's view: the global entries, its own, and what the sandbox would
@@ -103,9 +119,10 @@ type Resolved struct {
 	Effective []Meta `json:"effective"`
 }
 
-// Upsert creates a secret or changes one. Empty Description, Value, Hosts, Substitution, or
-// AllowEnv mean "keep what is there" on an update; on a create, Description and Value are
-// required and the omitted fields take their defaults.
+// Upsert creates a secret or changes one. Empty Description or Value, and nil Hosts,
+// Substitution, Placeholder, Format, or AllowEnv mean "keep what is there" on an update; on a
+// create, Description and Value are required and the omitted fields take their defaults. A
+// non-nil placeholder or format pointer replaces the stored value, including "" to clear it.
 type Upsert struct {
 	Name         string
 	Description  string
@@ -114,6 +131,8 @@ type Upsert struct {
 	Value        string
 	Hosts        *[]string
 	Substitution *Substitution
+	Placeholder  *string
+	Format       *string
 	AllowEnv     *bool
 }
 
@@ -274,6 +293,29 @@ func sorted(metas []Meta) []Meta {
 	return metas
 }
 
+// EffectiveEntries selects the entries one workspace receives from a full entry list: every
+// global entry, with a same-named workspace entry winning. It is the same rule Resolve uses,
+// exposed so a caller holding a projected list can apply it before a save.
+func EffectiveEntries(entries []Entry, workspace string) []Entry {
+	resolved := map[string]Entry{}
+	for _, entry := range entries {
+		if entry.Scope == Global {
+			resolved[entry.Name] = entry
+		}
+	}
+	for _, entry := range entries {
+		if entry.Scope == Workspace && entry.Workspace == workspace {
+			resolved[entry.Name] = entry
+		}
+	}
+	out := make([]Entry, 0, len(resolved))
+	for _, entry := range resolved {
+		out = append(out, entry)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 // Resolve returns the entries a sandbox for this workspace receives, values included. It is
 // the one method that hands a value to a caller; everything the API and the model see uses
 // Meta.
@@ -286,23 +328,7 @@ func (s *Store) Resolve(workspace string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolved := map[string]Entry{}
-	for _, entry := range doc.Secrets {
-		if entry.Scope == Global {
-			resolved[entry.Name] = entry
-		}
-	}
-	for _, entry := range doc.Secrets {
-		if entry.Scope == Workspace && entry.Workspace == workspace {
-			resolved[entry.Name] = entry
-		}
-	}
-	entries := make([]Entry, 0, len(resolved))
-	for _, entry := range resolved {
-		entries = append(entries, entry)
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
-	return entries, nil
+	return EffectiveEntries(doc.Secrets, workspace), nil
 }
 
 // Upsert creates or changes an entry and returns its metadata.
@@ -313,29 +339,66 @@ func (s *Store) Upsert(in Upsert) (Meta, error) {
 	}
 	var meta Meta
 	err = s.update(func(doc *document) error {
-		index := find(doc.Secrets, in.Scope, in.Workspace, in.Name)
-		if index < 0 {
-			entry, err := newEntry(in, hosts)
-			if err != nil {
-				return err
-			}
-			doc.Secrets = append(doc.Secrets, entry)
-			meta = entry.Meta()
-			markOverride(doc.Secrets, &meta)
-			return nil
-		}
-		entry, err := patchedEntry(doc.Secrets[index], in, hosts)
-		if err != nil {
-			return err
-		}
-		doc.Secrets[index] = entry
-		meta = entry.Meta()
-		markOverride(doc.Secrets, &meta)
-		return nil
+		var err error
+		meta, err = applyUpsert(doc, in, hosts)
+		return err
 	})
 	if err != nil {
 		return Meta{}, err
 	}
+	return meta, nil
+}
+
+// PreviewEntries validates and applies an Upsert to a copy of the store and returns every
+// entry the file would hold, without writing. It lets the edge check an engine before a save
+// changes the vault.
+func (s *Store) PreviewEntries(in Upsert) ([]Entry, error) {
+	in, hosts, err := normalizeUpsert(in)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := layout.LockShared(s.path)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	doc, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := applyUpsert(&doc, in, hosts); err != nil {
+		return nil, err
+	}
+	return append([]Entry(nil), doc.Secrets...), nil
+}
+
+// applyUpsert changes one document in memory and refuses any placeholder conflict the change
+// would create in an affected effective set.
+func applyUpsert(doc *document, in Upsert, hosts []string) (Meta, error) {
+	index := find(doc.Secrets, in.Scope, in.Workspace, in.Name)
+	candidate := append([]Entry(nil), doc.Secrets...)
+	if index < 0 {
+		entry, err := newEntry(in, hosts)
+		if err != nil {
+			return Meta{}, err
+		}
+		candidate = append(candidate, entry)
+		index = len(candidate) - 1
+	} else {
+		entry, err := patchedEntry(candidate[index], in, hosts)
+		if err != nil {
+			return Meta{}, err
+		}
+		candidate[index] = entry
+	}
+	if err := validateDocumentEffect(candidate, in.Scope, in.Workspace, in.Name); err != nil {
+		return Meta{}, err
+	}
+	doc.Secrets = candidate
+	meta := candidate[index].Meta()
+	markOverride(doc.Secrets, &meta)
 	return meta, nil
 }
 
@@ -350,18 +413,40 @@ func normalizeUpsert(in Upsert) (Upsert, []string, error) {
 		return in, nil, err
 	}
 	in.Workspace = workspace
+	if err := validateUpsertIdentity(in); err != nil {
+		return in, nil, err
+	}
+	if err := validateUpsertText(&in); err != nil {
+		return in, nil, err
+	}
+	return normalizeUpsertHosts(in)
+}
+
+func validateUpsertIdentity(in Upsert) error {
 	if err := validateName(in.Name); err != nil {
-		return in, nil, err
+		return err
 	}
-	if err := validateScope(in.Scope, in.Workspace); err != nil {
-		return in, nil, err
-	}
+	return validateScope(in.Scope, in.Workspace)
+}
+
+func validateUpsertText(in *Upsert) error {
 	if in.Description != "" && len(in.Description) > maxDescBytes {
-		return in, nil, invalidf("description is longer than %d bytes", maxDescBytes)
+		return invalidf("description is longer than %d bytes", maxDescBytes)
 	}
 	if len(in.Value) > maxValueBytes {
-		return in, nil, invalidf("value is longer than %d bytes", maxValueBytes)
+		return invalidf("value is longer than %d bytes", maxValueBytes)
 	}
+	if in.Format != nil {
+		format, err := normalizeFormat(*in.Format)
+		if err != nil {
+			return err
+		}
+		in.Format = &format
+	}
+	return nil
+}
+
+func normalizeUpsertHosts(in Upsert) (Upsert, []string, error) {
 	if in.Hosts == nil {
 		return in, nil, nil
 	}
@@ -400,6 +485,12 @@ func newEntry(in Upsert, hosts []string) (Entry, error) {
 		}
 		entry.Substitution = *in.Substitution
 	}
+	if in.Placeholder != nil {
+		entry.Placeholder = *in.Placeholder
+	}
+	if in.Format != nil {
+		entry.Format = *in.Format
+	}
 	if in.AllowEnv != nil {
 		entry.AllowEnv = *in.AllowEnv
 	}
@@ -425,6 +516,12 @@ func patchedEntry(entry Entry, in Upsert, hosts []string) (Entry, error) {
 			return entry, invalid("a secret needs at least one substitution location")
 		}
 		entry.Substitution = *in.Substitution
+	}
+	if in.Placeholder != nil {
+		entry.Placeholder = *in.Placeholder
+	}
+	if in.Format != nil {
+		entry.Format = *in.Format
 	}
 	if in.AllowEnv != nil {
 		entry.AllowEnv = *in.AllowEnv
@@ -457,9 +554,14 @@ func (s *Store) Rotate(scope Scope, workspace, name, value string) (Meta, error)
 		if index < 0 {
 			return ErrNotFound
 		}
-		doc.Secrets[index].Value = value
-		doc.Secrets[index].RotatedAt = time.Now().UTC()
-		meta = doc.Secrets[index].Meta()
+		candidate := append([]Entry(nil), doc.Secrets...)
+		candidate[index].Value = value
+		candidate[index].RotatedAt = time.Now().UTC()
+		if err := validateDocumentEffect(candidate, scope, workspace, name); err != nil {
+			return err
+		}
+		doc.Secrets = candidate
+		meta = candidate[index].Meta()
 		markOverride(doc.Secrets, &meta)
 		return nil
 	})
@@ -590,10 +692,172 @@ func sortByName(metas []Meta) {
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Name < metas[j].Name })
 }
 
+// normalizeFormat trims a free-form hint and refuses only what cannot be stored as text:
+// NUL, CR, LF, invalid UTF-8, or more than 120 bytes. It never parses the hint.
+func normalizeFormat(raw string) (string, error) {
+	if !utf8.ValidString(raw) {
+		return "", invalid("format hint must be valid UTF-8 text")
+	}
+	if strings.ContainsAny(raw, "\x00\r\n") {
+		return "", invalid("format hint cannot contain NUL, CR, or LF")
+	}
+	format := strings.TrimSpace(raw)
+	if len(format) > maxFormatBytes {
+		return "", invalidf("format hint is longer than %d bytes", maxFormatBytes)
+	}
+	return format, nil
+}
+
+// validatePlaceholder applies the generic safety rules to one effective literal. Format hints
+// are never used here: they do not decide what a valid placeholder is.
+func validatePlaceholder(placeholder string) error {
+	if placeholder == "" {
+		return invalid("a placeholder cannot be empty")
+	}
+	if len(placeholder) > maxPlaceholderBytes {
+		return invalidf("placeholder is longer than %d bytes", maxPlaceholderBytes)
+	}
+	hasAlnum := false
+	for i := 0; i < len(placeholder); i++ {
+		char := placeholder[i]
+		if char < 0x21 || char > 0x7E {
+			return invalid("placeholder must use printable ASCII characters without spaces")
+		}
+		if !placeholderChar(char) {
+			return invalid("placeholder may use only letters, digits, and _ $ . - + @ : / =")
+		}
+		if isASCIIAlnum(char) {
+			hasAlnum = true
+		}
+	}
+	if !hasAlnum {
+		return invalid("placeholder must contain at least one letter or digit")
+	}
+	return nil
+}
+
+func placeholderChar(char byte) bool {
+	return isASCIIAlnum(char) || strings.IndexByte("_$.-+@:/=", char) >= 0
+}
+
+func isASCIIAlnum(char byte) bool {
+	return (char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9')
+}
+
+// validateEffectiveSet checks one workspace's effective secrets: every placeholder is safe,
+// no two placeholders equal or contain each other, and no placeholder appears in any effective
+// value (its own included). The refusal names secret names and never a value.
+func ValidateEffectiveSet(entries []Entry) error {
+	return validateEffectiveSet(entries)
+}
+
+type effectiveSecret struct {
+	name        string
+	placeholder string
+	value       string
+}
+
+func validateEffectiveSet(entries []Entry) error {
+	items := make([]effectiveSecret, 0, len(entries))
+	for _, entry := range entries {
+		placeholder := EffectivePlaceholder(entry.Name, entry.Placeholder)
+		if err := validatePlaceholder(placeholder); err != nil {
+			return invalidf("secret %s: %s", entry.Name, err.Error())
+		}
+		items = append(items, effectiveSecret{name: entry.Name, placeholder: placeholder, value: entry.Value})
+	}
+	if err := uniqueEffectivePlaceholders(items); err != nil {
+		return err
+	}
+	return placeholdersOutsideValues(items)
+}
+
+func uniqueEffectivePlaceholders(items []effectiveSecret) error {
+	for i := range items {
+		for j := i + 1; j < len(items); j++ {
+			a, b := items[i].placeholder, items[j].placeholder
+			if strings.Contains(a, b) || strings.Contains(b, a) {
+				return invalidf("secrets %s and %s have conflicting placeholders: one contains the other", items[i].name, items[j].name)
+			}
+		}
+	}
+	return nil
+}
+
+func placeholdersOutsideValues(items []effectiveSecret) error {
+	for _, item := range items {
+		for _, other := range items {
+			if other.value != "" && strings.Contains(other.value, item.placeholder) {
+				return invalidf("placeholder for %s appears in the value of %s", item.name, other.name)
+			}
+		}
+	}
+	return nil
+}
+
+// validateDocumentEffect checks every effective set that a change to one entry can touch. A
+// workspace change touches that workspace; a global change touches the global-only set and
+// every stored workspace where that global entry is not overridden.
+func validateDocumentEffect(entries []Entry, scope Scope, workspace, name string) error {
+	if scope == Workspace {
+		return validateEffectiveSet(EffectiveEntries(entries, workspace))
+	}
+	globals, workspaces := documentGlobalsAndWorkspaces(entries)
+	sort.Slice(globals, func(i, j int) bool { return globals[i].Name < globals[j].Name })
+	if err := validateEffectiveSet(globals); err != nil {
+		return err
+	}
+	for _, path := range sortedWorkspacePaths(workspaces) {
+		if workspaceOverrides(entries, path, name) {
+			continue
+		}
+		if err := validateEffectiveSet(EffectiveEntries(entries, path)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func documentGlobalsAndWorkspaces(entries []Entry) ([]Entry, map[string]bool) {
+	globals := make([]Entry, 0, len(entries))
+	workspaces := map[string]bool{}
+	for _, entry := range entries {
+		switch entry.Scope {
+		case Global:
+			globals = append(globals, entry)
+		case Workspace:
+			if entry.Workspace != "" {
+				workspaces[entry.Workspace] = true
+			}
+		}
+	}
+	return globals, workspaces
+}
+
+func sortedWorkspacePaths(workspaces map[string]bool) []string {
+	paths := make([]string, 0, len(workspaces))
+	for path := range workspaces {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func workspaceOverrides(entries []Entry, path, name string) bool {
+	for _, entry := range entries {
+		if entry.Scope == Workspace && entry.Workspace == path && entry.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 const (
-	maxNameBytes  = 128
-	maxValueBytes = 64 * 1024
-	maxDescBytes  = 500
+	maxNameBytes        = 128
+	maxValueBytes       = 64 * 1024
+	maxDescBytes        = 500
+	maxPlaceholderBytes = 256
+	maxFormatBytes      = 120
 )
 
 var namePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)

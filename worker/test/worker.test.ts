@@ -53,6 +53,38 @@ async function start(beforeWrite: (frame: Frame) => void = () => undefined): Pro
 					tools: [{ name: "secret", args: { action: "request", name: "API_TOKEN" } }],
 					reply: "SECRET HANDLED",
 				},
+				{
+					match: "need shaped secret",
+					tools: [
+						{
+							name: "secret",
+							args: {
+								action: "request",
+								name: "FORM_ID",
+								description: "the customer id",
+								hosts: ["forms.example.com"],
+								substitution: { query: true },
+								placeholder: "123456789",
+								format: "9-digit ID number",
+							},
+						},
+					],
+					reply: "SHAPED SECRET HANDLED",
+				},
+				{
+					match: "need empty secret",
+					tools: [
+						{
+							name: "secret",
+							args: {
+								action: "request",
+								name: "EMPTY_TOKEN",
+								substitution: { headers: false, query: false, body: false },
+							},
+						},
+					],
+					reply: "EMPTY SECRET REFUSED",
+				},
 			],
 		}),
 	);
@@ -534,12 +566,83 @@ describe("createWorker", () => {
 		if (request.type !== "secret_request") throw new Error("not a secret request");
 		expect(request.name).toBe("API_TOKEN");
 		expect(request.conversationId).toBe(conversationId);
+		// Omitted in the tool call, so control resolves the stored or default locations.
+		expect(request.substitution).toBeUndefined();
+		expect(request.placeholder).toBeUndefined();
+		expect(request.format).toBeUndefined();
 		await own.call({
 			type: "secret_answer",
 			secretRequestId: request.id,
 			secretScope: "workspace",
 		});
-		await transcript(own, conversationId, "Saved to this workspace");
+		await transcript(own, conversationId, "Saved to this workspace.");
+	});
+
+	test("a shaped secret request carries its fields and the answer reports the final saved state", async () => {
+		for (const kind of ["worker", "sandbox"] as const) {
+			const own = await start();
+			const conversationId = await opened(own);
+			const asked = own.wait((frame) => frame.type === "secret_request");
+			await own.call({ type: "prompt", conversationId, text: "need shaped secret" });
+			const request = await asked;
+			if (request.type !== "secret_request") throw new Error("not a secret request");
+			expect(request.name).toBe("FORM_ID");
+			expect(request.description).toBe("the customer id");
+			expect(request.hosts).toEqual(["forms.example.com"]);
+			expect(request.substitution).toEqual({ headers: true, query: true, body: false });
+			expect(request.placeholder).toBe("123456789");
+			expect(request.format).toBe("9-digit ID number");
+
+			await own.call({
+				type: "secret_answer",
+				secretRequestId: request.id,
+				secretScope: "workspace",
+				restartRequired: true,
+				restartKind: kind,
+				substitution: { headers: true, query: false, body: true },
+				placeholder: "987654321",
+				format: "override hint",
+			});
+			const saved = `Saved to this workspace (substitutes in headers, body; placeholder 987654321; format override hint). Stop here; the ${kind} will restart and I will continue automatically.`;
+			const text = await transcript(own, conversationId, "SHAPED SECRET HANDLED");
+			expect(text).toContain(saved);
+			expect(text).not.toContain("recreate");
+		}
+	}, 30_000);
+
+	test("a cancellation or refusal answer reports the reason with no saved or restart text", async () => {
+		const own = await start();
+		const conversationId = await opened(own);
+		const asked = own.wait((frame) => frame.type === "secret_request");
+		await own.call({ type: "prompt", conversationId, text: "need a secret" });
+		const request = await asked;
+		if (request.type !== "secret_request") throw new Error("not a secret request");
+		const reason =
+			"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
+		await own.call({
+			type: "secret_answer",
+			secretRequestId: request.id,
+			cancelled: true,
+			reason,
+		});
+		const text = await transcript(own, conversationId, `Not set: ${reason}`);
+		expect(text).toContain(`Not set: ${reason}`);
+		expect(text).not.toContain("Saved to this workspace");
+		expect(text).not.toContain("will restart");
+		expect(text).not.toContain("recreate");
+	});
+
+	test("an all-off substitution is refused as a tool result without emitting a request frame", async () => {
+		const seen: Frame[] = [];
+		const own = await start((frame) => seen.push(frame));
+		const conversationId = await opened(own);
+		await own.call({ type: "prompt", conversationId, text: "need empty secret" });
+		const text = await transcript(own, conversationId, "at least one substitution location");
+		expect(text).toContain(
+			"A secret needs at least one substitution location: headers, query, or body.",
+		);
+		expect(text).not.toContain("Saved to this workspace");
+		expect(seen.some((frame) => frame.type === "secret_request")).toBe(false);
 	});
 
 	test("a tool that lists secrets sends a secret_list and reports the answer", async () => {
@@ -553,9 +656,22 @@ describe("createWorker", () => {
 		await own.call({
 			type: "secret_list_answer",
 			secretRequestId: request.id,
-			secrets: [{ name: "API_TOKEN", description: "the billing API" }],
+			secrets: [
+				{
+					name: "API_TOKEN",
+					description: "the billing API",
+					hosts: ["api.example.com"],
+					delivery: "substitute",
+					substitution: { headers: true, query: true, body: false },
+					placeholder: "123456789",
+					format: "9-digit ID number",
+				},
+			],
 		});
-		await transcript(own, conversationId, "API_TOKEN: the billing API");
+		const text = await transcript(own, conversationId, "API_TOKEN: the billing API");
+		expect(text).toContain("substitutes in headers, query");
+		expect(text).toContain("placeholder 123456789");
+		expect(text).toContain("9-digit ID number");
 	});
 
 	test("shutdown answers, closes the harness, and exits", async () => {

@@ -3,6 +3,7 @@ import { claimLandedMarks, contextUsedOf } from "../gatewayData";
 import { parseCommands } from "../slashData";
 import { parseSecretEvent, toTranscript, type WireEntry, type WireView } from "../wire";
 import { formatContext, formatTokens } from "../lib/format";
+import frames from "../../../fixtures/wire/frames.json";
 
 describe("transcript parity rules", () => {
 	it("a compaction entry becomes a summary card with the note inside", () => {
@@ -128,6 +129,12 @@ describe("formatting, secrets, commands and context", () => {
 					conversationId: "7",
 					name: "TOKEN",
 					hosts: ["github.com"],
+					substitution: { headers: true, query: false, body: true },
+					placeholder: "123456789",
+					format: "9-digit ID number",
+					existing: true,
+					restartRequired: true,
+					restartKind: "worker",
 				},
 			}),
 		).toEqual({
@@ -136,12 +143,50 @@ describe("formatting, secrets, commands and context", () => {
 			conversationId: "7",
 			name: "TOKEN",
 			hosts: ["github.com"],
+			substitution: { headers: true, query: false, body: true },
+			placeholder: "123456789",
+			format: "9-digit ID number",
+			existing: true,
+			restartRequired: true,
+			restartKind: "worker",
 		});
 		expect(parseSecretEvent({ kind: "resolved", requestId: "s1" })).toEqual({
 			kind: "resolved",
 			requestId: "s1",
 		});
+		expect(
+			parseSecretEvent({ kind: "resolved", requestId: "s1", restartKind: "sandbox" }),
+		).toEqual({
+			kind: "resolved",
+			requestId: "s1",
+			restartKind: "sandbox",
+		});
+		expect(
+			parseSecretEvent({ kind: "resolved", requestId: "s1", restartKind: "recreate" }),
+		).toEqual({
+			kind: "resolved",
+			requestId: "s1",
+		});
 		expect(parseSecretEvent({ kind: "bogus", requestId: "s1" })).toBeUndefined();
+	});
+
+	it("parses the secret event fixture the gateway writes", () => {
+		expect(parseSecretEvent(frames.secret_event)).toEqual({
+			kind: "request",
+			requestId: "s1",
+			conversationId: "7",
+			name: "TOKEN",
+			description: "for gh",
+			hosts: ["github.com"],
+			scope: "workspace",
+			substitution: { headers: true, query: false, body: true },
+			placeholder: "ph_123",
+			format: "9-digit ID number",
+			existing: true,
+			restartRequired: true,
+			restartKind: "worker",
+			reason: "declined",
+		});
 	});
 
 	it("parses slash commands from the gateway", () => {

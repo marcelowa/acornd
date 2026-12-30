@@ -74,7 +74,13 @@ type Command struct {
 	Secrets         []SecretInfo `json:"secrets"`
 	SecretScope     string       `json:"secretScope,omitempty"`
 	RestartRequired bool         `json:"restartRequired,omitempty"`
-	Reason          string       `json:"reason,omitempty"`
+	// RestartKind is "worker" or "sandbox" when the answer needs a restart; a refusal is an
+	// HTTP 400 error, not a kind.
+	RestartKind  string        `json:"restartKind,omitempty"`
+	Substitution *Substitution `json:"substitution,omitempty"`
+	Placeholder  string        `json:"placeholder,omitempty"`
+	Format       string        `json:"format,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
 	// ReplyTo answers a frame that asked control for something. The envelope's ID is the
 	// worker pool's, so the frame's own id travels here.
 	ReplyTo string `json:"replyTo,omitempty"`
@@ -129,6 +135,13 @@ type AuthLink struct {
 	Label string `json:"label,omitempty"`
 }
 
+// Substitution says where a substitute engine may replace the placeholder in a request.
+type Substitution struct {
+	Headers bool `json:"headers"`
+	Query   bool `json:"query"`
+	Body    bool `json:"body"`
+}
+
 // SecretInfo is one secret as the agent may know it: name, description, and how it reaches
 // the sandbox. The value is never in this struct.
 type SecretInfo struct {
@@ -138,23 +151,31 @@ type SecretInfo struct {
 	Hosts       []string `json:"hosts,omitempty"`
 	Delivery    string   `json:"delivery,omitempty"`
 	Status      string   `json:"status,omitempty"`
-	// Placeholder is the literal the guest environment holds for a substitute engine. The
-	// value is never here. Empty for an environment engine, where the variable is the value.
+	// Substitution is present for substitute delivery and omitted on an environment engine.
+	Substitution *Substitution `json:"substitution,omitempty"`
+	// Placeholder is the effective literal for a substitute engine. The value is never here.
+	// Empty for an environment engine, where the variable is the value.
 	Placeholder string `json:"placeholder,omitempty"`
+	Format      string `json:"format,omitempty"`
 }
 
 // SecretEvent is a secret request or its outcome on the stream. It is shown to the user as a
 // card; the value travels from the card to the gateway, never through this struct.
 type SecretEvent struct {
-	Kind            string   `json:"kind"`
-	RequestID       string   `json:"requestId"`
-	ConversationID  string   `json:"conversationId,omitempty"`
-	Name            string   `json:"name,omitempty"`
-	Description     string   `json:"description,omitempty"`
-	Hosts           []string `json:"hosts,omitempty"`
-	Scope           string   `json:"scope,omitempty"`
-	RestartRequired bool     `json:"restartRequired,omitempty"`
-	Reason          string   `json:"reason,omitempty"`
+	Kind            string        `json:"kind"`
+	RequestID       string        `json:"requestId"`
+	ConversationID  string        `json:"conversationId,omitempty"`
+	Name            string        `json:"name,omitempty"`
+	Description     string        `json:"description,omitempty"`
+	Hosts           []string      `json:"hosts,omitempty"`
+	Scope           string        `json:"scope,omitempty"`
+	Substitution    *Substitution `json:"substitution,omitempty"`
+	Placeholder     string        `json:"placeholder,omitempty"`
+	Format          string        `json:"format,omitempty"`
+	Existing        bool          `json:"existing,omitempty"`
+	RestartRequired bool          `json:"restartRequired,omitempty"`
+	RestartKind     string        `json:"restartKind,omitempty"`
+	Reason          string        `json:"reason,omitempty"`
 }
 
 // Frame is an unprompted message from the worker to control.
@@ -178,9 +199,12 @@ type Frame struct {
 	AuthID string          `json:"authId,omitempty"`
 	Event  *AuthEvent      `json:"event,omitempty"`
 	// A tool's secret request: the worker asks; the gateway answers with a command.
-	Name        string   `json:"name,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Hosts       []string `json:"hosts,omitempty"`
+	Name         string        `json:"name,omitempty"`
+	Description  string        `json:"description,omitempty"`
+	Hosts        []string      `json:"hosts,omitempty"`
+	Substitution *Substitution `json:"substitution,omitempty"`
+	Placeholder  string        `json:"placeholder,omitempty"`
+	Format       string        `json:"format,omitempty"`
 	// Secret carries a tool's secret request or its outcome to the interface.
 	Secret *SecretEvent `json:"secret,omitempty"`
 }

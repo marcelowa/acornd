@@ -1,6 +1,7 @@
-import { arr, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { log, type Frame, type SecretInfo } from "./protocol.ts";
+import { log, type Frame, type SecretInfo, type Substitution } from "./protocol.ts";
+import { DEFAULT_SUBSTITUTION, substitutionLabel } from "./secrets.ts";
 
 /**
  * The `secret` tool: what a workspace may use, and the one way a value can reach the vault
@@ -20,6 +21,10 @@ export interface SecretAnswer {
 	cancelled: boolean;
 	scope?: "global" | "workspace" | undefined;
 	restartRequired?: boolean | undefined;
+	restartKind?: "worker" | "sandbox" | undefined;
+	substitution?: Substitution | undefined;
+	placeholder?: string | undefined;
+	format?: string | undefined;
 	reason?: string | undefined;
 }
 
@@ -44,26 +49,54 @@ export function formatList(answer: SecretListAnswer): string {
 			const status = secret.status ? ` — ${secret.status}` : "";
 			const delivery = secret.delivery ? ` (${secret.delivery})` : "";
 			const hosts = secret.hosts?.length ? ` for ${secret.hosts.join(", ")} over HTTPS` : "";
-			const placeholder =
-				secret.delivery === "substitute" && secret.placeholder
-					? `; ${secret.name} holds the literal ${secret.placeholder}`
-					: "";
-			return `- ${secret.name}${description}${status}${delivery}${hosts}${placeholder}`;
+			let substitution = "";
+			let placeholder = "";
+			let format = "";
+			if (secret.delivery === "substitute") {
+				const locations = substitutionLabel(secret.substitution);
+				substitution = locations === "" ? "" : `; substitutes in ${locations}`;
+				placeholder = secret.placeholder ? `; placeholder ${secret.placeholder}` : "";
+				format =
+					secret.format !== undefined && secret.format.trim() !== ""
+						? `; format hint "${secret.format.trim()}"`
+						: "";
+			}
+			return `- ${secret.name}${description}${status}${delivery}${hosts}${substitution}${placeholder}${format}`;
 		}),
 	];
 	return lines.join("\n");
 }
 
-function answerText(answer: SecretAnswer): string {
+/** The `secret request` tool's answer. Exported so its wording is tested without a worker. */
+export function answerText(answer: SecretAnswer): string {
 	if (answer.cancelled) {
 		const reason = answer.reason ? `: ${answer.reason}` : "";
-		return `Not set${reason}.`;
+		const end = answer.reason?.endsWith(".") ? "" : ".";
+		return `Not set${reason}${end}`;
 	}
 	const where = answer.scope === "global" ? "globally" : "to this workspace";
-	const restart = answer.restartRequired
-		? " Stop here; the sandbox will restart and I will continue automatically."
-		: " The running sandbox has it.";
-	return `Saved ${where}.${restart}`;
+	const substitute = answer.substitution !== undefined;
+	const details: string[] = [];
+	if (substitute) {
+		const locations = substitutionLabel(answer.substitution);
+		if (locations !== "") details.push(`substitutes in ${locations}`);
+		if (answer.placeholder !== undefined && answer.placeholder !== "") {
+			details.push(`placeholder ${answer.placeholder}`);
+		}
+		if (answer.format !== undefined && answer.format.trim() !== "") {
+			details.push(`format ${answer.format.trim()}`);
+		}
+	}
+	const summary = details.length > 0 ? ` (${details.join("; ")})` : "";
+	let restart: string;
+	if (answer.restartKind === "worker") {
+		restart = " Stop here; the worker will restart and I will continue automatically.";
+	} else if (answer.restartKind === "sandbox" || answer.restartRequired === true) {
+		restart = " Stop here; the sandbox will restart and I will continue automatically.";
+	} else {
+		restart = substitute ? " The running sandbox has it." : "";
+	}
+	return `Saved ${where}${summary}.${restart}`;
 }
 
 /** What a worker holds of the secret tool. Its requests are its own: two workers share nothing. */
@@ -72,6 +105,27 @@ export interface Secrets {
 	/** Control's answer to a request. Unknown ids are late answers to a dead tool; drop them. */
 	answer(requestId: string, answer: SecretAnswer): void;
 	answerList(requestId: string, answer: SecretListAnswer): void;
+}
+
+function normalizeSubstitution(
+	input:
+		| { headers?: boolean | undefined; query?: boolean | undefined; body?: boolean | undefined }
+		| undefined,
+): Substitution {
+	return {
+		headers: input?.headers ?? DEFAULT_SUBSTITUTION.headers,
+		query: input?.query ?? DEFAULT_SUBSTITUTION.query,
+		body: input?.body ?? DEFAULT_SUBSTITUTION.body,
+	};
+}
+
+interface SecretRequest {
+	name: string;
+	description: string;
+	hosts: readonly string[];
+	substitution?: Substitution | undefined;
+	placeholder: string;
+	format: string;
 }
 
 /** The requests in flight, writing their frames through `write`. */
@@ -99,12 +153,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 		pending.resolve(answer);
 	}
 
-	function askForSecret(
-		conversationId: string,
-		name: string,
-		description: string,
-		hosts: readonly string[],
-	): Promise<SecretAnswer> {
+	function askForSecret(conversationId: string, request: SecretRequest): Promise<SecretAnswer> {
 		const requestId = nextRequestId();
 		return new Promise<SecretAnswer>((resolve) => {
 			answers.set(requestId, { resolve });
@@ -112,9 +161,14 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				type: "secret_request",
 				id: requestId,
 				conversationId,
-				name,
-				description,
-				hosts: [...hosts],
+				name: request.name,
+				description: request.description,
+				hosts: [...request.hosts],
+				...(request.substitution === undefined
+					? {}
+					: { substitution: request.substitution }),
+				...(request.placeholder === "" ? {} : { placeholder: request.placeholder }),
+				...(request.format === "" ? {} : { format: request.format }),
 			});
 		});
 	}
@@ -152,6 +206,46 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 									"Hosts the value may be substituted for, as a suggestion for the card",
 							}),
 						),
+						substitution: opt(
+							obj(
+								{
+									headers: opt(
+										bool({
+											description:
+												"Substitute the placeholder in request headers; defaults to true",
+										}),
+									),
+									query: opt(
+										bool({
+											description:
+												"Substitute the placeholder in the URL query; defaults to false",
+										}),
+									),
+									body: opt(
+										bool({
+											description:
+												"Substitute the placeholder in the request body; defaults to false",
+										}),
+									),
+								},
+								{
+									description:
+										"Where the placeholder may be substituted; at least one location must be true",
+								},
+							),
+						),
+						placeholder: opt(
+							str({
+								description:
+									"Suggested literal placeholder for the guest variable; defaults to $MSB_<NAME>",
+							}),
+						),
+						format: opt(
+							str({
+								description:
+									"Free-form format hint shown to the user as a suggestion; never enforced",
+							}),
+						),
 					}),
 					execute: async (args, api) => {
 						const conversationId = String(api.conversationId);
@@ -172,12 +266,34 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 								],
 							};
 						}
-						const answer = await askForSecret(
-							conversationId,
-							args.name,
-							args.description ?? "",
-							args.hosts ?? [],
-						);
+						// Only an explicit object rides the frame: an omitted one lets control keep the
+						// stored locations for an existing secret and default to headers for a new one.
+						const substitution =
+							args.substitution === undefined
+								? undefined
+								: normalizeSubstitution(args.substitution);
+						const effective = substitution ?? DEFAULT_SUBSTITUTION;
+						if (!effective.headers && !effective.query && !effective.body) {
+							log(
+								`secret request refused: no substitution locations for ${args.name}`,
+							);
+							return {
+								output: [
+									{
+										type: "text" as const,
+										text: "A secret needs at least one substitution location: headers, query, or body.",
+									},
+								],
+							};
+						}
+						const answer = await askForSecret(conversationId, {
+							name: args.name,
+							description: args.description ?? "",
+							hosts: args.hosts ?? [],
+							substitution,
+							placeholder: args.placeholder ?? "",
+							format: (args.format ?? "").trim(),
+						});
 						return {
 							output: [{ type: "text" as const, text: answerText(answer) }],
 						};

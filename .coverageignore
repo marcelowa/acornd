@@ -10,7 +10,6 @@
 
 internal/sandbox/microsandbox/nested_darwin.go -- platform: only compiled on darwin, cannot run on the CI host
 internal/sandbox/microsandbox/nested_other.go -- platform: only compiled off darwin
-internal/sandbox/microsandbox/kvm_other.go -- platform: only compiled off linux
 internal/sandbox/lock_other.go -- platform: only compiled off unix
 internal/sandbox/runtime_other.go -- platform: only compiled off unix
 internal/netns/netns_other.go -- platform: only compiled off linux

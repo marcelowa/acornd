@@ -684,7 +684,9 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			description: "push to the repo and read issues",
 			scope: "global",
 			hosts: ["api.github.com"],
-			substitution: { headers: false, query: false, body: false },
+			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_GITHUB_TOKEN",
+			format: "ghp_ prefix",
 			allowEnv: true,
 			rotatedAt: "2026-12-10T09:00:00Z",
 			overrides: false,
@@ -696,6 +698,8 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			scope: "global",
 			hosts: ["api.openai.com"],
 			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_OPENAI_API_KEY",
+			format: "sk- prefix",
 			allowEnv: false,
 			rotatedAt: "2026-12-08T11:30:00Z",
 			overrides: false,
@@ -710,6 +714,7 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			workspace: defaultSecretWorkspacePath,
 			hosts: ["registry.npmjs.org"],
 			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_NPM_TOKEN",
 			allowEnv: false,
 			rotatedAt: "2026-12-12T15:45:00Z",
 			overrides: false,
@@ -722,7 +727,9 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			description: "push to the repo and read issues",
 			scope: "global",
 			hosts: ["api.github.com"],
-			substitution: { headers: false, query: false, body: false },
+			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_GITHUB_TOKEN",
+			format: "ghp_ prefix",
 			allowEnv: true,
 			rotatedAt: "2026-12-10T09:00:00Z",
 			overrides: false,
@@ -736,6 +743,7 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			workspace: defaultSecretWorkspacePath,
 			hosts: ["registry.npmjs.org"],
 			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_NPM_TOKEN",
 			allowEnv: false,
 			rotatedAt: "2026-12-12T15:45:00Z",
 			overrides: false,
@@ -748,6 +756,8 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			scope: "global",
 			hosts: ["api.openai.com"],
 			substitution: { headers: true, query: false, body: false },
+			placeholder: "$MSB_OPENAI_API_KEY",
+			format: "sk- prefix",
 			allowEnv: false,
 			rotatedAt: "2026-12-08T11:30:00Z",
 			overrides: false,
@@ -3652,6 +3662,16 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 							? clone(existingSubstitution)
 							: { headers: true, query: false, body: false };
 				const descriptionInput = s8Text(input.description);
+				const placeholderInput =
+					typeof input.placeholder === "string" ? input.placeholder : undefined;
+				const formatInput =
+					typeof input.format === "string" ? input.format.trim() : undefined;
+				const storedPlaceholder =
+					placeholderInput !== undefined
+						? placeholderInput
+						: (existing?.placeholder ?? "");
+				const placeholder = storedPlaceholder !== "" ? storedPlaceholder : `$MSB_${name}`;
+				const format = formatInput !== undefined ? formatInput : (existing?.format ?? "");
 				const next: SecretMeta = {
 					name,
 					description:
@@ -3662,6 +3682,8 @@ export function initFakeGateway(config: FakeGatewayConfig): void {
 						? s8Strings(input.hosts)
 						: clone(existing?.hosts ?? []),
 					substitution,
+					placeholder,
+					...(format === "" ? {} : { format }),
 					allowEnv:
 						typeof input.allowEnv === "boolean"
 							? input.allowEnv

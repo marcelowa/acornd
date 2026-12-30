@@ -37,11 +37,10 @@ func TestAnAnswerSaysWhereTheValueGoes(t *testing.T) {
 		t.Errorf("the hosts should be the ones the tool asked for: %v", hosts)
 	}
 
-	// No value is a refusal, because a secret nobody can use is worse than none.
-	if _, _, refusal := answerTarget(noEngine(t), prompt, secretAnswerBody{}); refusal == "" {
-		t.Error("an empty value should be refused")
-	} else if !strings.Contains(refusal, "needs a value") {
-		t.Errorf("answered %q", refusal)
+	// An empty value passes this layer: the vault refuses it only on a create and keeps the
+	// stored value on an update, so an existing secret can be re-asked with metadata only.
+	if _, _, refusal := answerTarget(noEngine(t), prompt, secretAnswerBody{}); refusal != "" {
+		t.Errorf("an empty value belongs to the vault's create/update rule, got %q", refusal)
 	}
 
 	// A scope the wire does not have is refused rather than defaulted: a value that landed in the

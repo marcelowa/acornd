@@ -419,6 +419,8 @@ function parseSecret(raw: unknown): SecretMeta | undefined {
 		workspace: textOf(raw.workspace),
 		hosts: stringList(raw.hosts),
 		substitution,
+		placeholder: textOf(raw.placeholder),
+		format: textOf(raw.format),
 		allowEnv: booleanOf(raw.allowEnv) ?? false,
 		rotatedAt: textOf(raw.rotatedAt) ?? "",
 		overrides: booleanOf(raw.overrides) ?? false,
@@ -561,17 +563,6 @@ export function parseUpdateStatus(raw: unknown): UpdateStatus {
 		runsActive: booleanOf(record.runsActive) ?? false,
 		runs,
 	};
-}
-
-export function secretDelivery(secret: SecretMeta): "substitute" | "env" {
-	const substitution = secret.substitution;
-	if (
-		substitution !== undefined &&
-		(substitution.headers || substitution.query || substitution.body)
-	) {
-		return "substitute";
-	}
-	return "env";
 }
 
 export function formatBytes(size: number): string {

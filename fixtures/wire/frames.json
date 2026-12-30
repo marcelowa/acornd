@@ -113,7 +113,16 @@
 				"github.com"
 			],
 			"scope": "workspace",
+			"substitution": {
+				"headers": true,
+				"query": false,
+				"body": true
+			},
+			"placeholder": "ph_123",
+			"format": "9-digit ID number",
+			"existing": true,
 			"restartRequired": true,
+			"restartKind": "worker",
 			"reason": "declined"
 		}
 	},
@@ -130,7 +139,14 @@
 		"description": "for gh",
 		"hosts": [
 			"github.com"
-		]
+		],
+		"substitution": {
+			"headers": true,
+			"query": false,
+			"body": true
+		},
+		"placeholder": "ph_123",
+		"format": "9-digit ID number"
 	},
 	"submission": {
 		"type": "submission",

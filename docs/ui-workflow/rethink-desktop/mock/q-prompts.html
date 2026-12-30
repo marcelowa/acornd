@@ -10,7 +10,7 @@
 	<body>
 		<div class="cmp fit t-dark" style="gap: 28px; align-items: flex-start" data-crop>
 			<div class="col">
-				<div class="cap"><b>A</b>a run asks for a secret</div>
+				<div class="cap"><b>A</b>a run asks for a token</div>
 				<div class="frame">
 					<div style="padding: 16px; width: 560px">
 						<div class="composer focus">
@@ -21,16 +21,85 @@
 								<div class="spacer" style="flex: 1"></div>
 								<span class="tag">restart required</span>
 							</div>
-							<div style="padding: 0 12px; font-size: 11.5px; color: var(--fg-dim)">push to the repo and read issues &middot; <span class="mono">api.github.com</span></div>
+							<div style="padding: 0 12px; font-size: 11.5px; color: var(--fg-dim)">push to the repo and read issues</div>
 							<div style="padding: 10px 12px 0; display: flex; gap: 8px; align-items: center">
 								<div class="input" style="color: var(--fg)">ghp_&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</div>
-								<div class="seg"><span class="on">This workspace</span><span>Install</span></div>
+								<div class="seg"><span class="on">This workspace</span><span>Every workspace</span></div>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Allowed hosts</span>
+								<div class="input mono" style="height: 24px; font-size: 10.5px">api.github.com</div>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Substitute in</span>
+								<div style="display: flex; align-items: center; gap: 12px">
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" checked style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />headers</label>
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />query</label>
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />body</label>
+								</div>
+							</div>
+							<div style="padding: 6px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Destination</span>
+								<span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">api.github.com &middot; headers</span>
 							</div>
 							<div class="composer-bar" style="padding: 10px 12px 10px">
-								<div class="chip mono">enters the sandbox as env</div>
 								<div class="spacer"></div>
-								<div class="btn">Cancel</div>
-								<div class="btn primary">Save</div>
+								<div class="btn">Not now</div>
+								<div class="btn primary">Save secret</div>
+							</div>
+						</div>
+					</div>
+				</div>
+				<div class="cap"><b>B</b>a site asks for an ID</div>
+				<div class="frame">
+					<div style="padding: 16px; width: 560px">
+						<div class="composer focus">
+							<div style="padding: 11px 12px 4px; display: flex; align-items: center; gap: 9px">
+								<span class="dot run"></span>
+								<div style="font-size: 12.5px; font-weight: 600">Needs a secret</div>
+								<span class="mono" style="font-size: 11px; color: var(--fg)">PORTAL_ID</span>
+								<div class="spacer" style="flex: 1"></div>
+								<span class="tag">restart required</span>
+							</div>
+							<div style="padding: 0 12px; font-size: 11.5px; color: var(--fg-dim)">sign in to the portal</div>
+							<div style="padding: 10px 12px 0; display: flex; gap: 8px; align-items: center">
+								<div class="input" style="color: var(--fg)">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</div>
+								<div class="seg"><span class="on">This workspace</span><span>Every workspace</span></div>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Allowed hosts</span>
+								<div class="input mono" style="height: 24px; font-size: 10.5px">portal.example.org</div>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Substitute in</span>
+								<div style="display: flex; align-items: center; gap: 12px">
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />headers</label>
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />query</label>
+									<label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim)"><input type="checkbox" checked style="accent-color: var(--accent); width: 13px; height: 13px; margin: 0" />body</label>
+								</div>
+							</div>
+							<div class="warn-line" style="padding: 5px 12px 0">
+								<span class="dot warn"></span>
+								<span>Query and body values can appear in upstream logs, browser history, or caches.</span>
+							</div>
+							<div style="padding: 6px 12px 0; display: flex; gap: 8px; align-items: center">
+								<span style="font-size: 10.5px; color: var(--fg-faint); width: 84px; flex: none">Destination</span>
+								<span class="mono" style="font-size: 10.5px; color: var(--fg-dim)">portal.example.org &middot; body</span>
+							</div>
+							<div style="padding: 8px 12px 0; display: flex; gap: 10px">
+								<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+									<span style="font-size: 10.5px; color: var(--fg-faint)">Placeholder <span style="font-weight: 400; margin-left: 4px">suggested</span></span>
+									<div class="input mono" style="height: 24px">123456782</div>
+								</div>
+								<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+									<span style="font-size: 10.5px; color: var(--fg-faint)">Format hint <span style="font-weight: 400; margin-left: 4px">suggested</span></span>
+									<div class="input" style="height: 24px">israeli_id</div>
+								</div>
+							</div>
+							<div class="composer-bar" style="padding: 10px 12px 10px">
+								<div class="spacer"></div>
+								<div class="btn">Not now</div>
+								<div class="btn primary">Save secret</div>
 							</div>
 						</div>
 					</div>
@@ -38,7 +107,7 @@
 			</div>
 
 			<div class="col">
-				<div class="cap"><b>B</b>a provider sign-in</div>
+				<div class="cap"><b>C</b>a provider sign-in</div>
 				<div class="frame">
 					<div style="padding: 16px; width: 560px">
 						<div class="composer focus">

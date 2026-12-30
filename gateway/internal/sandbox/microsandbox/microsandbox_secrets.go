@@ -85,6 +85,7 @@ func mergeEnv(groups ...[]string) []string {
 // never in it.
 type engineSecret struct {
 	EnvVar       string            `json:"env_var"`
+	Placeholder  string            `json:"placeholder"`
 	AllowedHosts []json.RawMessage `json:"allowed_hosts"`
 	Substitution struct {
 		Headers bool `json:"headers"`
@@ -127,6 +128,26 @@ func (m *Microsandbox) inspect(ctx context.Context, name string) (engineInspect,
 	return inspect, nil
 }
 
+// defaultPlaceholder is the literal the engine gives a secret that has no custom one.
+func defaultPlaceholder(name string) string { return "$MSB_" + name }
+
+// effectivePlaceholder is the literal the guest sees for a secret. An empty Placeholder on
+// a Secret means the default $MSB_<name>; an empty engine field means the same default, so
+// an old sandbox config compares equal only when it really uses the default.
+func effectivePlaceholder(secret sandbox.Secret) string {
+	if secret.Placeholder != "" {
+		return secret.Placeholder
+	}
+	return defaultPlaceholder(secret.Name)
+}
+
+func enginePlaceholder(secret engineSecret) string {
+	if secret.Placeholder != "" {
+		return secret.Placeholder
+	}
+	return defaultPlaceholder(secret.EnvVar)
+}
+
 // sameSecretPolicy compares the engine's entries to the desired ones by the fields the
 // engine stores. Values are absent on purpose: a rotation cannot be seen here, only assumed
 // when the policy matches and the engine accepted the live change.
@@ -144,6 +165,9 @@ func sameSecretPolicy(current []engineSecret, desired []sandbox.Secret) bool {
 		if !ok {
 			return false
 		}
+		if enginePlaceholder(have) != effectivePlaceholder(secret) {
+			return false
+		}
 		if have.Substitution.Headers != secret.Headers ||
 			have.Substitution.Query != secret.Query ||
 			have.Substitution.Body != secret.Body {
@@ -154,6 +178,41 @@ func sameSecretPolicy(current []engineSecret, desired []sandbox.Secret) bool {
 		}
 	}
 	return true
+}
+
+// placeholderChange reports whether desired asks the engine for a different placeholder on
+// an existing sandbox. A new name with the default placeholder is not a change: the CLI's
+// modify creates it with that default. A new custom placeholder, a changed placeholder, or
+// clearing a custom placeholder back to the default all need the supported placeholder path.
+func placeholderChange(current []engineSecret, desired []sandbox.Secret) bool {
+	byName := make(map[string]engineSecret, len(current))
+	for _, secret := range current {
+		byName[secret.EnvVar] = secret
+	}
+	for _, secret := range substitutedSecrets(desired) {
+		want := effectivePlaceholder(secret)
+		have, ok := byName[secret.Name]
+		if !ok {
+			if want != defaultPlaceholder(secret.Name) {
+				return true
+			}
+			continue
+		}
+		if enginePlaceholder(have) != want {
+			return true
+		}
+	}
+	return false
+}
+
+// placeholderUpdater is a supported engine/SDK path for changing placeholders on an
+// existing sandbox. The pinned CLI's `msb modify --secret` has no placeholder option, so
+// the CLI runner does not implement it; a verified SDK/CLI bridge can. Without it a
+// placeholder change is refused before config or sandbox state is touched, rather than
+// silently resetting to the default placeholder or recreating the sandbox.
+type placeholderUpdater interface {
+	// UpdateSecretPlaceholders applies the complete desired set to the existing sandbox.
+	UpdateSecretPlaceholders(ctx context.Context, name string, secrets []sandbox.Secret) (sandbox.SecretChange, error)
 }
 
 func sameHosts(raw []json.RawMessage, hosts []string) bool {
@@ -203,6 +262,32 @@ func wantedHosts(hosts []string) []string {
 	return want
 }
 
+// PreflightPlaceholderChange reports whether a desired set can be applied to a sandbox
+// that already exists. It reads the engine state only: a placeholder change needs the
+// supported engine/SDK path, and without one it is refused before the vault or sandbox is
+// touched. A sandbox that does not exist yet gets its placeholders when it is created.
+func (m *Microsandbox) PreflightPlaceholderChange(ctx context.Context, name string, secrets []sandbox.Secret) error {
+	_, found, err := m.runningState(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	inspect, err := m.inspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	desired := substitutedSecrets(secrets)
+	if !placeholderChange(inspect.Config.secrets(), desired) {
+		return nil
+	}
+	if _, ok := m.runner.(placeholderUpdater); ok {
+		return nil
+	}
+	return sandbox.RefuseSecretChange(sandbox.SecretPlaceholderRefusal)
+}
+
 // SecretsChanged reconciles a running sandbox with the vault. The engine can rotate the
 // value of a secret that is already there, live; adding or removing a name needs a restart,
 // and so does a metadata change it will not take while running. In those cases the stored
@@ -225,6 +310,18 @@ func (m *Microsandbox) SecretsChanged(ctx context.Context, name string, secrets 
 	persisted := inspect.Config.secrets()
 	desired := substitutedSecrets(secrets)
 
+	// The CLI's modify has no placeholder option, so a placeholder change cannot go through
+	// it without silently falling back to the default. Refuse before touching stored config
+	// or the running sandbox, unless the runner carries a supported engine/SDK path.
+	if placeholderChange(persisted, desired) {
+		return m.applyPlaceholderChange(ctx, name, desired)
+	}
+	// A placeholder already stored for the next start but not active in the running sandbox
+	// needs only a restart; do not call modify for it.
+	if running && placeholderChange(active, desired) {
+		return sandbox.SecretChange{RestartRequired: true}, nil
+	}
+
 	// Not running, or a stored config that does not have the set, is a restart requirement: keep
 	// the stored config current and say so.
 	if !running || !sameSecretPolicy(active, desired) || !sameSecretPolicy(persisted, desired) {
@@ -233,6 +330,16 @@ func (m *Microsandbox) SecretsChanged(ctx context.Context, name string, secrets 
 	// The name set and the policy are already in the running sandbox: this is a rotation, or a
 	// metadata change the engine can take live.
 	return m.applyLive(ctx, name, active, persisted, desired)
+}
+
+// applyPlaceholderChange uses the supported SDK/engine path when the runner provides one.
+// Otherwise the change is refused with a readable error and nothing is called or rewritten.
+func (m *Microsandbox) applyPlaceholderChange(ctx context.Context, name string, desired []sandbox.Secret) (sandbox.SecretChange, error) {
+	updater, ok := m.runner.(placeholderUpdater)
+	if !ok {
+		return sandbox.SecretChange{}, sandbox.RefuseSecretChange(sandbox.SecretPlaceholderRefusal)
+	}
+	return updater.UpdateSecretPlaceholders(ctx, name, desired)
 }
 
 // applyLive applies the set to the running sandbox and reads back what the engine did. A refusal

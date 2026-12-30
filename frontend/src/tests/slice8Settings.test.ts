@@ -10,7 +10,9 @@ import {
 	personSeenLine,
 	personSummaryLine,
 	secretCount,
+	secretDeliveryTag,
 	secretLocations,
+	secretLocationsLabel,
 	secretScope,
 	splitSecretHosts,
 	updateRunSummary,
@@ -240,5 +242,22 @@ describe("people and secret form helpers", () => {
 		]);
 		expect(secretLocations({})).toEqual([]);
 		expect(secretLocations(undefined)).toEqual([]);
+	});
+
+	it("labels delivery and locations from the engine capability", () => {
+		expect(secretDeliveryTag(true)).toBe("substitute");
+		expect(secretDeliveryTag(false)).toBe("env");
+		const secret = {
+			substitution: { headers: true, query: false, body: true },
+		};
+		expect(secretLocationsLabel(secret, true)).toBe("headers, body");
+		expect(secretLocationsLabel(secret, false)).toBe("env");
+		expect(
+			secretLocationsLabel(
+				{ substitution: { headers: false, query: false, body: false } },
+				true,
+			),
+		).toBe("—");
+		expect(secretLocationsLabel({ substitution: undefined }, true)).toBe("—");
 	});
 });

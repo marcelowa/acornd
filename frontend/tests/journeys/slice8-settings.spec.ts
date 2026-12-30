@@ -333,7 +333,8 @@ test("secrets list real rows, add, rotate and delete with exact calls", async ({
 		"push to the repo and read issues",
 	);
 	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("api.github.com");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("env");
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("substitute");
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
 	await expect(page.getByTestId("secret-row-NPM_TOKEN")).toContainText("substitute");
 	await expect(page.getByTestId("secret-row-NPM_TOKEN")).toContainText("registry.npmjs.org");
 	await expect(page.getByTestId("secret-row-OPENAI_API_KEY")).toContainText(
@@ -367,6 +368,8 @@ test("secrets list real rows, add, rotate and delete with exact calls", async ({
 				value: "s3cr3t-value",
 				hosts: ["sentry.io", "api.sentry.io"],
 				substitution: { headers: true, query: false, body: false },
+				placeholder: "",
+				format: "",
 				allowEnv: false,
 			},
 		});

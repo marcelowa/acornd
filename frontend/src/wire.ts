@@ -164,7 +164,12 @@ export interface WireSecretEvent {
 	description?: string | undefined;
 	hosts?: string[] | undefined;
 	scope?: "global" | "workspace" | undefined;
+	substitution?: { headers: boolean; query: boolean; body: boolean } | undefined;
+	placeholder?: string | undefined;
+	format?: string | undefined;
+	existing?: boolean | undefined;
 	restartRequired?: boolean | undefined;
+	restartKind?: "worker" | "sandbox" | undefined;
 	reason?: string | undefined;
 }
 
@@ -540,6 +545,19 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 		: undefined;
 	const scope =
 		record.scope === "workspace" || record.scope === "global" ? record.scope : undefined;
+	const substitutionRecord = secretRecord(record.substitution);
+	const substitution =
+		substitutionRecord === undefined
+			? undefined
+			: {
+					headers: substitutionRecord.headers === true,
+					query: substitutionRecord.query === true,
+					body: substitutionRecord.body === true,
+				};
+	const restartKind =
+		record.restartKind === "worker" || record.restartKind === "sandbox"
+			? record.restartKind
+			: undefined;
 	return {
 		kind,
 		requestId,
@@ -552,9 +570,16 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 			: { description: text(record.description) }),
 		...(hosts === undefined || hosts.length === 0 ? {} : { hosts }),
 		...(scope === undefined ? {} : { scope }),
+		...(substitution === undefined ? {} : { substitution }),
+		...(text(record.placeholder) === undefined
+			? {}
+			: { placeholder: text(record.placeholder) }),
+		...(text(record.format) === undefined ? {} : { format: text(record.format) }),
+		...(typeof record.existing === "boolean" ? { existing: record.existing } : {}),
 		...(typeof record.restartRequired === "boolean"
 			? { restartRequired: record.restartRequired }
 			: {}),
+		...(restartKind === undefined ? {} : { restartKind }),
 		...(text(record.reason) === undefined ? {} : { reason: text(record.reason) }),
 	};
 }

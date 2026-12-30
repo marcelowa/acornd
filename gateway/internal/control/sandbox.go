@@ -126,22 +126,13 @@ func (c *Control) provisionSandbox(ctx context.Context) SandboxState {
 	// the retry inside Produce is what turns that from a dead workspace into one more attempt.
 	delivery := manager.SecretDelivery()
 	resolved := c.resolveSecrets(delivery)
-	policy := c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome)
-	policy.OnStage = c.stage
-	policy.Secrets = resolved.delivered
-	// The proxy starts before the sandbox: pasta's forward is part of the sandbox's argv, so a
-	// proxy that arrived afterwards would need a new sandbox to be reachable at all.
-	c.applyProxyToPolicy(&policy, manager, delivery, &resolved)
+	policy := c.provisionPolicy(manager, delivery, &resolved)
 	if _, err := manager.Produce(ctx, policy, filepath.Dir(c.opts.StoragePath)); err != nil {
 		state.Problem = err.Error()
 		workerpool.Log("sandbox for %s: %v", c.opts.Workspace.Name, err)
 		return state
 	}
-	state.Secrets = resolved.state
-	state.SecretsProblem = resolved.problem
-	if delivery == sandbox.DeliverySubstitute && resolved.problem == "" {
-		c.reconcileStoredSecrets(ctx, manager, policy, resolved, &state)
-	}
+	c.recordProvisionedSecrets(ctx, manager, policy, delivery, resolved, &state)
 	// Whether the sandbox that is running nests is what it was created with; this says what
 	// the next one gets, and why it cannot when it cannot. A workspace that disables nesting
 	// carries neither: its own setting, visible beside this state, is the reason.
@@ -153,6 +144,30 @@ func (c *Control) provisionSandbox(ctx context.Context) SandboxState {
 	}
 	state.Tools = true
 	return state
+}
+
+func (c *Control) provisionPolicy(manager *sandbox.Manager, delivery sandbox.Delivery, resolved *sandboxSecrets) sandbox.Policy {
+	policy := c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome)
+	policy.OnStage = c.stage
+	policy.Secrets = resolved.delivered
+	// The proxy starts before the sandbox: pasta's forward is part of the sandbox's argv, so a
+	// proxy that arrived afterwards would need a new sandbox to be reachable at all.
+	c.applyProxyToPolicy(&policy, manager, delivery, resolved)
+	return policy
+}
+
+func (c *Control) recordProvisionedSecrets(ctx context.Context, manager *sandbox.Manager, policy sandbox.Policy, delivery sandbox.Delivery, resolved sandboxSecrets, state *SandboxState) {
+	state.Secrets = resolved.state
+	state.SecretsProblem = resolved.problem
+	if delivery == sandbox.DeliverySubstitute && resolved.problem == "" {
+		c.reconcileStoredSecrets(ctx, manager, policy, resolved, state)
+	}
+	if resolved.problem == "" && state.SecretsProblem == "" && !state.SecretsRestart {
+		c.setAppliedSecrets(resolved.delivered)
+		if delivery == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+			c.setActiveSubstitutes(resolved.delivered)
+		}
+	}
 }
 
 // sandboxWakeTimeout is how long a tool call waits for control to bring a stopped sandbox
@@ -245,6 +260,10 @@ func (c *Control) reconcileStoredSecrets(
 		return
 	}
 	if !change.RestartRequired {
+		c.setAppliedSecrets(resolved.delivered)
+		if manager.SecretDelivery() == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+			c.setActiveSubstitutes(resolved.delivered)
+		}
 		return
 	}
 	if err := manager.Stop(ctx, policy.Workspace); err != nil {
@@ -255,6 +274,10 @@ func (c *Control) reconcileStoredSecrets(
 		state.SecretsRestart = true
 		workerpool.Log("apply stored secrets to %s: %v", c.opts.Workspace.Name, err)
 		return
+	}
+	c.setAppliedSecrets(resolved.delivered)
+	if manager.SecretDelivery() == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
+		c.setActiveSubstitutes(resolved.delivered)
 	}
 	if status, err := manager.Status(ctx, policy.Workspace); err == nil {
 		state.Status = status

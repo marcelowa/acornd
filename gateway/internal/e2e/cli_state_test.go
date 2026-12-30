@@ -67,8 +67,35 @@ func TestShowingOneSecretAnswersByName(t *testing.T) {
 	if !strings.Contains(shown, "SHOWN") || !strings.Contains(shown, "for the test") {
 		t.Errorf("show should describe the secret:\n%s", shown)
 	}
+	if !strings.Contains(shown, "placeholder    $MSB_SHOWN (default)") {
+		t.Errorf("show should mark the default placeholder:\n%s", shown)
+	}
+	if strings.Contains(shown, "format") {
+		t.Errorf("show should omit an empty format hint:\n%s", shown)
+	}
 	if strings.Contains(shown, "s3cret") {
 		t.Errorf("show must not print the value:\n%s", shown)
+	}
+
+	shaped := []string{"secret", "add", "SHAPED", "--global", "--description", "for a form", "--hosts", "api.example.com", "--query", "--placeholder", "123456789", "--format", "9-digit ID number", "--data-dir", dir}
+	if _, stderr, code := cli(t, dir, "form-secret\n", shaped...); code != 0 {
+		t.Fatalf("secret add shaped: exit %d\n%s", code, stderr)
+	}
+	shown, stderr, code = cli(t, dir, "", "secret", "show", "SHAPED", "--data-dir", dir)
+	if code != 0 {
+		t.Fatalf("secret show shaped: exit %d\n%s", code, stderr)
+	}
+	for _, want := range []string{
+		"substitution   headers, query",
+		"placeholder    123456789",
+		"format         9-digit ID number",
+	} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("show should carry %q:\n%s", want, shown)
+		}
+	}
+	if strings.Contains(shown, "form-secret") || strings.Contains(shown, "(default)") {
+		t.Errorf("show should keep the custom value private and not call it default:\n%s", shown)
 	}
 
 	if _, _, code := cli(t, dir, "", "secret", "show", "NOT_THERE", "--data-dir", dir); code == 0 {
@@ -232,18 +259,26 @@ func TestASecretsListForOneWorkspaceIsWhatItReceives(t *testing.T) {
 	}
 
 	// The install's own secret, and if the working directory is a workspace, its own.
-	if _, stderr, code := cli(t, dir, "v\n", "secret", "add", "SHARED", "--global", "--description", "from the install", "--hosts", "api.example.com", "--data-dir", dir); code != 0 {
+	if _, stderr, code := cli(t, dir, "install-secret-value\n", "secret", "add", "SHARED", "--global", "--description", "from the install", "--hosts", "api.example.com", "--query", "--data-dir", dir); code != 0 {
 		t.Fatalf("secret add: exit %d\n%s", code, stderr)
+	}
+	if _, stderr, code := cli(t, dir, "demo-secret-value\n", "secret", "add", "OWN", "--workspace", "demo", "--description", "for demo", "--no-headers", "--body", "--data-dir", dir); code != 0 {
+		t.Fatalf("secret add workspace: exit %d\n%s", code, stderr)
 	}
 
 	out, stderr, code := cli(t, dir, "", "secret", "list", "--workspace", "demo", "--data-dir", dir)
 	if code != 0 {
 		t.Fatalf("secret list --workspace: exit %d\n%s", code, stderr)
 	}
-	if !strings.Contains(out, "SHARED") {
-		t.Errorf("a workspace receives the install's secrets:\n%s", out)
+	if !strings.Contains(out, "SHARED") || !strings.Contains(out, "OWN") {
+		t.Errorf("a workspace receives the install's secrets and its own:\n%s", out)
 	}
-	if strings.Contains(out, "v\n") || strings.Contains(out, "s3cret") {
+	for _, want := range []string{"LOCATIONS", "headers, query", "body"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list --workspace should carry %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "install-secret-value") || strings.Contains(out, "demo-secret-value") || strings.Contains(out, "s3cret") {
 		t.Errorf("the list must never carry a value:\n%s", out)
 	}
 

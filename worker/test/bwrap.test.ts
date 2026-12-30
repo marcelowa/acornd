@@ -302,11 +302,11 @@ test("a sandbox at the top of the machine says nothing about nesting", async () 
 test("a command holds the placeholder for a secret it may use", async () => {
 	const { client, fake } = await open("pasta");
 	try {
-		await client.exec("true", { secrets: { GITHUB_TOKEN: "$MSB_GITHUB_TOKEN" } });
+		await client.exec("true", { secrets: { FORM_ID: "123456789" } });
 		const env = fake.captured.at(-1)?.env;
 		// The value never reaches the guest: the proxy swaps this literal for the host the secret
 		// names, and a command that prints its environment prints the placeholder.
-		expect(env?.["GITHUB_TOKEN"]).toBe("$MSB_GITHUB_TOKEN");
+		expect(env?.["FORM_ID"]).toBe("123456789");
 	} finally {
 		await fake.close();
 	}

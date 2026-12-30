@@ -242,7 +242,13 @@
 				],
 				"delivery": "substitute",
 				"status": "ok",
-				"placeholder": "ph"
+				"placeholder": "ph",
+				"substitution": {
+					"headers": true,
+					"query": false,
+					"body": true
+				},
+				"format": "9-digit ID number"
 			}
 		],
 		"secretsRestart": true,
