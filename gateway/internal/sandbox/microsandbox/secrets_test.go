@@ -315,6 +315,142 @@ func TestPlaceholderChangeDetection(t *testing.T) {
 	}
 }
 
+func assertPreflightReadOnly(t *testing.T, engine *fakeEngine, forbiddenValue string) {
+	t.Helper()
+	for _, call := range engine.calls {
+		if len(call) == 0 {
+			continue
+		}
+		if call[0] != "list" && call[0] != "inspect" {
+			t.Errorf("preflight called engine command %q: %v", call[0], engine.calls)
+		}
+	}
+	for _, env := range engine.envs {
+		if slices.ContainsFunc(env, func(entry string) bool {
+			return strings.Contains(entry, forbiddenValue)
+		}) {
+			t.Errorf("preflight put a value in the engine environment: %v", env)
+		}
+	}
+}
+
+func TestPreflightPlaceholderChangeAllowsChangesWithoutUnsupportedPlaceholder(t *testing.T) {
+	name := sandbox.Name("/home/me/work")
+	custom := engineToken()
+	custom.Placeholder = "123456789"
+	stored := custom
+	stored.Placeholder = "987654321"
+	value := "value-must-not-leak"
+	desired := sandbox.Secret{
+		Name: "TOKEN", Value: value, Hosts: []string{"api.example.com"},
+		Headers: true, Placeholder: "123456789",
+	}
+	defaulted := desired
+	defaulted.Placeholder = ""
+	storedDesired := desired
+	storedDesired.Placeholder = "987654321"
+	cases := []struct {
+		name              string
+		status            string
+		active, persisted []engineSecret
+		desired           []sandbox.Secret
+	}{
+		{"absent sandbox gets the placeholder at creation", "", nil, nil, []sandbox.Secret{desired}},
+		{"unchanged default placeholder", "Running", []engineSecret{engineToken()}, []engineSecret{engineToken()}, []sandbox.Secret{defaulted}},
+		{"unchanged custom placeholder", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{desired}},
+		{"placeholder already stored for the next start", "Running", []engineSecret{custom}, []engineSecret{stored}, []sandbox.Secret{storedDesired}},
+		{"new name with the default placeholder", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{
+			desired,
+			{Name: "OTHER", Value: value, Hosts: []string{"api.example.com"}, Headers: true},
+		}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			engine := &fakeEngine{
+				name: name, status: test.status,
+				active: slices.Clone(test.active), persisted: slices.Clone(test.persisted),
+			}
+			driver := secretDriverFor(t, engine)
+			if err := driver.PreflightPlaceholderChange(context.Background(), name, test.desired); err != nil {
+				t.Fatalf("preflight should allow this change: %v", err)
+			}
+			if !reflect.DeepEqual(engine.active, test.active) || !reflect.DeepEqual(engine.persisted, test.persisted) {
+				t.Errorf("preflight changed the engine set: active=%+v persisted=%+v", engine.active, engine.persisted)
+			}
+			assertPreflightReadOnly(t, engine, value)
+		})
+	}
+}
+
+func TestPreflightPlaceholderChangeRefusesUnsupportedChangesWithoutSideEffects(t *testing.T) {
+	workspace := "/home/me/work"
+	custom := engineToken()
+	custom.Placeholder = "123456789"
+	other := engineToken()
+	other.EnvVar = "OTHER"
+	other.Placeholder = "$MSB_OTHER"
+	value := "value-must-not-leak"
+	changed := sandbox.Secret{
+		Name: "TOKEN", Value: value, Hosts: []string{"api.example.com"},
+		Headers: true, Placeholder: "987654321",
+	}
+	newCustom := changed
+	newCustom.Name = "NEW_TOKEN"
+	cleared := changed
+	cleared.Placeholder = ""
+	cases := []struct {
+		name              string
+		status            string
+		active, persisted []engineSecret
+		desired           []sandbox.Secret
+	}{
+		{"changing a custom placeholder on a running sandbox", "Running", []engineSecret{custom, other}, []engineSecret{custom, other}, []sandbox.Secret{changed}},
+		{"adding a new custom placeholder on a running sandbox", "Running", []engineSecret{other}, []engineSecret{other}, []sandbox.Secret{newCustom}},
+		{"changing a placeholder on a stopped sandbox", "Stopped", nil, []engineSecret{custom, other}, []sandbox.Secret{changed}},
+		{"clearing a custom placeholder to the default", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{cleared}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			engine := &fakeEngine{
+				name: sandbox.Name(workspace), status: test.status,
+				active: slices.Clone(test.active), persisted: slices.Clone(test.persisted),
+			}
+			driver := secretDriverFor(t, engine)
+			configPath := filepath.Join(t.TempDir(), "sandbox.yaml")
+			configBefore := "sandbox.yaml must stay untouched\n"
+			if err := os.WriteFile(configPath, []byte(configBefore), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			err := driver.PreflightPlaceholderChange(context.Background(), engine.name, test.desired)
+			if !sandbox.IsSecretRefusal(err) {
+				t.Fatalf("want a typed refusal, got %T %v", err, err)
+			}
+			var refusal sandbox.SecretRefusalError
+			if !errors.As(err, &refusal) {
+				t.Fatalf("errors.As did not find SecretRefusalError: %T", err)
+			}
+			if err.Error() != sandbox.SecretPlaceholderRefusal {
+				t.Errorf("refusal = %q, want %q", err.Error(), sandbox.SecretPlaceholderRefusal)
+			}
+			if strings.Contains(err.Error(), value) {
+				t.Fatalf("the refusal leaked a value: %q", err)
+			}
+			if !reflect.DeepEqual(engine.active, test.active) || !reflect.DeepEqual(engine.persisted, test.persisted) {
+				t.Errorf("the engine set changed on refusal: active=%+v persisted=%+v", engine.active, engine.persisted)
+			}
+			after, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != configBefore {
+				t.Errorf("preflight rewrote the sandbox config:\n%s", after)
+			}
+			assertPreflightReadOnly(t, engine, value)
+		})
+	}
+}
+
 // fakeEngine is a running sandbox whose stored and active secret sets the test controls. It
 // applies a live modify to both, a next-start modify to the stored copy, and can refuse a
 // live apply the way the real engine does when a name changes.
@@ -827,6 +963,13 @@ func TestSupportedPlaceholderPathAppliesWithoutCLIModify(t *testing.T) {
 		Name: "TOKEN", Value: "new-secret-value", Hosts: []string{"api.example.com"},
 		Headers: true, Placeholder: "987654321",
 	}}
+	if err := driver.PreflightPlaceholderChange(context.Background(), engine.name, desired); err != nil {
+		t.Fatalf("a supported path should pass preflight: %v", err)
+	}
+	if supported.updates != 0 || len(engine.persisted) != 1 || engine.persisted[0].Placeholder != "123456789" {
+		t.Fatalf("preflight must be read-only: updates=%d persisted=%+v", supported.updates, engine.persisted)
+	}
+	assertPreflightReadOnly(t, engine, "new-secret-value")
 	change, err := driver.SecretsChanged(context.Background(), engine.name, desired)
 	if err != nil {
 		t.Fatal(err)
@@ -869,9 +1012,16 @@ func TestSupportedPlaceholderPathReportsNoRestartWhenEngineDoesNotNeedOne(t *tes
 	supported := &supportedEngine{fakeEngine: engine}
 	driver := NewMicrosandbox(shortTempDir(t)).WithRunner(supported)
 	driver.installed = true
-	change, err := driver.SecretsChanged(context.Background(), engine.name, []sandbox.Secret{{
+	desired := []sandbox.Secret{{
 		Name: "TOKEN", Value: "v", Hosts: []string{"api.example.com"}, Headers: true, Placeholder: "123456789",
-	}})
+	}}
+	if err := driver.PreflightPlaceholderChange(context.Background(), engine.name, desired); err != nil {
+		t.Fatalf("a supported path should pass preflight: %v", err)
+	}
+	if supported.updates != 0 {
+		t.Fatalf("preflight must not apply placeholders: updates = %d", supported.updates)
+	}
+	change, err := driver.SecretsChanged(context.Background(), engine.name, desired)
 	if err != nil {
 		t.Fatal(err)
 	}

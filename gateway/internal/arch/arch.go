@@ -141,8 +141,10 @@ var AllowedInTests = map[string][]string{
 	// sessions before the HTTP routes exist for it, which keeps the foundation reachable from the test root.
 	"internal/e2e": {"internal/identity", "internal/layout", "internal/people", "internal/sandbox", "internal/sandbox/microsandbox", "internal/sandbox/youki", "internal/sessions"},
 	// The edge's unit tests build install folders and write layout's files directly, as a fixture for the
-	// routes that read remote.json, people.json and the install settings.
-	"internal/httpapi": {"internal/layout"},
+	// routes that read remote.json, people.json and the install settings. The secret refusal tests
+	// build the production microsandbox driver and its sandbox types to prove the HTTP 400 maps the
+	// real preflight contract, not a test copy of it.
+	"internal/httpapi": {"internal/layout", "internal/sandbox", "internal/sandbox/microsandbox"},
 	// The sandbox package's tests use the helpers in sandboxtest.
 	"internal/sandbox": {"internal/sandbox/sandboxtest"},
 	// The engines' tests reach netns for the test binary's netns helper, which runs the same

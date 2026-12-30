@@ -262,6 +262,32 @@ func wantedHosts(hosts []string) []string {
 	return want
 }
 
+// PreflightPlaceholderChange reports whether a desired set can be applied to a sandbox
+// that already exists. It reads the engine state only: a placeholder change needs the
+// supported engine/SDK path, and without one it is refused before the vault or sandbox is
+// touched. A sandbox that does not exist yet gets its placeholders when it is created.
+func (m *Microsandbox) PreflightPlaceholderChange(ctx context.Context, name string, secrets []sandbox.Secret) error {
+	_, found, err := m.runningState(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	inspect, err := m.inspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	desired := substitutedSecrets(secrets)
+	if !placeholderChange(inspect.Config.secrets(), desired) {
+		return nil
+	}
+	if _, ok := m.runner.(placeholderUpdater); ok {
+		return nil
+	}
+	return sandbox.RefuseSecretChange(sandbox.SecretPlaceholderRefusal)
+}
+
 // SecretsChanged reconciles a running sandbox with the vault. The engine can rotate the
 // value of a secret that is already there, live; adding or removing a name needs a restart,
 // and so does a metadata change it will not take while running. In those cases the stored
