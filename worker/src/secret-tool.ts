@@ -123,7 +123,7 @@ interface SecretRequest {
 	name: string;
 	description: string;
 	hosts: readonly string[];
-	substitution: Substitution;
+	substitution?: Substitution | undefined;
 	placeholder: string;
 	format: string;
 }
@@ -164,7 +164,9 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				name: request.name,
 				description: request.description,
 				hosts: [...request.hosts],
-				substitution: request.substitution,
+				...(request.substitution === undefined
+					? {}
+					: { substitution: request.substitution }),
 				...(request.placeholder === "" ? {} : { placeholder: request.placeholder }),
 				...(request.format === "" ? {} : { format: request.format }),
 			});
@@ -264,8 +266,14 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 								],
 							};
 						}
-						const substitution = normalizeSubstitution(args.substitution);
-						if (!substitution.headers && !substitution.query && !substitution.body) {
+						// Only an explicit object rides the frame: an omitted one lets control keep the
+						// stored locations for an existing secret and default to headers for a new one.
+						const substitution =
+							args.substitution === undefined
+								? undefined
+								: normalizeSubstitution(args.substitution);
+						const effective = substitution ?? DEFAULT_SUBSTITUTION;
+						if (!effective.headers && !effective.query && !effective.body) {
 							log(
 								`secret request refused: no substitution locations for ${args.name}`,
 							);

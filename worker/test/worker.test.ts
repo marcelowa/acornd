@@ -566,7 +566,8 @@ describe("createWorker", () => {
 		if (request.type !== "secret_request") throw new Error("not a secret request");
 		expect(request.name).toBe("API_TOKEN");
 		expect(request.conversationId).toBe(conversationId);
-		expect(request.substitution).toEqual({ headers: true, query: false, body: false });
+		// Omitted in the tool call, so control resolves the stored or default locations.
+		expect(request.substitution).toBeUndefined();
 		expect(request.placeholder).toBeUndefined();
 		expect(request.format).toBeUndefined();
 		await own.call({
