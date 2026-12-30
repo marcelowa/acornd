@@ -1,6 +1,13 @@
 import viewFixtureJson from "../../../desktop/testdata/view.json";
 import stateFixtureJson from "../../../fixtures/wire/state.json";
-import type { AppBridge, GatewayEvent, Host, InputCapabilities, LayoutMode } from "../bridge";
+import type {
+	AppBridge,
+	GatewayEvent,
+	Host,
+	InputCapabilities,
+	LayoutMode,
+	UpdateStatus,
+} from "../bridge";
 import { createPreviewBridge } from "../bridgePreview";
 import { defaultHostCapabilities } from "../capabilities";
 
@@ -61,6 +68,7 @@ function clone<T>(value: T): T {
 
 const baseState: Record<string, unknown> = recordOf(stateFixtureJson);
 const fixtureView: Record<string, unknown> = recordOf(viewFixtureJson);
+const fixtureUpdate: Record<string, unknown> = recordOf(baseState.update);
 const fixtureEntries: unknown[] = Array.isArray(fixtureView.entries) ? fixtureView.entries : [];
 
 function stateFor(frame: ConsoleFrame): Record<string, unknown> {
@@ -174,6 +182,29 @@ export function createConsoleStoryBridge(options: ConsoleStoryOptions): AppBridg
 				email: "marcelo@waisman.dev",
 				signedIn: true,
 				verified: true,
+			};
+		},
+		async updateStatus(): Promise<UpdateStatus> {
+			const status = await preview.updateStatus();
+			// The story's state fixture is the only build truth. A different current build here
+			// looks like an update finished and makes the app reload itself in a loop.
+			return {
+				...status,
+				...(typeof fixtureUpdate.current === "string"
+					? { current: fixtureUpdate.current }
+					: {}),
+				...(typeof fixtureUpdate.latest === "string"
+					? { latest: fixtureUpdate.latest }
+					: {}),
+				...(typeof fixtureUpdate.available === "boolean"
+					? { available: fixtureUpdate.available }
+					: {}),
+				...(typeof fixtureUpdate.failed === "string"
+					? { failed: fixtureUpdate.failed }
+					: {}),
+				...(typeof fixtureUpdate.restartRequired === "boolean"
+					? { restartRequired: fixtureUpdate.restartRequired }
+					: {}),
 			};
 		},
 		async listWorkspaces() {

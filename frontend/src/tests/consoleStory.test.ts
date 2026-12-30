@@ -89,6 +89,24 @@ describe("storybook console axes", () => {
 		await unsubscribe();
 	});
 
+	it("reports the same update build as the state fixture", async () => {
+		const bridge = createConsoleStoryBridge({
+			globals: { layout: "wide", input: "mouse", host: "desktop", theme: "dark" },
+		});
+		const workspace = await bridge.loadWorkspace("home");
+		const status = await bridge.updateStatus();
+		expect(workspace).toMatchObject({
+			update: {
+				current: status.current,
+				latest: status.latest,
+				available: status.available,
+				failed: status.failed,
+				restartRequired: status.restartRequired,
+			},
+		});
+		expect(status.current).toBe("1.0.0");
+	});
+
 	it("builds the empty and opening frames from the same fixture", async () => {
 		const empty = createConsoleStoryBridge({
 			globals: { layout: "wide", input: "mouse", host: "desktop", theme: "dark" },
