@@ -468,6 +468,9 @@ test("answers and cancels a mid-run secret request without putting the value in 
 					name: "GITHUB_TOKEN",
 					description: "release script",
 					hosts: ["api.github.com"],
+					substitution: { headers: true, query: false, body: false },
+					placeholder: "$MSB_GITHUB_TOKEN",
+					format: "ghp_ prefix",
 				},
 			},
 		],
@@ -487,10 +490,27 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await expect(dialog).toContainText("Set GITHUB_TOKEN");
 	await expect(dialog).toContainText("allowed hosts (required)");
 	await expect(dialog).toContainText("The value stays on the host");
+	await expect(dialog.getByTestId("secret-request-sub-headers")).toBeChecked();
+	await expect(dialog.getByTestId("secret-request-sub-query")).not.toBeChecked();
+	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
+		"api.github.com · headers",
+	);
+	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
+	await expect(dialog.getByTestId("secret-request-format")).toHaveValue("ghp_ prefix");
+	await expect(dialog.getByTestId("secret-query-body-warning")).toHaveCount(0);
 	await expect(dialog.getByRole("button", { name: "Save secret" })).toBeDisabled();
 	const value = dialog.getByTestId("secret-request-value");
 	await expect(value).toHaveAttribute("type", "text");
 	await value.fill("ghp_secret_value");
+	await dialog.getByTestId("secret-request-sub-query").check();
+	await expect(dialog.getByTestId("secret-query-body-warning")).toContainText(
+		"Query and body values can appear in upstream logs, browser history, or caches.",
+	);
+	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
+		"api.github.com · headers, query",
+	);
+	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
+	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
 	await dialog.getByRole("button", { name: "Save secret" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect
@@ -507,6 +527,9 @@ test("answers and cancels a mid-run secret request without putting the value in 
 					description: "release script",
 					hosts: ["api.github.com"],
 					scope: "workspace",
+					substitution: { headers: true, query: true, body: false },
+					placeholder: "123456789",
+					format: "9-digit ID number",
 				},
 			},
 		]);
@@ -523,6 +546,140 @@ test("answers and cancels a mid-run secret request without putting the value in 
 			(await callsWith(page, "cancel_secret_request")).map((call) => call.args[0]),
 		)
 		.toEqual([{ workspace: "personal", conversation: "c1", requestId: "s1" }]);
+});
+
+test("answers an existing secret request with a blank value and keeps stored metadata", async ({
+	page,
+}) => {
+	const first = conversation("c1", "Portal session", true);
+	const engines = [
+		{
+			name: "bwrap",
+			default: true,
+			isolated: true,
+			installed: true,
+			substitutes: true,
+		},
+	];
+	await openRealConsole(page, {
+		workspaceStates: {
+			personal: workspaceState([first], {
+				engines,
+				sandbox: { engine: "bwrap", status: "ready", tools: true },
+			}),
+		},
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+		streamEvents: {
+			"personal/c1": [
+				{
+					delayMs: 10,
+					kind: "secret",
+					data: {
+						kind: "request",
+						requestId: "s2",
+						conversationId: "c1",
+						name: "PORTAL_ID",
+						description: "sign in to the portal",
+						hosts: ["portal.example.org"],
+						substitution: { headers: false, query: false, body: true },
+						placeholder: "123456789",
+						format: "9-digit ID number",
+						existing: true,
+					},
+				},
+			],
+		},
+	});
+	const dialog = page.getByTestId("secret-request-dialog");
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByTestId("secret-request-value")).toHaveAttribute(
+		"placeholder",
+		"leave blank to keep the stored value",
+	);
+	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
+		"portal.example.org · body",
+	);
+	await expect(dialog.getByTestId("secret-query-body-warning")).toBeVisible();
+	await dialog.getByRole("button", { name: "Save secret" }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect
+		.poll(async () =>
+			(await callsWith(page, "answer_secret_request")).map((call) => call.args[0]),
+		)
+		.toEqual([
+			{
+				workspace: "personal",
+				conversation: "c1",
+				requestId: "s2",
+				input: {
+					value: "",
+					description: "sign in to the portal",
+					hosts: ["portal.example.org"],
+					scope: "workspace",
+					substitution: { headers: false, query: false, body: true },
+					placeholder: "123456789",
+					format: "9-digit ID number",
+				},
+			},
+		]);
+});
+
+test("shows a server refusal on the secret request card and keeps the entered fields", async ({
+	page,
+}) => {
+	const first = conversation("c1", "Refused session", true);
+	const refusal =
+		"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
+	const engines = [
+		{
+			name: "microsandbox",
+			default: true,
+			isolated: true,
+			installed: true,
+			substitutes: true,
+		},
+	];
+	await openRealConsole(page, {
+		secretErrors: { answer: refusal },
+		workspaceStates: {
+			personal: workspaceState([first], {
+				engines,
+				sandbox: { engine: "microsandbox", status: "ready", tools: true },
+			}),
+		},
+		entries: { "personal/c1": [textEntry(1, "Existing")] },
+		streamEvents: {
+			"personal/c1": [
+				{
+					delayMs: 10,
+					kind: "secret",
+					data: {
+						kind: "request",
+						requestId: "s3",
+						conversationId: "c1",
+						name: "GITHUB_TOKEN",
+						description: "release script",
+						hosts: ["api.github.com"],
+						substitution: { headers: true, query: false, body: false },
+						placeholder: "$MSB_GITHUB_TOKEN",
+					},
+				},
+			],
+		},
+	});
+	const dialog = page.getByTestId("secret-request-dialog");
+	await expect(dialog).toBeVisible();
+	await dialog.getByTestId("secret-request-value").fill("ghp_secret_value");
+	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
+	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
+	await dialog.getByRole("button", { name: "Save secret" }).click();
+	await expect(dialog.getByRole("alert")).toHaveText(refusal);
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("123456789");
+	await expect(dialog.getByTestId("secret-request-format")).toHaveValue("9-digit ID number");
+	await expect(dialog.getByTestId("secret-request-value")).toHaveValue("ghp_secret_value");
+	await expect(dialog.getByTestId("secret-request-sub-headers")).toBeChecked();
+	await expect(page.getByTestId("transcript")).not.toContainText("ghp_secret_value");
 });
 
 test("filters slash commands, wraps arrows, completes on Enter, hides on Escape and shows overflow", async ({

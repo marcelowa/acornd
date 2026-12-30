@@ -76,6 +76,9 @@ describe("web bridge parity routes and events", () => {
 				description: "token",
 				hosts: ["api.example"],
 				scope: "workspace",
+				substitution: { headers: true, query: true, body: false },
+				placeholder: "123456789",
+				format: "9-digit ID number",
 			}),
 		).resolves.toEqual({ restartRequired: true });
 		await expect(bridge.cancelSecretRequest("team one", "c 1", "s 1")).resolves.toBeUndefined();
@@ -100,6 +103,9 @@ describe("web bridge parity routes and events", () => {
 			description: "token",
 			hosts: ["api.example"],
 			scope: "workspace",
+			substitution: { headers: true, query: true, body: false },
+			placeholder: "123456789",
+			format: "9-digit ID number",
 		});
 		expect(bodyOf(calls[2])).toEqual({ cancelled: true });
 		expect(calls[3]?.init?.keepalive).toBe(true);
@@ -180,6 +186,7 @@ describe("tauri bridge parity methods", () => {
 				description: "token",
 				hosts: [],
 				scope: "workspace",
+				substitution: { headers: true, query: false, body: false },
 			}),
 		).resolves.toEqual({ restartRequired: true });
 		await bridge.cancelSecretRequest("personal", "c1", "s1");

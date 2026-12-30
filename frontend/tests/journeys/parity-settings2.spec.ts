@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { GatewayInfo } from "../../src/bridge";
+import type {
+	GatewayInfo,
+	HostCapabilities,
+	InputCapabilities,
+	LayoutMode,
+} from "../../src/bridge";
+import { defaultHostCapabilities } from "../../src/capabilities";
 import {
 	fakeGatewayCalls,
 	installFakeGateway,
@@ -302,9 +308,14 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 }) => {
 	await openSettings(page);
 	await page.getByRole("button", { name: /Secrets/ }).click();
+	const table = page.getByTestId("secrets-table");
+	await expect(table).toBeVisible();
+	await expect(table.locator("thead")).toContainText("Locations");
 	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
 		"inherited from global",
 	);
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("substitute");
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
 	await page.getByTestId("secret-add").click();
 	await expect(page.getByTestId("secret-sub-headers")).toBeChecked();
 	await page.getByTestId("secret-name").fill("sentry_dsn");
@@ -322,17 +333,104 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 	await expect(page.getByTestId("secret-save")).toBeDisabled();
 	await page.getByTestId("secret-hosts").fill("sentry.io");
 	await expect(page.getByTestId("secret-save")).toBeEnabled();
+	await expect(page.getByTestId("secret-query-body-warning")).toHaveCount(0);
+	await expect(page.getByTestId("secret-placeholder")).toHaveAttribute(
+		"placeholder",
+		"$MSB_SENTRY_DSN",
+	);
+	await expect(page.getByTestId("secret-format")).toBeVisible();
 	await page.getByTestId("secret-sub-headers").uncheck();
 	await expect(page.getByTestId("secret-save")).toBeDisabled();
 	await page.getByTestId("secret-sub-query").check();
 	await expect(page.getByTestId("secret-save")).toBeEnabled();
+	await expect(page.getByTestId("secret-query-body-warning")).toContainText(
+		"Query and body values can appear in upstream logs, browser history, or caches.",
+	);
 	await page.getByTestId("secret-cancel").click();
 
 	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
 	await expect(page.getByTestId("secret-form")).toContainText("Override GITHUB_TOKEN here");
 	await expect(page.getByTestId("secret-name")).toBeDisabled();
+	await expect(page.getByTestId("secret-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
+	await expect(page.getByTestId("secret-format")).toHaveValue("ghp_ prefix");
+	await expect(page.getByTestId("secret-sub-headers")).toBeChecked();
 	await page.getByTestId("secret-value").fill("override-value");
-	await page.getByTestId("secret-sub-headers").check();
+	await page.getByTestId("secret-placeholder").fill("123456789");
+	await page.getByTestId("secret-format").fill("9-digit ID number");
+	await page.getByTestId("secret-save").click();
+	await expect
+		.poll(async () => (await callsWith(page, "put_secret")).at(-1)?.args[0])
+		.toEqual({
+			workspace: "personal",
+			scope: "workspace",
+			body: {
+				name: "GITHUB_TOKEN",
+				description: "push to the repo and read issues",
+				value: "override-value",
+				hosts: ["api.github.com"],
+				substitution: { headers: true, query: false, body: false },
+				placeholder: "123456789",
+				format: "9-digit ID number",
+				allowEnv: true,
+			},
+		});
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
+		"replaces the global value",
+	);
+	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toContainText(
+		"replaced in this workspace",
+	);
+
+	await page.getByTestId("secret-rotate-OPENAI_API_KEY").click();
+	await expect(page.getByTestId("secret-rotate-form-OPENAI_API_KEY")).toContainText(
+		"placeholder and format stay",
+	);
+	await page.getByTestId("secret-rotate-input").fill("rotated-openai");
+	await page.getByTestId("secret-rotate-save-OPENAI_API_KEY").click();
+	await expect
+		.poll(async () => (await callsWith(page, "rotate_secret")).at(-1)?.args[0])
+		.toEqual({
+			workspace: "personal",
+			scope: "global",
+			name: "OPENAI_API_KEY",
+			value: "rotated-openai",
+		});
+	await page.getByTestId("secret-override-OPENAI_API_KEY").click();
+	await expect(page.getByTestId("secret-placeholder")).toHaveValue("$MSB_OPENAI_API_KEY");
+	await expect(page.getByTestId("secret-format")).toHaveValue("sk- prefix");
+	await page.getByTestId("secret-cancel").click();
+});
+
+test("an environment engine hides placeholder fields, shows env delivery and omits placeholder metadata on save", async ({
+	page,
+}) => {
+	await openSettings(page, {
+		slice8: {
+			engines: [
+				{
+					name: "bwrap",
+					default: true,
+					isolated: true,
+					installed: true,
+					version: "0.11.0",
+					substitutes: false,
+					problem: "",
+				},
+			],
+		},
+	});
+	await page.getByRole("button", { name: /Secrets/ }).click();
+	const table = page.getByTestId("secrets-table");
+	await expect(table.locator("thead")).toContainText("Locations");
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("env");
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).not.toContainText("substitute");
+	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
+	await expect(page.getByTestId("secret-placeholder")).toHaveCount(0);
+	await expect(page.getByTestId("secret-format")).toHaveCount(0);
+	await expect(page.getByTestId("secret-form")).toContainText(
+		"puts the value in the sandbox environment",
+	);
+	await page.getByTestId("secret-value").fill("override-value");
 	await page.getByTestId("secret-save").click();
 	await expect
 		.poll(async () => (await callsWith(page, "put_secret")).at(-1)?.args[0])
@@ -348,12 +446,25 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 				allowEnv: true,
 			},
 		});
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
-		"replaces the global value",
-	);
-	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toContainText(
-		"replaced in this workspace",
-	);
+});
+
+test("a refused placeholder change keeps the editor fields and shows the server error", async ({
+	page,
+}) => {
+	const refusal =
+		"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
+	await openSettings(page, { slice8: { errors: { putSecret: refusal } } });
+	await page.getByRole("button", { name: /Secrets/ }).click();
+	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-value").fill("override-value");
+	await page.getByTestId("secret-placeholder").fill("123456789");
+	await page.getByTestId("secret-format").fill("9-digit ID number");
+	await page.getByTestId("secret-save").click();
+	await expect(page.getByTestId("secret-editor-error")).toHaveText(refusal);
+	await expect(page.getByTestId("secret-form")).toBeVisible();
+	await expect(page.getByTestId("secret-placeholder")).toHaveValue("123456789");
+	await expect(page.getByTestId("secret-format")).toHaveValue("9-digit ID number");
+	await expect(page.getByTestId("secret-value")).toHaveValue("override-value");
 });
 
 test("general settings show the checklist, persist the theme and follow the system, and sign out the gateway", async ({
@@ -518,3 +629,75 @@ test("provider search, single-method auto-start, copy controls and Try again", a
 		.toEqual(["ABCD-1234", "https://device.example/verify"]);
 	await page.getByTestId("provider-cancel-flow").click();
 });
+
+const settingsAxisCases: Array<{
+	name: string;
+	capabilities: HostCapabilities;
+	input: InputCapabilities;
+	layout: LayoutMode;
+}> = [
+	{
+		name: "wide+touch+mobile host",
+		capabilities: defaultHostCapabilities("mobile"),
+		input: { touch: true, hover: false, pointer: "coarse" },
+		layout: "wide",
+	},
+	{
+		name: "wide+touch+web host",
+		capabilities: defaultHostCapabilities("web"),
+		input: { touch: true, hover: false, pointer: "coarse" },
+		layout: "wide",
+	},
+	{
+		name: "compact+pointer+desktop host",
+		capabilities: defaultHostCapabilities("desktop"),
+		input: { touch: false, hover: true, pointer: "fine" },
+		layout: "compact",
+	},
+	{
+		name: "compact+pointer+web host",
+		capabilities: defaultHostCapabilities("web"),
+		input: { touch: false, hover: true, pointer: "fine" },
+		layout: "compact",
+	},
+];
+
+for (const scenario of settingsAxisCases) {
+	test(`secrets settings support ${scenario.name}`, async ({ page }) => {
+		await openSettings(page, {
+			capabilities: scenario.capabilities,
+			input: scenario.input,
+			layout: scenario.layout,
+		});
+		if (scenario.layout === "compact") {
+			await page.getByTestId("settings-pane-secrets").click();
+			await expect(page.getByTestId("secrets-cards")).toBeVisible();
+			await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
+		} else {
+			await page.getByRole("button", { name: /Secrets/ }).click();
+			await expect(page.getByTestId("secrets-table")).toBeVisible();
+			await expect(page.getByTestId("secrets-table").locator("thead")).toContainText(
+				"Locations",
+			);
+			await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
+		}
+		await page.getByTestId("secret-add").click();
+		await expect(page.getByTestId("secret-placeholder")).toBeVisible();
+		await expect(page.getByTestId("secret-format")).toBeVisible();
+		await page.getByTestId("secret-sub-query").check();
+		await expect(page.getByTestId("secret-query-body-warning")).toBeVisible();
+		await page.getByTestId("secret-cancel").click();
+		const state = await page.evaluate(async () => {
+			const bridge = window.__ACORND_TEST_BRIDGE__;
+			if (bridge === undefined) throw new Error("missing test bridge");
+			return {
+				capabilities: await bridge.capabilities(),
+				layout: bridge.layoutMode(),
+			};
+		});
+		expect(state).toEqual({
+			capabilities: scenario.capabilities,
+			layout: scenario.layout,
+		});
+	});
+}
