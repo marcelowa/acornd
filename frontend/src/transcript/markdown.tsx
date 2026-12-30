@@ -30,7 +30,12 @@ function handleMarkdownClick(event: MouseEvent<HTMLDivElement>): void {
 	if (!(anchor instanceof HTMLAnchorElement) || !event.currentTarget.contains(anchor)) return;
 	event.preventDefault();
 	const href = anchor.getAttribute("href")?.trim() ?? "";
-	const parsed = parseHttpUrl(href, window.location.href);
+	// A compact same-scheme URL such as https:example.com is absolute and must not be parsed
+	// with the console base; only relative links resolve against the console origin.
+	let parsed = parseHttpUrl(href);
+	if (!parsed.ok && parsed.error === "url is not valid") {
+		parsed = parseHttpUrl(href, window.location.href);
+	}
 	if (!parsed.ok) return;
 	const targetUrl = /^https?:\/\//i.test(href) ? href : parsed.url.href;
 	void desktopBridge()

@@ -37,8 +37,26 @@ describe("markdown links", () => {
 		expect(openUrl).toHaveBeenCalledTimes(2);
 	});
 
-	it("blocks non-http links without calling the bridge", async () => {
-		const { container, openUrl } = await renderLinks("[mail](mailto:someone@example.com)");
+	it("opens a compact same-scheme link without resolving it against the console", async () => {
+		const { openUrl } = await renderLinks("[compact](https:example.com/assistant-compact)");
+		const event = click(screen.getByRole("link", { name: "compact" }));
+		expect(event.defaultPrevented).toBe(true);
+		expect(openUrl).toHaveBeenCalledWith("https://example.com/assistant-compact");
+	});
+
+	it("resolves relative links against the console origin", async () => {
+		const { openUrl } = await renderLinks("[relative](/docs)");
+		const event = click(screen.getByRole("link", { name: "relative" }));
+		expect(event.defaultPrevented).toBe(true);
+		expect(openUrl).toHaveBeenCalledWith(new URL("/docs", window.location.href).href);
+	});
+
+	it.each([
+		{ scheme: "mailto", source: "[mail](mailto:someone@example.com)" },
+		{ scheme: "javascript", source: "[script](javascript:alert(1))" },
+		{ scheme: "file", source: "[file](file:///etc/passwd)" },
+	] as const)("blocks $scheme links without calling the bridge", async ({ source }) => {
+		const { container, openUrl } = await renderLinks(source);
 		const link = container.querySelector("a");
 		expect(link).not.toBeNull();
 		if (link === null) return;
