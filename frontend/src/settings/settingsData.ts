@@ -196,3 +196,18 @@ export function secretLocations(
 	if (substitution?.body === true) locations.push("body");
 	return locations;
 }
+
+/** Delivery comes from the workspace engine, never from the stored flags. */
+export function secretDeliveryTag(substitutes: boolean): "substitute" | "env" {
+	return substitutes ? "substitute" : "env";
+}
+
+/** Exact locations for a substitute engine; an env engine never claims substitution. */
+export function secretLocationsLabel(
+	secret: Pick<SecretMeta, "substitution">,
+	substitutes: boolean,
+): string {
+	if (!substitutes) return "env";
+	const locations = secretLocations(secret.substitution);
+	return locations.length === 0 ? "—" : locations.join(", ");
+}

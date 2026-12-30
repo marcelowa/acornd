@@ -7,7 +7,9 @@ import { copyText } from "../lib/clipboard";
 import {
 	normaliseSecretNameInput,
 	secretCount,
+	secretDeliveryTag,
 	secretLocations,
+	secretLocationsLabel,
 	splitSecretHosts,
 	validSecretName,
 } from "./settingsData";
@@ -26,14 +28,6 @@ function scopeLabelOf(secret: SecretMeta): string {
 	return "—";
 }
 
-function deliveryOf(secret: SecretMeta): "substitute" | "env" {
-	return secret.substitution?.headers === true ||
-		secret.substitution?.query === true ||
-		secret.substitution?.body === true
-		? "substitute"
-		: "env";
-}
-
 function detailOf(secret: SecretMeta): string {
 	const hosts =
 		(secret.hosts ?? []).length === 0
@@ -41,11 +35,6 @@ function detailOf(secret: SecretMeta): string {
 			: `for ${(secret.hosts ?? []).join(", ")}`;
 	const sandbox = secret.allowEnv ? "value may enter a container" : "kept out of containers";
 	return `${hosts} · ${sandbox}`;
-}
-
-function locationsOf(secret: SecretMeta): string {
-	const locations = secretLocations(secret.substitution);
-	return locations.length === 0 ? "env" : locations.join(", ");
 }
 
 function eventKey(secret: SecretMeta, fallbackScope: string): string {
@@ -220,7 +209,7 @@ export function RealSecretsPane({
 		const showOverride =
 			(rowScope === "workspace" && secret.source === "global") ||
 			(rowScope === "global" && !overriddenNames.has(secret.name));
-		const delivery = deliveryOf(secret);
+		const delivery = secretDeliveryTag(substitutes);
 		if (compact) {
 			return (
 				<article
@@ -247,7 +236,9 @@ export function RealSecretsPane({
 						<span className="mono msecret-mask" aria-label="Value hidden">
 							••••••••
 						</span>
-						<span className="mperson-meta">{locationsOf(secret)}</span>
+						<span className="mperson-meta">
+							{secretLocationsLabel(secret, substitutes)}
+						</span>
 						<span className="mperson-meta">
 							{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}
 						</span>
@@ -289,8 +280,24 @@ export function RealSecretsPane({
 					<td>
 						<Tag tone={delivery === "substitute" ? "warn" : "mute"}>{delivery}</Tag>
 					</td>
+					<td className="mono">{secretLocationsLabel(secret, substitutes)}</td>
 					<td className="mono">{(secret.hosts ?? []).join(", ") || "—"}</td>
-					<td className="mono">{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}</td>
+					<td className="mono">
+						{secret.rotatedAt === "" ? (
+							"—"
+						) : secret.rotatedAt.includes("T") ? (
+							<>
+								<span style={{ display: "block" }}>
+									{secret.rotatedAt.slice(0, secret.rotatedAt.indexOf("T"))}
+								</span>
+								<span style={{ display: "block" }}>
+									{secret.rotatedAt.slice(secret.rotatedAt.indexOf("T"))}
+								</span>
+							</>
+						) : (
+							secret.rotatedAt
+						)}
+					</td>
 					<td>{renderActions(secret, key, actionScope, prefix, showOverride)}</td>
 				</tr>
 			</Fragment>
@@ -330,9 +337,10 @@ export function RealSecretsPane({
 							<th>Name</th>
 							<th>Scope</th>
 							<th>Delivery</th>
+							<th>Locations</th>
 							<th>Hosts</th>
 							<th>Rotated</th>
-							<th style={{ width: 210 }} />
+							<th style={{ width: 150 }} />
 						</tr>
 					</thead>
 					<tbody>{list.map((secret) => renderRow(secret, noteFor(secret), scope))}</tbody>
@@ -462,6 +470,8 @@ interface EditorInitial {
 	description: string;
 	hosts: string;
 	substitution: { headers: boolean; query: boolean; body: boolean };
+	placeholder: string;
+	format: string;
 	allowEnv: boolean;
 }
 
@@ -477,6 +487,8 @@ function initialFor(editor: Editor): EditorInitial {
 				query: secret.substitution?.query === true,
 				body: secret.substitution?.body === true,
 			},
+			placeholder: secret.placeholder ?? "",
+			format: secret.format ?? "",
 			allowEnv: secret.allowEnv,
 		};
 	}
@@ -485,6 +497,8 @@ function initialFor(editor: Editor): EditorInitial {
 		description: "",
 		hosts: "",
 		substitution: { headers: true, query: false, body: false },
+		placeholder: "",
+		format: "",
 		allowEnv: true,
 	};
 }
@@ -515,6 +529,8 @@ function SecretEditor({
 	const [value, setValue] = useState("");
 	const [hosts, setHosts] = useState(initial.hosts);
 	const [substitution, setSubstitution] = useState(initial.substitution);
+	const [placeholder, setPlaceholder] = useState(initial.placeholder);
+	const [format, setFormat] = useState(initial.format);
 	const [allowEnv, setAllowEnv] = useState(initial.allowEnv);
 
 	const locations = secretLocations(substitution);
@@ -545,6 +561,7 @@ function SecretEditor({
 			value,
 			hosts: hostsList,
 			substitution,
+			...(substitutes ? { placeholder, format: format.trim() } : {}),
 			allowEnv,
 		};
 		void onSubmit(async () => {
@@ -560,14 +577,14 @@ function SecretEditor({
 				? "Add a global secret"
 				: "Add a secret to this workspace";
 	const intro = rotating
-		? "The name, description, hosts, and scope stay; only the value changes."
+		? "The name, description, hosts, locations, placeholder and format stay; only the value changes."
 		: overriding
 			? `This value replaces the global ${editor.secret.name} for ${workspace} only.`
 			: editor.kind === "create" && editor.scope === "global"
 				? "Every workspace may use it. Keep it specific: a global value is available everywhere."
 				: `Only ${workspace} may use it.`;
 	const delivery = substitutes
-		? "The value stays on the host and is substituted only for the hosts you name. A secret with no hosts cannot be delivered on this engine."
+		? "The value stays on the host and is substituted only for the hosts and locations you choose. A secret with no hosts cannot be delivered on this engine."
 		: "This engine puts the value in the sandbox environment, where a command can read it.";
 
 	return (
@@ -680,31 +697,94 @@ function SecretEditor({
 					</div>
 					<div className="frow">
 						<span className="field-label">substitute in</span>
-						<div
-							className="row"
-							style={{ gap: 12 }}
-							role="group"
-							aria-label="Substitution locations"
-						>
-							{(["headers", "query", "body"] as const).map((location) => (
-								<label key={location} className="row" style={{ gap: 5 }}>
-									<input
-										type="checkbox"
-										checked={substitution[location]}
-										onChange={(event) =>
-											setSubstitution((current) => ({
-												...current,
-												[location]: event.target.checked,
-											}))
-										}
-										disabled={busy}
-										data-testid={`secret-sub-${location}`}
-									/>
-									<span>{location}</span>
-								</label>
-							))}
+						<div style={{ flex: 1 }}>
+							<div
+								className="row"
+								style={{ gap: 12 }}
+								role="group"
+								aria-label="Substitution locations"
+							>
+								{(["headers", "query", "body"] as const).map((location) => (
+									<label key={location} className="row" style={{ gap: 5 }}>
+										<input
+											type="checkbox"
+											checked={substitution[location]}
+											onChange={(event) =>
+												setSubstitution((current) => ({
+													...current,
+													[location]: event.target.checked,
+												}))
+											}
+											disabled={busy}
+											data-testid={`secret-sub-${location}`}
+										/>
+										<span>{location}</span>
+									</label>
+								))}
+							</div>
+							{substitution.query || substitution.body ? (
+								<p
+									className="secret-note"
+									style={{ color: "var(--warn)", marginTop: 4 }}
+									data-testid="secret-query-body-warning"
+								>
+									Query and body values can appear in upstream logs, browser
+									history, or caches.
+								</p>
+							) : null}
 						</div>
 					</div>
+					{substitutes ? (
+						<>
+							<div className="frow">
+								<label className="field-label" htmlFor="secret-placeholder-input">
+									placeholder
+								</label>
+								<div style={{ flex: 1 }}>
+									<input
+										id="secret-placeholder-input"
+										className="gw-input mono"
+										value={placeholder}
+										placeholder={name === "" ? "$MSB_<NAME>" : `$MSB_${name}`}
+										autoComplete="off"
+										autoCapitalize="off"
+										autoCorrect="off"
+										spellCheck={false}
+										aria-label="Placeholder"
+										onChange={(event) => setPlaceholder(event.target.value)}
+										disabled={busy}
+										data-testid="secret-placeholder"
+									/>
+									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+										Empty uses {name === "" ? "$MSB_<NAME>" : `$MSB_${name}`}.
+									</div>
+								</div>
+							</div>
+							<div className="frow">
+								<label className="field-label" htmlFor="secret-format-input">
+									format hint
+								</label>
+								<div style={{ flex: 1 }}>
+									<input
+										id="secret-format-input"
+										className="gw-input"
+										value={format}
+										placeholder="9-digit ID number"
+										autoComplete="off"
+										autoCapitalize="off"
+										autoCorrect="off"
+										aria-label="Format hint"
+										onChange={(event) => setFormat(event.target.value)}
+										disabled={busy}
+										data-testid="secret-format"
+									/>
+									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+										Suggestion only; never enforced.
+									</div>
+								</div>
+							</div>
+						</>
+					) : null}
 					<div className="frow">
 						<span className="field-label">sandbox value</span>
 						<div style={{ flex: 1 }}>
