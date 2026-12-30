@@ -36,26 +36,74 @@ export function gatewayStartUrl(origin: string): string {
 	return `${origin}/`;
 }
 
-/**
- * Read the saved gateway origin through the async Tauri command. This runs off the Android main
- * thread; reading the file from a page-load callback on that thread deadlocked the UI. A missing
- * file returns null; a read or validation failure throws so the page can surface it instead of
- * treating damage as a new install.
- */
-export async function readSavedMobileGateway(): Promise<string | null> {
-	const raw = await tauriInvoke<unknown>("mobile_gateway_get");
-	if (raw === null) return null;
-	if (typeof raw !== "string") {
-		throw new Error("Gateway address in the saved file is invalid");
-	}
-	const parsed = normalizeGatewayOrigin(raw);
-	if (!parsed.ok) throw new Error(parsed.error);
-	return parsed.origin;
+/** One gateway the app keeps (ADR 0048). An empty name means the view shows the host. */
+export interface SavedGateway {
+	origin: string;
+	name: string;
 }
 
-/** Forget the saved gateway origin only after an explicit Change gateway action. */
-export async function clearSavedMobileGateway(): Promise<void> {
-	await tauriInvoke<unknown>("mobile_gateway_clear");
+/** The app's saved gateways and the origin a cold start opens. */
+export interface SavedGateways {
+	gateways: SavedGateway[];
+	active: string | null;
+}
+
+export function gatewayHost(origin: string): string {
+	return new URL(origin).host;
+}
+
+export function gatewayLabel(gateway: SavedGateway): string {
+	return gateway.name === "" ? gatewayHost(gateway.origin) : gateway.name;
+}
+
+function parseSavedGateways(raw: unknown): SavedGateways {
+	const invalid = (): Error => new Error("The saved gateway list is invalid");
+	if (typeof raw !== "object" || raw === null) throw invalid();
+	const { gateways, active } = raw as { gateways?: unknown; active?: unknown };
+	if (!Array.isArray(gateways)) throw invalid();
+	return {
+		gateways: gateways.map((item: unknown): SavedGateway => {
+			if (typeof item !== "object" || item === null) throw invalid();
+			const { origin, name } = item as { origin?: unknown; name?: unknown };
+			if (typeof origin !== "string" || typeof name !== "string") throw invalid();
+			return { origin, name };
+		}),
+		active: typeof active === "string" ? active : null,
+	};
+}
+
+/**
+ * Read the saved gateways through the async Tauri command. This runs off the Android main thread;
+ * reading the file from a page-load callback on that thread deadlocked the UI. A missing file is
+ * an empty list; a read or validation failure throws so the page can surface it instead of
+ * treating damage as a new install. The page passes its own address so that a gateway page can
+ * send the app back to it.
+ */
+export async function readSavedGateways(): Promise<SavedGateways> {
+	const home = window.location.href.replace(/#.*$/, "");
+	return parseSavedGateways(await tauriInvoke<unknown>("mobile_gateway_list", { home }));
+}
+
+/** Save a gateway, make it the one a cold start opens, and move the webview to it. */
+export async function openSavedGateway(origin: string, name = ""): Promise<void> {
+	await tauriInvoke<unknown>("mobile_gateway_set", { address: origin, name });
+}
+
+export async function updateSavedGateway(
+	origin: string,
+	next: string,
+	name: string,
+): Promise<SavedGateways> {
+	return parseSavedGateways(
+		await tauriInvoke<unknown>("mobile_gateway_update", { address: origin, next, name }),
+	);
+}
+
+/** Forget a saved gateway only after an explicit Forget. Sign-out and expiry keep it. */
+export async function forgetSavedGateway(origin: string): Promise<SavedGateways> {
+	return parseSavedGateways(
+		await tauriInvoke<unknown>("mobile_gateway_forget", { address: origin }),
+	);
 }
 
 async function inspectProbeResponse(response: Response): Promise<boolean | null> {

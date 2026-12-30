@@ -225,7 +225,7 @@ export function RealSecretsPane({
 			return (
 				<article
 					key={key}
-					className="mcard compact msecret-card"
+					className="mcard dense msecret-card"
 					data-testid={`${prefix}-row-${secret.name}`}
 					data-name={secret.name}
 				>

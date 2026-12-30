@@ -257,6 +257,12 @@ function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 		};
 		return {
 			async open(target: RouteTarget): Promise<void> {
+				// A mobile app that keeps the gateway list shows it itself (ADR 0048).
+				const openList = bridge.gateways.openList;
+				if (target.kind === "gateways" && openList !== undefined) {
+					await openList();
+					return;
+				}
 				if (layoutRef.current === "wide") {
 					if (bridge.kind === "web") {
 						const previous = routeStackRef.current;

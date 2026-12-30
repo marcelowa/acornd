@@ -24,34 +24,8 @@ import {
 import { CompactSessions } from "../compact/CompactSessions";
 import { CompactWorkspaces } from "../compact/CompactWorkspaces";
 import { SessionMenuSheet } from "../compact/SessionMenuSheet";
+import { ScreenHeader } from "../compact/ScreenHeader";
 import type { AnchorRect } from "../lib/anchor";
-
-function ScreenHeader({
-	title,
-	subtitle,
-	onBack,
-	right,
-}: {
-	title: string;
-	subtitle?: string | undefined;
-	onBack: () => void;
-	right?: ReactNode | undefined;
-}) {
-	return (
-		<header className="mscreen-head">
-			<button type="button" className="mback" aria-label="Back" onClick={onBack}>
-				‹
-			</button>
-			<div className="mtitle-wrap">
-				<div className="mtitle">{title}</div>
-				{subtitle !== undefined && subtitle !== "" ? (
-					<div className="msub">{subtitle}</div>
-				) : null}
-			</div>
-			{right !== undefined ? <div className="mright">{right}</div> : null}
-		</header>
-	);
-}
 
 function PreviewInspector() {
 	return (

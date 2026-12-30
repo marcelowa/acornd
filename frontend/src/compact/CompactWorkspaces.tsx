@@ -573,7 +573,7 @@ export function CompactWorkspaces({
 						</button>
 					</div>
 				) : null}
-				<div className="mcard compact" style={{ marginTop: 10 }}>
+				<div className="mcard dense" style={{ marginTop: 10 }}>
 					<div className="mcard-h">General</div>
 					<div className="mfield">
 						<span className="lab">Title</span>
@@ -740,7 +740,7 @@ export function CompactWorkspaces({
 						</div>
 					) : null}
 				</div>
-				<div className="mcard compact">
+				<div className="mcard dense">
 					<div className="mcard-h">Sandbox</div>
 					{switchRow(
 						"Keep running when nobody watches",
@@ -791,7 +791,7 @@ export function CompactWorkspaces({
 					</div>
 				</div>
 				{shareable ? (
-					<div className="mcard compact">
+					<div className="mcard dense">
 						<div className="mcard-h">Share {current.title}</div>
 						<div className="mdim" style={{ fontSize: 12, padding: "0 0 8px" }}>
 							{canAdminister
@@ -856,7 +856,7 @@ export function CompactWorkspaces({
 					</div>
 				) : null}
 				{canAdminister ? (
-					<div className="mcard compact">
+					<div className="mcard dense">
 						<div className="mcard-h">Support</div>
 						<div className="mfield">
 							<button

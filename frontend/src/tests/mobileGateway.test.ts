@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	forgetSavedGateway,
+	gatewayLabel,
 	gatewayStartUrl,
 	normalizeGatewayOrigin,
+	openSavedGateway,
 	probeMobileGateway,
-	readSavedMobileGateway,
+	readSavedGateways,
+	updateSavedGateway,
 } from "../mobileGateway";
 import {
 	isTauriAssetLocation,
@@ -232,24 +236,55 @@ describe("mobile gateway reachability probe", () => {
 	});
 });
 
-describe("saved mobile gateway read", () => {
-	it("returns null on first run and the normalized origin when saved", async () => {
-		tauriMocks.invoke.mockResolvedValueOnce(null);
-		await expect(readSavedMobileGateway()).resolves.toBeNull();
-		tauriMocks.invoke.mockResolvedValueOnce("https://home.example.ts.net/");
-		await expect(readSavedMobileGateway()).resolves.toBe("https://home.example.ts.net");
-		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_get", undefined);
+describe("saved mobile gateways", () => {
+	const home = "https://home.example.ts.net";
+	const list = { gateways: [{ origin: home, name: "home" }], active: home };
+
+	it("reads the list and tells the app where this page is, without the hash", async () => {
+		window.history.replaceState(null, "", "/#gateways");
+		tauriMocks.invoke.mockResolvedValueOnce(list);
+		await expect(readSavedGateways()).resolves.toEqual(list);
+		expect(tauriMocks.invoke).toHaveBeenCalledWith("mobile_gateway_list", {
+			home: `${window.location.origin}/`,
+		});
+		window.history.replaceState(null, "", "/");
 	});
 
 	it("propagates a saved-file read error instead of treating it as first run", async () => {
 		tauriMocks.invoke.mockRejectedValue("cannot read mobile-gateway.json: permission denied");
-		await expect(readSavedMobileGateway()).rejects.toBe(
+		await expect(readSavedGateways()).rejects.toBe(
 			"cannot read mobile-gateway.json: permission denied",
 		);
 	});
 
-	it("rejects a malformed saved origin instead of returning null", async () => {
-		tauriMocks.invoke.mockResolvedValue("http://home.example.ts.net");
-		await expect(readSavedMobileGateway()).rejects.toThrow("https://");
+	it("rejects an answer that is not a gateway list", async () => {
+		for (const answer of [null, home, { gateways: home }, { gateways: [{ origin: 1 }] }]) {
+			tauriMocks.invoke.mockResolvedValueOnce(answer);
+			await expect(readSavedGateways()).rejects.toThrow("saved gateway list is invalid");
+		}
+	});
+
+	it("sends open, update and forget to their own commands", async () => {
+		tauriMocks.invoke.mockResolvedValue(list);
+		await openSavedGateway(home);
+		await openSavedGateway(home, "home");
+		await updateSavedGateway(home, "https://lab.example.ts.net", "lab");
+		await forgetSavedGateway(home);
+		expect(tauriMocks.invoke.mock.calls).toEqual([
+			["mobile_gateway_set", { address: home, name: "" }],
+			["mobile_gateway_set", { address: home, name: "home" }],
+			[
+				"mobile_gateway_update",
+				{ address: home, next: "https://lab.example.ts.net", name: "lab" },
+			],
+			["mobile_gateway_forget", { address: home }],
+		]);
+	});
+
+	it("labels a gateway by its name, or its host with the port", () => {
+		expect(gatewayLabel({ origin: "https://home.example.ts.net:8443", name: "" })).toBe(
+			"home.example.ts.net:8443",
+		);
+		expect(gatewayLabel({ origin: home, name: "Home" })).toBe("Home");
 	});
 });

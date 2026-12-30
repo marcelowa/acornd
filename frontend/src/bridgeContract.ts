@@ -658,6 +658,8 @@ export interface GatewayBridge {
 	passkeyBegin(input: PasskeyHandoffRequest): Promise<DesktopHandoffStart>;
 	passkeyPoll(id: string): Promise<PasskeyHandoffPoll>;
 	passkeyCancel(id: string): Promise<void>;
+	/** Only in a mobile app that keeps the gateway list itself (ADR 0048): show that list. */
+	openList?(): Promise<void>;
 }
 
 /**

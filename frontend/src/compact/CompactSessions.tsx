@@ -20,7 +20,6 @@ export function CompactSessions({
 	navigation: NavigationHost;
 }) {
 	const { realMode, real, allSessions, selectedId, hiddenCount, commands, gateway } = controller;
-	void capabilities;
 	const gatewayRow =
 		controller.gatewayStore.gateways.find(
 			(item) => item.id === controller.gatewayStore.activeId,
@@ -105,6 +104,19 @@ export function CompactSessions({
 					<span>{workspaceTitle}</span>
 					<span className="tri" />
 				</button>
+				{capabilities.multiGateway ? (
+					<button
+						type="button"
+						className="mchip mono compact-gateway-chip"
+						title="Switch gateway"
+						onClick={openGateways}
+						data-testid="compact-gateway-chip"
+					>
+						<Dot tone={gatewayTone} />
+						<span>{gatewayRow?.name ?? "No gateway"}</span>
+						<span className="tri" />
+					</button>
+				) : null}
 				<button
 					type="button"
 					className="micon"
@@ -325,24 +337,26 @@ export function CompactSessions({
 					onClose={() => setWorkspaceSheet(false)}
 					testId="workspace-sheet"
 					footer={
-						<div className="msheet-gateway-footer">
-							<span className="gw-current" data-testid="workspace-sheet-gateway">
-								<Dot tone={gatewayTone} />
-								{gatewayRow?.name ?? "No gateway"}
-							</span>
-							<span className="spacer" />
-							<button
-								type="button"
-								className="mbtn small"
-								onClick={() => {
-									setWorkspaceSheet(false);
-									openGateways();
-								}}
-								data-testid="workspace-switch-gateway"
-							>
-								Switch gateway…
-							</button>
-						</div>
+						capabilities.multiGateway ? undefined : (
+							<div className="msheet-gateway-footer">
+								<span className="gw-current" data-testid="workspace-sheet-gateway">
+									<Dot tone={gatewayTone} />
+									{gatewayRow?.name ?? "No gateway"}
+								</span>
+								<span className="spacer" />
+								<button
+									type="button"
+									className="mbtn small"
+									onClick={() => {
+										setWorkspaceSheet(false);
+										openGateways();
+									}}
+									data-testid="workspace-switch-gateway"
+								>
+									Switch gateway…
+								</button>
+							</div>
+						)
 					}
 				>
 					<div className="msheet-list">

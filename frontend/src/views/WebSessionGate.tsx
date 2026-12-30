@@ -66,9 +66,42 @@ function GateFrame({
 	testId: string;
 	children: ReactNode;
 }) {
+	// In a mobile app that keeps the gateway list (ADR 0048), signing in here is not the only way
+	// on: switching to a gateway you are signed out of must not strand you on it.
+	const openList = desktopBridge().gateways.openList;
+	useEffect(() => {
+		if (openList === undefined) return;
+		let disposed = false;
+		let dispose: (() => void) | undefined;
+		void desktopBridge()
+			.onBack(() => void openList())
+			.then(
+				(cleanup) => {
+					if (disposed) cleanup();
+					else dispose = cleanup;
+				},
+				() => undefined,
+			);
+		return () => {
+			disposed = true;
+			dispose?.();
+		};
+	}, [openList]);
 	const page = (
 		<div className={`ob-page${touch ? " touch-targets" : ""}`} data-testid={testId}>
-			{children}
+			{openList === undefined ? (
+				children
+			) : (
+				// The page lays its children out in a row, so the link needs a column of its own.
+				<div className="ob">
+					{children}
+					<div className="ob-alt">
+						<button type="button" className="ob-toggle" onClick={() => void openList()}>
+							Gateways
+						</button>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 	return layout === "compact" ? <div className="compact compact-onboarding">{page}</div> : page;

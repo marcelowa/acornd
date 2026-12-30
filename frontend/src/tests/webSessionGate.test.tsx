@@ -878,4 +878,47 @@ describe("web session gate gateway down", () => {
 		expect(screen.getByTestId("web-session-gate")).not.toHaveTextContent("Cloudflare");
 		expect(screen.queryByTestId("console-inside")).not.toBeInTheDocument();
 	});
+
+	it("leads from the sign-in page to the app's gateway list, by button and native back", async () => {
+		installGatewayFetch({ mode: "signedout" });
+		const { bridge, Gate } = await freshGate();
+		const openList = vi.fn(async () => {});
+		bridge.gateways.openList = openList;
+		let back: (() => void) | undefined;
+		const stopBack = vi.fn();
+		bridge.onBack = vi.fn(async (handler: () => void) => {
+			back = handler;
+			return stopBack;
+		});
+		const user = userEvent.setup();
+		render(
+			<Gate>
+				<div data-testid="console-inside" />
+			</Gate>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Gateways" }));
+		expect(openList).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(back).toBeDefined());
+		back?.();
+		expect(openList).toHaveBeenCalledTimes(2);
+
+		// Once inside, back belongs to the console again.
+		await user.type(screen.getByTestId("web-sign-in-email"), "ada@example.com");
+		await user.type(screen.getByTestId("web-sign-in-password"), "a long enough password");
+		await user.click(screen.getByTestId("web-sign-in-submit"));
+		await screen.findByTestId("console-inside");
+		expect(stopBack).toHaveBeenCalled();
+	});
+
+	it("offers no gateway list outside an app that keeps one", async () => {
+		installGatewayFetch({ mode: "signedout" });
+		const { Gate } = await freshGate();
+		render(
+			<Gate>
+				<div />
+			</Gate>,
+		);
+		await screen.findByTestId("web-sign-in-submit");
+		expect(screen.queryByRole("button", { name: "Gateways" })).not.toBeInTheDocument();
+	});
 });

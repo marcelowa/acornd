@@ -57,7 +57,6 @@ import type {
 import { isGatewayDownError } from "./bridgeContract";
 import { normalizeAttachment, readJson, responseError } from "./bridgeWeb";
 import { defaultInputCapabilities, normalizeHostCapabilities } from "./capabilities";
-import { normalizeGatewayOrigin } from "./mobileGateway";
 import { isTauriMobileAssetSetup } from "./tauriHost";
 import { tauriInvoke, tauriListen } from "./tauriIpc";
 import {
@@ -447,29 +446,6 @@ export function createTauriBridge(): AppBridge {
 	}
 
 	async function addGateway(input: ConnectInput): Promise<ConnectResult> {
-		if (isTauriMobileAssetSetup()) {
-			const parsed = normalizeGatewayOrigin(input.address);
-			if (!parsed.ok) return { ok: false, error: parsed.error };
-			try {
-				const saved = await tauriInvoke<unknown>("mobile_gateway_set", {
-					address: parsed.origin,
-				});
-				const address = typeof saved === "string" && saved !== "" ? saved : parsed.origin;
-				const id = "mobile";
-				const gateways: Gateway[] = [
-					{
-						id,
-						name: new URL(address).hostname || "gateway",
-						address,
-						state: "connected",
-					},
-				];
-				applyStore({ gateways, activeId: id });
-				return { ok: true, id };
-			} catch (error) {
-				return { ok: false, error: errorText(error) };
-			}
-		}
 		const label = input.name.trim();
 		const passwordConnect = input.email !== undefined || input.password !== undefined;
 		const args: Record<string, unknown> = passwordConnect
