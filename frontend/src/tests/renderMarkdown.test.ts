@@ -41,6 +41,10 @@ describe("the markdown renderer", () => {
 		expect(renderMarkdown("[x](javascript:alert(1))")).not.toContain("javascript:");
 	});
 
+	it("file: links lose their href", () => {
+		expect(renderMarkdown("[x](file:///tmp/notes.txt)")).not.toContain("file:");
+	});
+
 	it("images are refused", () => {
 		expect(renderMarkdown("![alt](https://example.com/x.png)")).not.toContain("<img");
 	});

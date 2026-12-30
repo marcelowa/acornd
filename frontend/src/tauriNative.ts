@@ -1,6 +1,7 @@
 import type { LifecycleEvent, RunFinishedNotice, SupportBundleReceipt } from "./bridgeContract";
 import { contentDispositionFilename, failureMessage } from "./bridgeWeb";
 import { normalizeLifecycleEvent } from "./capabilities";
+import { parseHttpUrl } from "./lib/httpUrl";
 import { tauriInvoke, tauriListen } from "./tauriIpc";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -99,5 +100,8 @@ export async function downloadSupportBundleViaWebview(
 }
 
 export async function openNativeUrl(url: string): Promise<void> {
-	await tauriInvoke<unknown>("open_url", { url });
+	const value = url.trim();
+	const parsed = parseHttpUrl(value);
+	if (!parsed.ok) throw new Error(parsed.error);
+	await tauriInvoke<unknown>("open_url", { url: value });
 }

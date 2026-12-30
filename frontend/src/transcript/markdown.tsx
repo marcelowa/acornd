@@ -1,5 +1,7 @@
-import { useMemo } from "react";
+import { type MouseEvent, useMemo } from "react";
 import { cn } from "cn";
+import { desktopBridge } from "../bridge";
+import { parseHttpUrl } from "../lib/httpUrl";
 import { Chart } from "./chart";
 import { renderMarkdown } from "./render-markdown";
 import { MermaidDiagram } from "./mermaid-diagram";
@@ -16,6 +18,24 @@ export interface MarkdownProps {
 	live?: boolean | undefined;
 }
 
+/**
+ * Markdown links must leave the console instead of navigating the WebView. On Android a page
+ * loaded over the console has no browser chrome or back path, so every link goes through the
+ * bridge to the external browser; non-http schemes stay blocked.
+ */
+function handleMarkdownClick(event: MouseEvent<HTMLDivElement>): void {
+	const target = event.target;
+	if (!(target instanceof Element)) return;
+	const anchor = target.closest("a");
+	if (!(anchor instanceof HTMLAnchorElement) || !event.currentTarget.contains(anchor)) return;
+	event.preventDefault();
+	const href = anchor.getAttribute("href")?.trim() ?? "";
+	const parsed = parseHttpUrl(href, window.location.href);
+	if (!parsed.ok) return;
+	const targetUrl = /^https?:\/\//i.test(href) ? href : parsed.url.href;
+	void desktopBridge().openUrl(targetUrl);
+}
+
 export function Markdown({ children, className, streaming = false, live = false }: MarkdownProps) {
 	const segments = useMemo(
 		() => (streaming ? [{ kind: "text" as const, text: children }] : splitBlocks(children)),
@@ -27,6 +47,7 @@ export function Markdown({ children, className, streaming = false, live = false 
 			dir="auto"
 			className={cn("markdown prose", className)}
 			data-live={live ? "true" : undefined}
+			onClick={handleMarkdownClick}
 		>
 			{segments.map((segment, index) =>
 				segment.kind === "mermaid" ? (

@@ -253,6 +253,17 @@ test("renders rich markdown, custom fences, diagrams, callouts and checklists", 
 	const link = entry.getByRole("link", { name: "link" });
 	await expect(link).toHaveAttribute("target", "_blank");
 	await expect(link).toHaveAttribute("rel", "noreferrer noopener");
+	const beforeLink = page.url();
+	await link.click();
+	await expect
+		.poll(async () =>
+			(await callsWith(page, "open_url")).map(
+				(call) => (call.args[0] as { url?: string }).url,
+			),
+		)
+		.toEqual(["https://example.com"]);
+	expect(page.url()).toBe(beforeLink);
+	await expect(entry).toBeVisible();
 	await expect(entry.locator("script")).toHaveCount(0);
 	await expect(entry.locator("img")).toHaveCount(0);
 	await expect(entry).toContainText("<script>alert(1)</script>");
