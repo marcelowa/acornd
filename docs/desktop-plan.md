@@ -1,8 +1,8 @@
 # Desktop plan — real gateway to basic chat
 
-Status: slices 1-8 implemented 2026-12-17; happy flow, onboarding, session actions, drafts, RTL, optimistic send, queue/steer, attachments/images (100 MB per file, 500 MB per message), tool depth, real inspector, and real Workspaces / Settings / Runs windows done; Mac smoke pending for slices 4-8. Own login and device sessions landed later (ADR 0044, 2026-12-24): desktop stores a session cookie in keychain slot `session:<gateway id>` under `dev.acornd.console.session`, never reads old `gateway:<id>` items, and passkeys are unavailable on desktop; where this slice history says install token or older setup flow, ADR 0044 and `desktop/README.md` are current. The next architecture direction across desktop, iOS/Android Tauri and gateway web, with work packages for agents, is in `docs/multi-platform-plan.md`; P3-P8 completed 2026-12-19, the frontend lives at root `frontend/` and old `ui/` is retired. This file remains the desktop slice history. Plan proposed 2026-12-16. Direction: `docs/desktop-direction.md`. Mocks:
-`docs/ui-workflow/rethink-desktop/`. Spike: `desktop/` (Tauri v2 + Rust core +
-React view).
+Status: slices 1-8 implemented 2026-12-17; happy flow, onboarding, session actions, drafts, RTL, optimistic send, queue/steer, attachments/images (100 MB per file, 500 MB per message), tool depth, real inspector, and real Workspaces / Settings / Runs windows done; Mac smoke pending for slices 4-8. Own login and device sessions landed later (ADR 0044, 2026-12-24): desktop stores a session cookie in keychain slot `session:<gateway id>` under `dev.acornd.console.session`, never reads old `gateway:<id>` items, and passkeys are unavailable on desktop; where this slice history says install token or older setup flow, ADR 0044 and `desktop/README.md` are current. The next architecture direction across desktop, iOS/Android Tauri and gateway web, with work packages for agents, is in `docs/multi-platform-plan.md`; P3-P8 completed 2026-12-19, the frontend lives at root `frontend/` and old `ui/` is retired. This file remains the desktop slice history. Plan proposed 2026-12-16. Direction: `docs/desktop-direction.md`. Current mock and review
+surface: Storybook in `frontend/` (rules in `frontend/.storybook/README.md`, ADR 0049); the old
+HTML mocks were removed. Spike: `desktop/` (Tauri v2 + Rust core + React view).
 
 The goal is to reach the basic happy flow first:
 
@@ -28,10 +28,10 @@ recorded fixture (`?preview=1`); inside Tauri the fixture is never used as a fal
 - **UI system**: Tailwind CSS 4.3.5 + `@tailwindcss/vite` 4.3.5; shadcn 4.24.1 `base-nova`
   style using Base UI (`@base-ui/react` 1.9.0), `class-variance-authority` 0.7.1, `cn` 0.5.2,
   `lucide-react` 1.93.0, `tw-animate-css` 1.5.0. **No Radix in the desktop app.** Latest shadcn
-  defaults to Base UI; Radix stays only in the old `ui/`, which is frozen and replaced.
+  defaults to Base UI; the retired old `ui/` is gone.
 - **Theme**: Tailwind theme variables map to the Slate + teal tokens in `src/styles/tokens.css`;
   no shadcn default theme and no colour literals outside the token file. New shadcn components
-  live in `src/components/ui/`; the old spike primitives are temporarily in
+  live in `frontend/src/components/ui/`; the old spike primitives are temporarily in
   `src/components/primitives.tsx` and are replaced as screens move.
 - **Shell**: Tauri 2 (`@tauri-apps/api` 2.13.0, `@tauri-apps/cli` 2.13.1), Rust core in
   `desktop/core`.
@@ -62,9 +62,9 @@ The new pattern (new ADR before code; it replaces the whole-frame part of ADR 00
 4. **Reconnect stays small.** Reconnect asks only for what is after the newest known entry; when
    it fits the window it appends only those entries, otherwise it receives the newest window and
    a gap the view fills from the page route. No reconnect sends the whole transcript.
-5. **Old `ui/` does not force full frames on desktop.** The stream/attach option chooses paged
-   mode for the desktop client; the legacy browser UI keeps its old full-history mode until it
-   is retired. The wire fixture and Go/Rust/TS contract tests cover both.
+5. **Paged frames are the default.** The stream/attach option chooses paged mode for the desktop
+   client; the retired old `ui/` compatibility mode is gone. The wire fixture and Go/Rust/TS
+   contract tests cover the paged mode.
 
 Tests for this pattern: a 500+ entry conversation proves the first frame holds only the newest
 page (payload bound), the page request fetches one page at a time, scrolling loads earlier pages
@@ -81,7 +81,7 @@ goes into the Mac Keychain; restarting restores the connection. Bad token, unrea
 address and SSE disconnect show real states.
 
 - Worker + gateway: implement the transcript paging pattern above (stop preloading every
-  earlier page, add the page route/command, keep old `ui/` compatibility mode). Add the
+  earlier page, add the page route/command; the old `ui/` compatibility mode was retired in P8). Add the
   long-session tests and update protocol fixtures in Go, Rust and TS in one change.
 - Extend `acornd-core` with session check, workspace list, workspace state, entry pages
   and a streaming SSE loop with reconnect. Keep all HTTP outside the UI layer.
@@ -226,7 +226,7 @@ on the same view.
   status/apply/restart.
 - Packaging, app id, icon, version from the build, signing and notarisation.
 - Mobile/phone layout and touch targets after the desktop flow is stable.
-- Decide when the old `ui/` console is replaced.
+- The old `ui/` console was replaced by `frontend/` in P8.
 
 ## Testing and change confidence
 

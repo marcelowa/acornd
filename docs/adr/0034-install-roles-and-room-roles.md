@@ -263,7 +263,7 @@ The naming is the plan; each of these is a test that must exist before this is c
   (through `expandCommand`, not only the route), `TestOnlyTheRoomsOwnerInvites`,
   `TestAGuestLeavesAndTheOwnerRemoves`, `TestForgetIsTheRoomsOwnersAndPersonalIsNeverShared`, and
   `TestAGuestsListDoesNotBindARoomTheyWereInvitedTo`. The disabled pickers are pinned in
-  `ui/test/map.test.ts`, and `TestAGuestSpeaksAndCannotChangeTheRoom` is the route-level proof: a real
+  `frontend/tests/journeys/parity-workspaces2.spec.ts`, and `TestAGuestSpeaksAndCannotChangeTheRoom` is the route-level proof: a real
   gateway behind a signed access door refuses create, fork, hide, rename and the model, and accepts a
   message. `TestWhatAGuestMayDo` was the plan's name and the table is the built one.
 - Personal: `TestAPersonalRoomRefusesAGuest`, `TestAPersonalRoomCannotBeForgotten`,

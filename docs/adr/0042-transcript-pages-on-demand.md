@@ -47,8 +47,8 @@ disposing the other.
 
 ### 2. Legacy mode stays the default, for the old browser interface
 
-Old `ui/` expects a view's `entries` to hold the whole history. It keeps working without a
-frontend change:
+The retired old `ui/` expected a view's `entries` to hold the whole history. The legacy path
+keeps working without a frontend change:
 
 - `attach` without `pages` (or `pages: false`) is the old path. It still pages the history into
   the whole-transcript frame exactly as before. That path is the only place that preloads, and it

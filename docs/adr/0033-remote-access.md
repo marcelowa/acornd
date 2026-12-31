@@ -212,11 +212,13 @@ building it is the token's lifetime and its refresh behaviour.
   a family member's login.
 - The stored token: `remote.TestTheSetupIsAFileWithItsToken`,
   `httpapi.TestRemoteApplyKeepsTheTokenButNeverReturnsIt`, `TestForgettingTheTokenKeepsTheDoor`,
-  `TestAPersonAddedInTheBookReachesTheDoor`, and `ui/test/remote.test.ts` for the forgetting call.
+  `TestAPersonAddedInTheBookReachesTheDoor`, and `frontend/src/tests/bridgeWeb.test.ts` with
+  `frontend/tests/journeys/slice8-settings.spec.ts` for the forgetting call.
 - `TestTheApiTokenIsNotNeededToKeepTheTunnelUp`, `TestACloudflaredCrashIsReportedAsDegraded`,
   `TestASetupThatDiedHalfwayResumes`.
 
-**The interface (`make ui-check`)**: pasting a token names each missing scope, and the setup's last
+**The interface (`cd frontend && npm run test:journeys`)**: pasting a token names each missing
+scope, and the setup's last
 step shows the door's answer.
 
 **The live tier (`make test-tunnel`, `ACORND_TUNNEL_TEST=1`)** — a throwaway zone and a token from

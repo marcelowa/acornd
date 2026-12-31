@@ -192,9 +192,10 @@ interface InputCapabilities {
 
 ### D9 — Compact shell
 
-- Based on approved mobile mock round 11 (`docs/ui-workflow/rethink-desktop/mob-*.html`),
-  including the dark pass and ScanSearch Inspector. Landed in P3 on 2026-12-19; compact
-  journeys and dark/light snapshots cover the paths.
+- Based on the approved mobile mock round 11 (historical HTML mocks, now removed; current
+  Storybook screens live in `frontend/src/stories/screens/` under the rules in
+  `frontend/.storybook/README.md`), including the dark pass and ScanSearch Inspector. Landed in
+  P3 on 2026-12-19; compact journeys and dark/light snapshots cover the paths.
 - One screen at a time, stack navigation, no multi-window.
 - Console header: sessions button, title + workspace, `Inspector` chip, `···` session menu.
 - Sessions replaces the rail: full-screen list with workspace switcher, gateway chip, search,
@@ -362,8 +363,9 @@ interface InputCapabilities {
   snapshots; Rust `acornd-core` tests; worker/Go suites; `make check`/`make test` where make is
   available.
 - Fake bridge tests simulate all host capabilities and both shells.
-- New compact-shell journeys at 390×844 (or agreed phone viewport) for every path in mock round
-  10; visual snapshots for compact dark/light plus existing wide snapshots.
+- New compact-shell journeys at 390×844 (or agreed phone viewport) for every approved compact
+  path; visual snapshots for compact dark/light plus existing wide snapshots. Storybook stories
+  cover component variants and feature states (`frontend/.storybook/README.md`, T14).
 - Same journey suite runs in browser with `bridgeWeb` against a real gateway for cookie auth,
   SSE, uploads, downloads and SPA routes.
 - Rust tests: core client/wire, command handlers, adapters with fakes; loopback fake gateway.
@@ -381,8 +383,8 @@ interface InputCapabilities {
 
 ### D20 — Old `ui/` retirement
 
-**Completed 2026-12-19 (P8).** The parity audit (`docs/ui-parity-audit.md`, now historical) and
-owner-confirmed bar landed in `frontend/` with tests: rich markdown pipeline, mid-run secret
+**Completed 2026-12-19 (P8).** The parity audit and owner-confirmed bar landed in `frontend/`
+with tests: rich markdown pipeline, mid-run secret
 request card, slash list, settings/workspace/update/remote gaps and the six small wired gaps.
 The gateway serves the single frontend build from `gateway/web/dist` at `/` with SPA fallback
 and missing-asset 404s; `/next` and `/next/*` redirect to `/`. Old `ui/`, `tools/check-ui.mjs`,
@@ -430,11 +432,12 @@ Done and green on this server:
   sessions/drafts/pickers/RTL/optimistic send, queue/steer, attachments/images, transcript
   depth, real Workspaces/Settings/Runs windows, 100 MB per file / 20 files / 500 MB per
   message, `GET /api/runs`. Mac smoke of desktop slices 4-8 is still pending.
-- P0 mobile mock round 11 complete with dark-only pass and ScanSearch Inspector; owner approved
-  the mocks on 2026-12-18. Gallery at `http://coding.tailed76ef.ts.net:7780/` is organized into
-  current Wide / Compact / Side by side tabs plus the round archive, and every current card
-  carries layout · input · host labels. The three axes are written into `AGENTS.md`,
-  `docs/engineering/standards.md` (T15), plan D4/D6, and the mock AGENTS rules.
+- P0 mobile mock round 11 was completed with the dark-only pass and ScanSearch Inspector and
+  approved on 2026-12-18. The HTML mock gallery, screenshots and mock server are historical and
+  removed; current mocks and screen states are Storybook stories under `frontend/src/stories/`,
+  following `frontend/.storybook/README.md`, ADR 0049 and the `ui-storybook` skill. The three
+  axes are written into `AGENTS.md`, `docs/engineering/standards.md` (T15), plan D4/D6, and the
+  Storybook toolbar mapping.
 - P1 foundation: `bridgeContract.ts` (`AppBridge`, `HostCapabilities`, `InputCapabilities`,
   `layoutMode`, `LifecycleEvent`), shared routes/navigation host, preview/journey-fake
   overrides, Rust `platform_capabilities`/`subscribe_lifecycle` and `acornd-core::platform`
@@ -494,7 +497,7 @@ Done and green on this server:
   single build at `/` with SPA fallback and missing-asset 404s; `/next` and `/next/*` redirect
   to `/`; old `ui/`, its tests, `tools/check-ui.mjs` and old UI Makefile/CI targets are
   deleted; Makefile, CI, release and docs build and describe `frontend/` at the repo root
-  (moved from `desktop/frontend`). `docs/ui-parity-audit.md` is historical. Turn grouping, "Latest" jump pill and transcript virtualization are required follow-up tasks,
+  (moved from `desktop/frontend`). Turn grouping, "Latest" jump pill and transcript virtualization are required follow-up tasks,
   not yet done, sequenced one at a time in the order: "Latest" jump pill, turn grouping, virtualization (owner decision 2026-12-19).
 - Current test baseline (2026-12-19): frontend 318 unit tests in 44 files; build, typecheck,
   lint and format:check green; 175 journeys passed + 3 env-gated real-gateway journeys skipped
@@ -516,7 +519,7 @@ Skipped or left for later:
 - Device smoke on Android/iOS (background/resume, network loss/return, native back, deep
   links, notification permission/channel, Keystore/Keychain, share sheet, file upload) and Mac
   desktop smoke remain pending.
-- Current `desktop/`, `docs/desktop-plan.md`, `docs/desktop-direction.md`, mobile mocks and
+- Current `desktop/`, `docs/desktop-plan.md`, `docs/desktop-direction.md`, Storybook stories and
   frontend changes are uncommitted; do not commit unless the owner asks.
 
 Environment notes for agents on the current Linux server:
@@ -542,7 +545,10 @@ General rules for every work package:
   package explicitly changes them.
 - Do not copy feature logic into a second shell. Shells own layout/navigation/chrome; features
   and core stay shared.
-- Use existing tokens and components; no explanatory copy inside product UI or mocks.
+- Use existing tokens and components; no explanatory copy inside product UI or mocks (T16:
+  product UI carries only product words; explanation lives in story names, Storybook docs/README
+  and replies). Follow `frontend/.storybook/README.md` and the `ui-storybook` skill for UI
+  stories and mocks.
 - Small changes; failing test with each behavior fix/feature; update `docs/features.md` for
   product features; update this plan/status after delivery.
 - Shared contract files (`bridge.ts`, capabilities, routes, commands) have one owner at a time.
@@ -553,7 +559,7 @@ General rules for every work package:
 Dependency order:
 
 ```text
-P0 complete and approved mobile mocks (round 11 + dark pass + ScanSearch Inspector)
+P0 historical mobile mock round 11 (HTML mocks removed; Storybook README now rules mocks)
 P1 contract + capabilities + route/window host (frontend + Rust)
   ├── P2 command registry + wide shell extraction (frontend)
   │      └── P3 compact shell (done 2026-12-19)
@@ -567,64 +573,13 @@ P10 build workflow + PR/version release channels (build.yml green on PR #102, PR
     channel live 2026-12-19, CI green; version tag path, PR-close and signing secrets open)
 ```
 
-### P0 — Complete the mobile mocks
+### P0 — Complete the mobile mocks (historical, removed)
 
-Status: round 11 complete and dark-only pass applied 2026-12-18; gallery reorganized into
-current Wide / Compact / Side by side + archive round pages with three-axis labels. Owner
-approved the mocks (round 11 + dark pass + ScanSearch Inspector) on 2026-12-18; P3 proceeds.
-
-Owner: one dedicated mocks/design agent (separate from implementation agents). No app code.
-Edits stay in `docs/ui-workflow/rethink-desktop/` (mock HTML/CSS, `shots/`, `README.md`,
-`index.html`). Follow `docs/ui-workflow/rethink-desktop/AGENTS.md`: no explanatory text inside a
-mock, product labels/values/states/errors only, one short destructive line max, only stored
-fields, every action maps to a real route. Use existing tokens/fonts and phone sheet layout
-(390×844 phones, 1440×900 sheets). Keep existing round 10 screens; extend and refine them.
-
-Round 10 currently covers: console at rest/running with queued row, sessions, session menu,
-model/effort picker, Inspector, Settings list, Defaults detail, Runs cards, Workspaces list/
-detail, Gateways list, Connect/Claim/Connect a provider. Missing coverage to complete:
-
-- **Console and composer states:** new/empty session; blocked composer (`No provider connected`,
-  `No model allowed`); workspace waking (`Opening …` with stage); worker stopped; stream
-  reconnecting/offline; error strips with Retry/Dismiss; optimistic send (`Sending…`,
-  `Working…`); queued/steer rows with cancel pending; attachment chips (uploading, ready, failed,
-  remove), attachment-only send, large-file error; draft restored with stamp; image thumbnails;
-  sender/author/notice/compaction/reset/provider error/RTL samples; tool folded/open/failed with
-  diagnostics; message actions without hover (long-press/overflow sheet with Copy/Fork).
-- **Sheets and prompts:** agent picker sheet (same contents as desktop P2); rename/in-place or
-  rename sheet; compact preview/confirm sheet with entries/turns; hide/restore + Hidden screen;
-  file/photo picker sheet or system picker state (native iOS/Android look simplified); secret
-  request card above composer; key/value secret answer sheet; restart-required state; keyboard-
-  open compact composer layout (composer above keyboard, transcript short).
-- **Settings panes (phone forms):** Models & providers (provider list + filter, allow models,
-  login dialog/device code/API key prompt, errors); Agents (list + resolved detail/layers/guards);
-  Secrets (list + add/rotate/delete forms); People (list + add/person models/revoke/restore);
-  Remote access (status, preview zones, apply, enable/restart, check door, errors; no stored
-  token or forget-token control per ADR 0044);
-  Updates (available/checking/install confirm with active runs list, restarting, rollback,
-  failed); loading/error/retry states.
-- **Workspaces:** loading/error/empty; creating conflict error; opening/failed/stopped statuses;
-  members add/remove errors; support preview sheet and bundle saved/share path; read-only
-  (guest) state.
-- **Runs:** loading/error/empty; search no-match; workspace filter change; refresh pending;
-  subagent row; session opening from run? (only if route exists).
-- **Gateways:** gateway detail/edit/Replace token/Check/Forget; connect gateway form (name,
-  address, token or setup code); connecting/offline/unauthorized/switch states; claim/setup link.
-- **Onboarding continuation:** Remote access step (preview/apply/enable/check/error); provider
-  connect prompts (API key, device code, waiting/cancel/error); allow models + default model
-  step; finish; connect/claim errors (wrong token, no answer, wrong setup code, bad email,
-  already claimed); sign-in instead.
-- **Mobile system states:** notification permission prompt; push notification/lock-screen
-  preview with tap target (payload IDs only, no message/secret content); foreground banner;
-  background/foreground resume/reconnect; share sheet for support bundle; dark and light coverage
-  for every new screen; safe areas/home indicator on all.
-- **Gallery:** update `index.html` mobile section and `README.md` round notes; regenerate all
-  mobile screenshots with `shot.mjs`; verify live mock links; report scope and open design
-  questions to the owner. Do not change app code or the architecture decisions.
-
-Exit criteria: every flow above has phone mock screens (or a concise state sheet) with only real
-product copy and stored fields; all screenshots regenerated; owner approval recorded 2026-12-18
-before P3 implementation.
+Status: historical. The round 11 HTML mocks, gallery, screenshots and Bun mock server were
+removed. Owner approval of round 11 (dark pass and ScanSearch Inspector) was recorded
+2026-12-18 and P3 proceeded from it. Current mocks and screen states live in Storybook under
+`frontend/src/stories/`; follow `frontend/.storybook/README.md`, ADR 0049, standards T14–T16 and
+the `ui-storybook` skill. There are no HTML mocks and no separate mock server.
 
 ### P1 — Contract, capabilities, lifecycle types, route/window host
 
@@ -679,8 +634,9 @@ Status: complete 2026-12-19. Compact shell, screens and bottom sheets, `InputCap
 contract and every source, compact journeys and dark/light visual snapshots, wide-touch tests
 and browser shell switching with route/session/draft state preserved are green.
 
-Owner: frontend agent. Depends P1, completes after P2. Approved mock round 11 is the design;
-owner feedback may adjust.
+Owner: frontend agent. Depends P1, completes after P2. The approved mobile mock round 11
+(historical HTML mocks, removed) set the design; current compact screen states are Storybook
+screens under `frontend/src/stories/screens/`.
 
 Deliverables:
 
@@ -881,8 +837,8 @@ Not implemented (P7 skipped, no stub code).
 
 ### P8 — Old UI parity, one build, retire `ui/`
 
-Status: complete 2026-12-19. Parity audit (2026-12-18, `docs/ui-parity-audit.md`, now
-historical) and owner-confirmed bar landed in `frontend/` with tests. Gateway `/` serves the
+Status: complete 2026-12-19. The parity audit and owner-confirmed bar landed in `frontend/` with
+tests. Gateway `/` serves the
 single frontend build from `gateway/web/dist` with SPA fallback and missing-asset 404s; `/next`
 and `/next/*` redirect to the matching `/` path. Old `ui/`, `tools/check-ui.mjs`, old UI
 Makefile/CI targets, and the `/next` embed are removed; release CI builds `frontend/` into
@@ -997,9 +953,9 @@ parallel and meet the speed rules in `docs/engineering/builds.md`.
 3. **Android secure storage** (P5): choose a Tauri plugin/store or a small native Keystore helper; current `keyring` dependency has no Android backend. — **A Rust SecretStore layer with one adapter per host**; Android adapter wraps the Android Keystore (use a maintained Tauri v2 plugin behind the adapter if one exists, otherwise a small native helper). Keyring stays for desktop.
 4/9. **Desktop OS priority** (P9) / **App store distribution** (P5/P9): Windows/Linux now or after macOS/iOS/Android; affects adapters, CI, signing. TestFlight/internal distribution vs public store for iOS; Play/internal APK vs store for Android; Apple Developer account/signing. — **iOS via TestFlight, Android as an APK file.** Signed artifacts and builds come later; this server cannot build iOS or Windows.
 5. **Generated mobile projects** (P5): commit `gen/apple`/`gen/android` or generate per build; choose before agents scaffold them. — **COMMIT `gen/apple` and `gen/android`.** Ignore only build output (`gen/android/app/build`, Gradle caches, Pods) and secrets/keys/certs.
-6. **Old UI parity list** (P8): confirm the parity bar in `docs/ui-parity-audit.md` (minimum: rich markdown pipeline, mid-run secret prompt, slash list, settings/workspace/update/remote gaps) and whether unwired old component surfaces count; decide temporary gateway path name and when to switch `/`. — **Parity bar:** ACCEPTED the minimum bar, plus the six small wired gaps: (a) composer context meter + Compact threshold + dialog context text, (b) coarse-pointer Enter rule, (c) harness-down/reconnecting pill + disabled composer, (d) provider login details (copy address/code, Try again, single-method auto-start, forget/disconnect confirm, provider search), (e) session rail extras (Secrets row action, unread marks, stale-run age, date grouping, hide New conversation for guests), (f) rail width/collapse persistence. **Unwired old components:** do NOT count for parity. **Gateway path switch:** the `/` switch and deletion of old `ui/` ride in one change with the P8 parity ports; old `ui/` cannot be served under a prefix cheaply. **Required follow-up tasks (owner decision 2026-12-19), not yet done, sequenced one at a time:** turn grouping, "Latest" jump pill and transcript virtualization — in the order: "Latest" jump pill, turn grouping, virtualization.
+6. **Old UI parity list** (P8): confirm the parity bar (minimum: rich markdown pipeline, mid-run secret prompt, slash list, settings/workspace/update/remote gaps) and whether unwired old component surfaces count; decide temporary gateway path name and when to switch `/`. — **Parity bar:** ACCEPTED the minimum bar, plus the six small wired gaps: (a) composer context meter + Compact threshold + dialog context text, (b) coarse-pointer Enter rule, (c) harness-down/reconnecting pill + disabled composer, (d) provider login details (copy address/code, Try again, single-method auto-start, forget/disconnect confirm, provider search), (e) session rail extras (Secrets row action, unread marks, stale-run age, date grouping, hide New conversation for guests), (f) rail width/collapse persistence. **Unwired old components:** do NOT count for parity. **Gateway path switch:** the `/` switch and deletion of old `ui/` ride in one change with the P8 parity ports; old `ui/` cannot be served under a prefix cheaply. **Required follow-up tasks (owner decision 2026-12-19), not yet done, sequenced one at a time:** turn grouping, "Latest" jump pill and transcript virtualization — in the order: "Latest" jump pill, turn grouping, virtualization.
 7. **Frontend location/name** (P8): keep `desktop/frontend` until retirement, or move to a neutral path (`web/`/`frontend/`) as a standalone change. — **Move `desktop/frontend` to root `frontend/`** as one small standalone change right after P3 lands, before P8 parity work.
-8. **Mobile mocks** (P0/P3): owner review/approval of the completed P0 mobile mocks before finalizing compact shell; tablet/landscape support timing later. — **APPROVED** (round 11 + dark pass + ScanSearch Inspector), so P3 proceeds. **Tablet/landscape:** later.
+8. **Mobile mocks** (P0/P3): owner review/approval of the completed P0 mobile mocks before finalizing compact shell; tablet/landscape support timing later. — **APPROVED** (round 11 + dark pass + ScanSearch Inspector), so P3 proceeded; those HTML mocks were later removed and Storybook is the mock surface. **Tablet/landscape:** later.
 
 **Open (still undecided: hardware builds and signing)**
 
