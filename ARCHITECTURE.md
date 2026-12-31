@@ -78,6 +78,7 @@ for `sessions.json`; the install token and setup-code file names live beside `id
 | `config.json` | install-wide config, mounted read-only into every sandbox (ADR 0014) | acornd never creates it | — |
 | `session.sqlite` in `layout.State` | a workspace's conversations | the worker | the worker's storage |
 | `drafts.json` in `layout.State` | unsent composer text | `control` | a snapshot under `Control.mu`, then temp file and rename; one writer |
+| `pending.json` in `layout.State` | secret requests waiting for a person, and answered ones whose turn has not started; names and shapes, never a value; 0600. Left out of update backups and support bundles | `control` | `Control.pendingWriteMu` + `layout.WriteFile`; one writer |
 
 `control.Registry` and `control.ChangeDefaults` are the two read-modify-write paths for
 `workspaces.json` and `settings.json`. Before them, a writer saved the copy it had read and erased
@@ -85,7 +86,8 @@ a change another process made meanwhile. Do not write those two files any other 
 
 Lock order inside `control` (comments in `workspaces.go` and `hub.go`): the registry file's lock,
 then `Workspaces.mu`, then a `Control`'s `mu`, then the update hub's `mu`. Never the reverse.
-`lockorder_test.go` holds one of these edges.
+`lockorder_test.go` holds one of these edges. A `Control`'s queue has its own order: `lifecycle`,
+then `pendingWriteMu`, then `pendingMu`.
 
 ## Who may call the console
 
@@ -172,6 +174,12 @@ one for "this conversation's view moved". The hub caches the newest view per con
 client wakes, reads the newest state and view, and skips what it missed. A queue would drop the
 newest view, the one that says the run ended, and the client would never hear it. Storage is the
 truth and a reconnect is safe (S7).
+
+**A secret request does not hold a run open.** `control` writes it to `pending.json`, then answers
+the worker `queued`, and the run ends. `State.pending` carries the queue to every client. An answer
+or cancellation claims the request first, so only one counts. The answer writes the vault and records
+a continuation in the same file; `control` sends it as a new prompt, after any owed restart, and
+removes it once accepted. A crash between those two sends it again.
 
 ## The worker
 
@@ -287,7 +295,8 @@ needs cgo, so a machine without it cannot run the default tier's race pass.
 What is still not as the layer table wants. Sizes measured on `main` at d8cbd14, non-test Go.
 
 - **`control.Control` is large.** 161 methods over eleven files, and five mutexes: `mu`, `engineMu`,
-  `secretMu`, `lifecycle`, `continuationMu`. The package is 7,041 lines.
+  `secretMu`, `lifecycle`, `continuationMu`. The package is 7,041 lines. The secret queue has since
+  replaced `continuationMu` with `pendingWriteMu` and `pendingMu`.
 - **`Workspaces` mixes four jobs:** registry persistence, the engine catalog, idle eviction and
   routing. `workspaces.go` is 1,640 lines with 59 methods on `Workspaces`, three mutex fields
   and a map of per-name start mutexes.
