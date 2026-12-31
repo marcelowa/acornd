@@ -188,10 +188,6 @@ function SecretRequestCard({
 					)}
 				</h2>
 				<div className="compact-body">
-					<p className="secret-note">
-						The agent needs this to run a command. The value goes straight to the vault;
-						it will not appear in this conversation or to the model.
-					</p>
 					<form
 						onSubmit={(event) => {
 							event.preventDefault();
