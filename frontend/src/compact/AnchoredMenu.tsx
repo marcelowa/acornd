@@ -1,6 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { registerBackCloser } from "../backStack";
-import { placeAnchoredMenu, type AnchorRect } from "../lib/anchor";
+import { anchorInFrame, placeAnchoredMenu, type AnchorRect, type FrameRect } from "../lib/anchor";
+
+function fixedContainingFrame(menu: HTMLElement): FrameRect {
+	for (
+		let node = menu.parentElement;
+		node !== null && node !== document.body && node !== document.documentElement;
+		node = node.parentElement
+	) {
+		const style = window.getComputedStyle(node);
+		const containsFixed =
+			style.transform !== "none" ||
+			style.perspective !== "none" ||
+			style.filter !== "none" ||
+			style.backdropFilter !== "none" ||
+			style.contain.includes("layout") ||
+			style.contain.includes("paint") ||
+			style.willChange.includes("transform") ||
+			style.willChange.includes("perspective") ||
+			style.willChange.includes("filter");
+		if (!containsFixed) continue;
+		const rect = node.getBoundingClientRect();
+		return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+	}
+	return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
 
 export function AnchoredMenu({
 	anchor,
@@ -31,11 +55,12 @@ export function AnchoredMenu({
 			const menu = menuRef.current;
 			if (menu === null) return;
 			const rect = menu.getBoundingClientRect();
+			const frame = fixedContainingFrame(menu);
 			setPosition(
 				placeAnchoredMenu(
-					anchor,
+					anchorInFrame(anchor, frame),
 					{ width: rect.width || width, height: rect.height },
-					{ width: window.innerWidth, height: window.innerHeight },
+					{ width: frame.width, height: frame.height },
 				),
 			);
 		};

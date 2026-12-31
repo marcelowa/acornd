@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeAnchoredMenu } from "../lib/anchor";
+import { anchorInFrame, placeAnchoredMenu } from "../lib/anchor";
 
 describe("anchored contextual menus", () => {
 	const viewport = { width: 390, height: 844 };
@@ -32,5 +32,14 @@ describe("anchored contextual menus", () => {
 		expect(result.left).toBe(8);
 		expect(result.top).toBeGreaterThanOrEqual(8);
 		expect(result.top + 600).toBeLessThanOrEqual(viewport.height - 8);
+	});
+
+	it("maps a viewport anchor into a fixed containing frame", () => {
+		expect(
+			anchorInFrame(
+				{ left: 840, right: 884, top: 150, bottom: 190 },
+				{ left: 540, top: 110, width: 360, height: 780 },
+			),
+		).toEqual({ left: 300, right: 344, top: 40, bottom: 80 });
 	});
 });

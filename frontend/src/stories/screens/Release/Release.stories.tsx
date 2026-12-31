@@ -1,4 +1,4 @@
-import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import type { Meta, StoryObj } from "@storybook/react-vite";
 import { App } from "../../../App";
 import type { UpdateRelease, UpdateStatus } from "../../../bridge";
 import { defaultSlice8Releases, type FakeGatewayOptions } from "../../../storybook/fakeGateway";
@@ -50,24 +50,9 @@ const VERSION_144_RELEASES = releasesFor("v0.14.4", {
 	"v0.14.2": "older",
 });
 
-// The release page sits outside the compact shell, so its dialog uses viewport units. Cap the
-// dialog to the 360px story frame in compact so the full sheet stays inside the phone screen.
-const withCompactDialogWidth: Decorator = (Story, context) => {
-	if (context.globals.layout !== "compact") return <Story />;
-	return (
-		<>
-			<style>{`.w10-release-compact .pdlg { max-width: calc(360px - 32px); }`}</style>
-			<div className="w10-release-compact" style={{ display: "contents" }}>
-				<Story />
-			</div>
-		</>
-	);
-};
-
 const meta = {
 	title: "Screens/Release",
 	component: App,
-	decorators: [withCompactDialogWidth],
 	parameters: {
 		layout: "fullscreen",
 		docs: { disable: true },

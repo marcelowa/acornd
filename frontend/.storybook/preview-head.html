@@ -1,0 +1,14 @@
+<script>
+	(() => {
+		const globals = new URLSearchParams(window.location.search).get("globals") ?? "";
+		const values = new Map();
+		for (const part of globals.split(/[;,]/)) {
+			const separator = part.indexOf(":");
+			if (separator === -1) continue;
+			values.set(part.slice(0, separator), part.slice(separator + 1));
+		}
+		document.documentElement.dataset.storybookLayout =
+			values.get("layout") === "compact" ? "compact" : "wide";
+		document.documentElement.dataset.theme = values.get("theme") === "light" ? "light" : "dark";
+	})();
+</script>

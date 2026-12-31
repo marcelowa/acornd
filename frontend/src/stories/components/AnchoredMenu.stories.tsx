@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AnchoredMenu } from "../../compact/AnchoredMenu";
-import { normalizeStoryGlobals } from "../../storybook/installStory";
+import type { AnchorRect } from "../../lib/anchor";
 import { CompactStage } from "./storyStage";
 
 const meta = {
@@ -35,34 +36,32 @@ function SessionMenuRows() {
 	);
 }
 
-export const AnchoredMenuBelow: Story = {
-	name: "Below: opens below anchor",
-	render: () => (
-		<CompactStage>
-			<AnchoredMenu
-				anchor={{ left: 300, right: 344, top: 40, bottom: 80 }}
-				label="Session actions"
-				testId="session-menu-sheet"
-				onClose={() => undefined}
-			>
-				<SessionMenuRows />
-			</AnchoredMenu>
-		</CompactStage>
-	),
-};
+function AnchoredMenuStory({ placement }: { placement: "below" | "above" }) {
+	const stageRef = useRef<HTMLDivElement>(null);
+	const [anchor, setAnchor] = useState<AnchorRect | null>(null);
 
-export const AnchoredMenuAbove: Story = {
-	name: "Above: opens above anchor",
-	render: (_args, context) => {
-		const layout = normalizeStoryGlobals(context.globals).layout;
-		const anchor = {
-			left: 300,
-			right: 344,
-			top: layout === "compact" ? 740 : window.innerHeight - 40,
-			bottom: window.innerHeight,
+	useLayoutEffect(() => {
+		const update = (): void => {
+			const rect = stageRef.current?.getBoundingClientRect();
+			if (rect === undefined) return;
+			const top = placement === "below" ? 40 : rect.height - 40;
+			const bottom = placement === "below" ? 80 : rect.height;
+			setAnchor({
+				left: rect.left + 300,
+				right: rect.left + 344,
+				top: rect.top + top,
+				bottom: rect.top + bottom,
+			});
 		};
-		return (
-			<CompactStage>
+		update();
+		window.addEventListener("resize", update);
+		return () => window.removeEventListener("resize", update);
+	}, [placement]);
+
+	return (
+		<CompactStage>
+			<div ref={stageRef} style={{ position: "absolute", inset: 0, pointerEvents: "none" }} />
+			{anchor === null ? null : (
 				<AnchoredMenu
 					anchor={anchor}
 					label="Session actions"
@@ -71,7 +70,17 @@ export const AnchoredMenuAbove: Story = {
 				>
 					<SessionMenuRows />
 				</AnchoredMenu>
-			</CompactStage>
-		);
-	},
+			)}
+		</CompactStage>
+	);
+}
+
+export const AnchoredMenuBelow: Story = {
+	name: "Below: opens below anchor",
+	render: () => <AnchoredMenuStory placement="below" />,
+};
+
+export const AnchoredMenuAbove: Story = {
+	name: "Above: opens above anchor",
+	render: () => <AnchoredMenuStory placement="above" />,
 };
