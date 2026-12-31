@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The command line, driven as a person or a script would drive it: the same binary, its own
@@ -391,5 +393,48 @@ func TestTheCommandGroupsSayWhatTheyCanDo(t *testing.T) {
 	// A secret that is not there is an error, not a silent success.
 	if _, _, code = cli(t, dir, "", "secret", "show", "ABSENT", "--data-dir", dir); code == 0 {
 		t.Error("showing a secret that does not exist should fail")
+	}
+}
+
+// Ctrl-C reaches every command of `acornd start | tee log` at once, so the log's reader can be gone
+// before the gateway has finished stopping. A line it cannot write must not end it there, with its
+// sandboxes still running.
+func TestAGatewayWhoseLogReaderIsGoneStillStopsCleanly(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	if skipReason != "" {
+		t.Skip(skipReason)
+	}
+	dir := t.TempDir()
+	logs, written, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logs.Close()
+	install := &system{t: t, DataDir: dir}
+	command := exec.Command(gatewayBin, "start", "--data-dir", dir, "--workspaces-dir", filepath.Join(dir, "workspaces"),
+		"--host", "127.0.0.1", "--port", "0")
+	command.Env = install.environment("", false, "ACORND_MODEL=faux/faux-1")
+	command.Stdout, command.Stderr = written, written
+	release, err := startInOwnGroup(command, stopGrace)
+	_ = written.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// A gateway that never listens would hold this read for good.
+	stuck := time.AfterFunc(90*time.Second, func() { _ = command.Process.Kill() })
+	defer stuck.Stop()
+	lines := bufio.NewScanner(logs)
+	// The setup code is the last thing a new install says on its own.
+	for lines.Scan() && !strings.Contains(lines.Text(), "setup code") {
+	}
+	_ = logs.Close()
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Wait(); err != nil {
+		t.Errorf("the gateway should stop cleanly with nothing reading its log: %v", err)
 	}
 }
