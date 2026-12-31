@@ -5590,7 +5590,8 @@ button.chip:hover {
 	display: block;
 	width: 100%;
 }
-.secret-input-field {
+.secret-input .secret-input-field {
+	width: 100%;
 	padding-right: 36px;
 }
 .secret-mask {

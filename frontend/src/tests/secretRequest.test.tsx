@@ -195,7 +195,7 @@ describe("the secret request card", () => {
 		);
 		expect(screen.getByTestId("secret-request-value")).toHaveAttribute(
 			"placeholder",
-			"leave blank to keep the stored value",
+			"blank keeps the stored value",
 		);
 		const save = screen.getByRole("button", { name: "Save secret" });
 		expect(save).toBeEnabled();

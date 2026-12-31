@@ -47,7 +47,7 @@ export const SecretRequestCard: Story = {
 		await waitFor(() => {
 			const input = findTestId("secret-request-value");
 			return input instanceof HTMLInputElement &&
-				input.placeholder === "leave blank to keep the stored value"
+				input.placeholder === "blank keeps the stored value"
 				? input
 				: null;
 		}, "the existing secret placeholder did not appear");

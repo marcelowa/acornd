@@ -212,7 +212,7 @@ function SecretRequestCard({
 								value={value}
 								placeholder={
 									existing
-										? "leave blank to keep the stored value"
+										? "blank keeps the stored value"
 										: "the value is never shown again"
 								}
 								aria-label="Secret value"
