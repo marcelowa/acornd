@@ -86,7 +86,6 @@ export function SecretCard({
 						<SecretInput
 							id={`${id}-value`}
 							value={value}
-							placeholder="the value is never shown again"
 							aria-label={`Value for ${request.name}`}
 							data-testid={`${id}-value`}
 							onChange={(event) => setValue(event.target.value)}
@@ -141,10 +140,6 @@ export function SecretCard({
 						<p className="secret-note">Every workspace will be able to use it.</p>
 					) : null}
 				</div>
-				<p className="secret-note">
-					The value stays on the host and is substituted only for these hosts and
-					locations.
-				</p>
 				<details className="secret-card-options" open={optionsOpen}>
 					<summary>Options</summary>
 					<div className="secret-card-option-fields">
