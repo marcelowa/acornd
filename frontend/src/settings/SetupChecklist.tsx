@@ -34,10 +34,6 @@ export function SetupChecklist({
 	return (
 		<div className="card" data-testid="settings-setup">
 			<h3 className="card-h">Getting started</h3>
-			<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
-				Four things this install needs before it is useful. None of them is a prerequisite
-				for another, and anything already done says so.
-			</div>
 			<div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
 				{steps.map((step) => (
 					<div className="engine-row" key={step.id} data-testid={`setup-step-${step.id}`}>
@@ -50,9 +46,6 @@ export function SetupChecklist({
 							>
 								{step.done ? <DoneMark /> : null}
 								{step.title}
-							</div>
-							<div className="dim" style={{ fontSize: 12 }}>
-								{step.why}
 							</div>
 						</div>
 						{step.done ? null : (

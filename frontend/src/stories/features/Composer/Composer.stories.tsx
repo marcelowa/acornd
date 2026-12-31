@@ -389,7 +389,7 @@ export const WaitingForNextTurn: Story = {
 	play: async () => {
 		await waitForConsole();
 		await waitForTestId("queued-u1");
-		await waitForText("queued-u1", "waiting for the next turn");
+		await waitForText("queued-u1", "queued");
 	},
 };
 

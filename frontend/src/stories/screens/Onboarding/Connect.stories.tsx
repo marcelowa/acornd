@@ -42,11 +42,11 @@ export const ConnectToken: Story = {
 };
 
 export const ConnectPasskey: Story = {
-	name: "Connect: Passkey — Passkey in browser note",
+	name: "Connect: Passkey — Continue in browser",
 	parameters: at("connect", onboardingFixture({ session: { setup: false, signedIn: false } })),
 	play: async () => {
 		await clickTestId("onboarding-connect-method-passkey");
-		await waitForTestId("onboarding-passkey-note");
+		await waitForTestId("onboarding-connect-submit");
 	},
 };
 

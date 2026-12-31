@@ -9,8 +9,6 @@ test("shows install defaults and edits the provider model allowlist", async ({ p
 
 	await expect(page.getByText("Install defaults")).toBeVisible();
 	await expect(page.getByText("anthropic / sonnet-4.5")).toBeVisible();
-	await expect(page.getByText("Where settings come from")).toBeVisible();
-	await expect(page.getByText("4 models · 2 providers")).toBeVisible();
 	await expect(page.getByRole("button", { name: "medium" })).toHaveClass(/\bon\b/);
 
 	await page.getByRole("button", { name: /Models & providers/ }).click();

@@ -105,7 +105,7 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 					<input
 						autoFocus
 						value={query}
-						placeholder="Jump to a session, workspace or action"
+						placeholder="Search"
 						onChange={(event) => setQuery(event.target.value)}
 						onKeyDown={(event) => {
 							if (event.key === "ArrowDown") {

@@ -220,7 +220,7 @@ export function ProviderLoginDialog({ pending, settings, onClose, onRetry }: Pro
 					<div className="dim" style={{ fontSize: 12 }}>
 						{outcome?.ok === true
 							? "Connected. Its models are in the picker now."
-							: "A key or a sign-in is stored on this install, for every workspace."}
+							: "Used by every workspace."}
 					</div>
 					{flow === undefined ? (
 						<>

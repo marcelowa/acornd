@@ -613,25 +613,6 @@ function DefaultsPane() {
 							</div>
 						</div>
 					</div>
-					<div className="card">
-						<h3 className="card-h">Where settings come from</h3>
-						<div className="kv">
-							<span className="k">install</span>
-							<span className="v mono">sonnet-4.5 · medium · general</span>
-						</div>
-						<div className="kv">
-							<span className="k">workspace</span>
-							<span className="v">inherit</span>
-						</div>
-						<div className="kv">
-							<span className="k">session</span>
-							<span className="v">pinned per session</span>
-						</div>
-						<div className="kv">
-							<span className="k">allowlist</span>
-							<span className="v">4 models · 2 providers</span>
-						</div>
-					</div>
 				</div>
 
 				<h2 className="gal-sub">Sandbox engine</h2>
@@ -946,7 +927,6 @@ export function RealDefaultsPane({
 	const defaults = settings.defaultsState;
 	const scope = defaults !== null ? deriveScopeChain(defaults) : null;
 	const choices = allowedModelChoices(settings.providers, settings.allowlist);
-	const counts = allowlistCounts(settings.providers, settings.allowlist);
 	const installModel = state?.installDefaults.model;
 	const resolvedModel = state?.defaultModel;
 	const installKey = installModel
@@ -980,11 +960,6 @@ export function RealDefaultsPane({
 	const agentValue = state?.installDefaults.agent || state?.defaultAgent || "general";
 	const agentNames = state?.agents.map((agent) => agent.name) ?? [];
 	const agentOptions = [...new Set([...agentNames, ...(agentValue === "" ? [] : [agentValue])])];
-	const installSummary = [
-		resolvedModel?.modelId ?? "none",
-		state?.defaultThinking || "none",
-		state?.defaultAgent || "none",
-	].join(" · ");
 	const workspaceDefaults = defaults?.workspaceDefaults ?? state?.workspaceDefaults;
 	const workspaceModel = workspaceDefaults?.model;
 	const workspaceThinking = workspaceDefaults?.thinking ?? "";
@@ -1138,23 +1113,6 @@ export function RealDefaultsPane({
 											</option>
 										))}
 									</select>
-								</div>
-							</div>
-							<div className="card">
-								<h3 className="card-h">Where settings come from</h3>
-								<div className="kv">
-									<span className="k">install</span>
-									<span className="v mono">{installSummary}</span>
-								</div>
-								<div className="kv">
-									<span className="k">session</span>
-									<span className="v">pinned per session</span>
-								</div>
-								<div className="kv">
-									<span className="k">allowlist</span>
-									<span className="v">
-										{counts.models} models · {counts.providers} providers
-									</span>
 								</div>
 							</div>
 						</div>

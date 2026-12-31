@@ -974,7 +974,7 @@ test("shows the ambient pill, disables the composer when the harness is down and
 			],
 		},
 	});
-	await expect(page.getByTestId("queued-i1")).toContainText("waiting for the next turn");
+	await expect(page.getByTestId("queued-i1")).toContainText("Wait please");
 	await expect(page.getByTestId("entry-2")).toContainText("steered this turn");
 	await expect(page.getByTestId("entry-3")).toContainText("queued behind the turn");
 });

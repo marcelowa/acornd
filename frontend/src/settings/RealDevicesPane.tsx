@@ -111,9 +111,7 @@ export function RealDevicesPane({ gatewayId }: { gatewayId: string | undefined }
 					<PaneLoading testId="devices-loading" />
 				) : data === null ? null : (
 					<>
-						<div className="dim devices-intro">
-							Devices signed in to your account. Each one keeps its own session.
-						</div>
+						<div className="dim devices-intro">Devices signed in to your account.</div>
 						<div className="row devices-toolbar">
 							<span className="dim">
 								{devices.length === 0
