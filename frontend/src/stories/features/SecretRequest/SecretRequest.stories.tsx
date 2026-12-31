@@ -76,7 +76,7 @@ export const SecretRequestEnvironmentEngine: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await waitForDialogText("secret-request-card", "sandbox environment");
+		await waitForDialogText("secret-request-card", "Commands can read this value.");
 	},
 };
 

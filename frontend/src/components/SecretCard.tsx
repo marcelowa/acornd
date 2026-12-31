@@ -227,6 +227,7 @@ export function SecretCard({
 						<span className="secret-card-text" data-testid="secret-request-destination">
 							sandbox environment
 						</span>
+						<p className="secret-note">Commands can read this value.</p>
 					</div>
 				)}
 				<div className="secret-field">

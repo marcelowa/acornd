@@ -34,6 +34,7 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-sub-body")).not.toBeChecked();
 		expect(screen.getByTestId("secret-request-placeholder")).toBeInTheDocument();
 		expect(screen.getByTestId("secret-request-format")).toBeInTheDocument();
+		expect(screen.queryByText("Commands can read this value.")).toBeNull();
 		fireEvent.change(screen.getByTestId("secret-request-description"), {
 			target: { value: "release token" },
 		});
@@ -194,6 +195,7 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
 			"sandbox environment",
 		);
+		expect(screen.getByText("Commands can read this value.")).toBeInTheDocument();
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "ghp_secret" },
 		});
