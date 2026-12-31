@@ -9,7 +9,6 @@ package main
 // the device fails and the account is entitled to the group, and only once.
 
 import (
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // kvmGroupNeeded reports whether this process cannot open /dev/kvm while its account is in the kvm group. The
@@ -49,22 +49,26 @@ func kvmGroupNeeded() bool {
 	return slices.Contains(ids, group.Gid)
 }
 
-// startUnderKVMGroup runs this process again under `sg kvm`, once, and returns its exit status. It is called
-// before anything starts, so the sandbox tier, the worker and the connector all see the group. The marker keeps
-// a machine that still cannot open the device from trying again in a loop.
+// startUnderKVMGroup replaces this process with itself under `sg kvm`, once, and returns only when it could not.
+// It is called before anything starts, so the sandbox tier, the worker and the connector all see the group. The
+// marker keeps a machine that still cannot open the device from trying again in a loop.
+//
+// It replaces rather than starting a child: the pid a shell, a supervisor or a test holds has to stay the
+// gateway's. A signal sent to a waiting parent ends the parent alone, and leaves the gateway and its sandboxes
+// running.
 func startUnderKVMGroup(argv []string) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	line := append([]string{sgQuote(executable)}, sgQuoteAll(argv)...)
-	command := exec.Command("sg", "kvm", "-c", strings.Join(line, " "))
-	command.Env = append(os.Environ(), "ACORND_KVM_SG=1")
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := command.Run(); err != nil {
-		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-			os.Exit(exit.ExitCode())
-		}
+	sg, err := exec.LookPath("sg")
+	if err != nil {
+		return err
+	}
+	// The shell `sg` runs is told to replace itself too, so no shell is left in between.
+	line := append([]string{"exec", sgQuote(executable)}, sgQuoteAll(argv)...)
+	env := append(os.Environ(), "ACORND_KVM_SG=1")
+	if err := syscall.Exec(sg, []string{"sg", "kvm", "-c", strings.Join(line, " ")}, env); err != nil {
 		return fmt.Errorf("sg kvm: %w", err)
 	}
 	return nil
@@ -93,7 +97,5 @@ func startWithKVMGroup(argv []string) {
 	log.Printf("kvm: /dev/kvm is there and this account is in kvm, but this session predates the group; starting through `sg kvm`")
 	if err := startUnderKVMGroup(argv); err != nil {
 		log.Printf("kvm: %v; starting without it", err)
-		return
 	}
-	os.Exit(0)
 }
