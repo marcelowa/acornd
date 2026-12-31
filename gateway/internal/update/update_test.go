@@ -421,6 +421,33 @@ func TestBackupSkipsSecrets(t *testing.T) {
 	}
 }
 
+func TestBackupSkipsPending(t *testing.T) {
+	manager, dataDir := testManager(t)
+	workspaceState := filepath.Join(dataDir, "state", "personal")
+	if err := os.MkdirAll(workspaceState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspaceState, "pending.json"), []byte(`{"version":1,"requests":[{"name":"OPENAI_API_KEY"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := manager.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backedUpPending := filepath.Join(dir, "state", "personal", "pending.json")
+	if _, err := os.Stat(backedUpPending); !os.IsNotExist(err) {
+		t.Fatalf("backup must not hold pending.json")
+	}
+	// A backup from before this rule existed may still hold one; scrub removes it too.
+	if err := os.WriteFile(backedUpPending, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.scrubSecrets()
+	if _, err := os.Stat(backedUpPending); !os.IsNotExist(err) {
+		t.Fatalf("scrub must remove an old pending.json copy")
+	}
+}
+
 func TestMigrateEmbeddedScriptRuns(t *testing.T) {
 	manager, _ := testManager(t)
 	manager.migrateDir = ""

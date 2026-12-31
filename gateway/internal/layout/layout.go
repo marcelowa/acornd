@@ -47,3 +47,9 @@ func Session(folder string) string { return filepath.Join(folder, "session.sqlit
 
 // Drafts is what a workspace's composers hold unsent, in its state folder.
 func Drafts(state string) string { return filepath.Join(state, "drafts.json") }
+
+// Pending is a workspace's durable secret-request queue, in its state folder: the requests
+// waiting for a person to answer and the continuations an answered one still owes (ADR 0021).
+// It is metadata only, a value never belongs here, which is also why it stays out of a backup
+// (`update.Backup`) and a support bundle (`support.Collect` never reads a state folder at all).
+func Pending(state string) string { return filepath.Join(state, "pending.json") }
