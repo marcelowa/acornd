@@ -1,4 +1,4 @@
-import fixture from "../../desktop/testdata/view.json";
+import fixture from "../../desktop/testdata/view.json" with { type: "json" };
 import type {
 	AccountPasskey,
 	AccountPasskeysAnswer,
