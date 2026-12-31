@@ -395,27 +395,30 @@ use `$ACORND_<NAME>`, or set that secret's placeholder to the old literal.
 **One-time vault migration at gateway start.** The vault stays version 1 and gains an optional
 `placeholderPrefix: "ACORND"` field. On start, when the file exists without that field, every
 entry with no stored placeholder is written as its explicit `$ACORND_<NAME>`; custom literals are
-left alone. The whole file is replaced atomically under the vault lock, so a crash leaves the old
+left alone. When the new default would make a valid set of secrets invalid (a custom literal or a
+value already contains it), that secret is pinned to `$MSB_<NAME>`, the literal it had, and the
+log names it. The whole file is replaced atomically under the vault lock, so a crash leaves the old
 file or the new one, a second run changes nothing, and no value is logged or returned. A fresh
-install has no file and writes nothing.
+install has no file and writes nothing. New secrets, and cleared placeholders, store their default
+explicitly too.
 
 **Existing microsandbox sandboxes move with it.** Before the vault records the migration, each
-registry workspace using microsandbox has its stored sandbox placeholders set through a small bun
-script (`worker/src/secret-placeholders.ts`) using the pinned Node SDK. Because that SDK needs
-cgo, the gateway does not link it: the gateway runs the ensured bun over the ensured worker
-sources under the install folder (or the development worker from `ACORND_WORKER`). The script
-receives only names and placeholder literals on stdin, never values, and calls `modify` with
-`policy: "next_start"`. A running sandbox is stopped after that write so the next start uses the
-new literal and nothing keeps substituting the old one while the interface or agent shows the
-new one. If the script refuses or fails, the vault is not rewritten and boot refuses the
-migration; the next start repeats the idempotent sandbox step. A failed or partial run before
-the vault write therefore leaves the old vault in place.
+registry workspace using microsandbox has the placeholders of the secrets its sandbox already
+holds set through a small bun script (`worker/src/secret-placeholders.ts`) using the pinned Node
+SDK. Because that SDK needs cgo, the gateway does not link it. The script comes from the managed
+worker folder, the one `ACORND_WORKER` names, or the one under the install folder, never from the
+current directory. It receives only names and placeholder literals on stdin, never values, and
+calls `modify` with `policy: "next_start"`. A running sandbox is stopped while its live config
+still holds an old literal. A sandbox that fails is logged and does not stop the gateway or the
+vault write: opening its workspace reconciles it with the vault again, and reports the problem
+there if that fails too.
 
 **Rollback.** No version bump is needed: an older gateway reads version 1 with the explicit
-placeholders and ignores the unknown marker field, and the retitled sandbox config matches those
-explicit literals. If an older gateway writes the vault later it drops the marker; a later upgrade
-runs the idempotent migration again for any placeholder-free entries. The script bridge also
-closes the gap where `msb modify --secret` always creates `$MSB_<NAME>`: after the CLI adds a new
-secret to an existing sandbox, the bridge sets its desired placeholder; adding or changing a
-placeholder without that path is still refused before touching the vault or sandbox.
-
+placeholders and ignores the unknown marker field. It works with sandboxes that already hold the
+literals the vault names. It is not clean for a sandbox that does not: one whose update failed, or
+one that has not yet received a secret added after the upgrade. The older gateway cannot change a
+placeholder, so it refuses there until that sandbox is removed and created again. If an older
+gateway writes the vault later it drops the marker; a later upgrade runs the idempotent migration
+again. The script bridge also closes the gap where `msb modify --secret` always creates
+`$MSB_<NAME>`: after the CLI adds a new secret to an existing sandbox, the bridge sets its desired
+placeholder; adding or changing a placeholder without that path is still refused.

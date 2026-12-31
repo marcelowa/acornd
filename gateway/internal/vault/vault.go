@@ -212,37 +212,86 @@ func (s *Store) PlaceholderMigrationNeeded() (bool, error) {
 	return doc.PlaceholderPrefix != placeholderMigration, nil
 }
 
+// PlanDefaultPlaceholders is the entry list MigrateDefaultPlaceholders would store, without
+// writing it, so sandboxes can be updated to the same literals first.
+func (s *Store) PlanDefaultPlaceholders() ([]Entry, error) {
+	doc, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	planned, _ := planDefaultPlaceholders(doc.Secrets)
+	return planned, nil
+}
+
 // MigrateDefaultPlaceholders pins every entry without a stored placeholder to $ACORND_<NAME>
-// and marks the file migrated. Custom placeholders stay untouched. It writes the whole file
-// atomically under the vault lock, so a crash leaves the old file or the new one, and a second
-// run changes nothing. Values never reach a log or an error.
-func (s *Store) MigrateDefaultPlaceholders() (int, error) {
+// and marks the file migrated. An entry whose new default would make a valid set of secrets
+// invalid is pinned to the literal it had before, $MSB_<NAME>, and named in kept. Custom
+// placeholders stay untouched. It writes the whole file atomically under the vault lock, so a
+// crash leaves the old file or the new one, and a second run changes nothing. Values never reach
+// a log or an error.
+func (s *Store) MigrateDefaultPlaceholders() (changed int, kept []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	release, err := layout.Lock(s.path)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer release()
 	doc, exists, err := s.loadExisting()
-	if err != nil || !exists {
-		return 0, err
+	if err != nil || !exists || doc.PlaceholderPrefix == placeholderMigration {
+		return 0, nil, err
 	}
-	if doc.PlaceholderPrefix == placeholderMigration {
-		return 0, nil
-	}
-	changed := 0
-	for i := range doc.Secrets {
-		if doc.Secrets[i].Placeholder == "" {
-			doc.Secrets[i].Placeholder = DefaultPlaceholderPrefix + doc.Secrets[i].Name
+	planned, kept := planDefaultPlaceholders(doc.Secrets)
+	for i := range planned {
+		if planned[i].Placeholder != doc.Secrets[i].Placeholder {
 			changed++
 		}
 	}
+	doc.Secrets = planned
 	doc.PlaceholderPrefix = placeholderMigration
 	if err := s.save(doc); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return changed, nil
+	return changed - len(kept), kept, nil
+}
+
+// previousDefaultPrefix is what a secret without a stored placeholder showed before $ACORND_.
+const previousDefaultPrefix = "$MSB_"
+
+// planDefaultPlaceholders starts from what every defaulted entry showed before and moves them to
+// $ACORND_ one at a time, keeping each move only if it breaks no set of secrets that was valid.
+func planDefaultPlaceholders(entries []Entry) (planned []Entry, kept []string) {
+	planned = append([]Entry(nil), entries...)
+	var defaulted []int
+	for i := range planned {
+		if planned[i].Placeholder == "" {
+			defaulted = append(defaulted, i)
+			planned[i].Placeholder = previousDefaultPrefix + planned[i].Name
+		}
+	}
+	for _, i := range defaulted {
+		candidate := append([]Entry(nil), planned...)
+		candidate[i].Placeholder = DefaultPlaceholderPrefix + candidate[i].Name
+		if breaksValidSet(planned, candidate) {
+			kept = append(kept, planned[i].Name)
+			continue
+		}
+		planned = candidate
+	}
+	return planned, kept
+}
+
+// breaksValidSet reports whether an effective set valid before the change is invalid after it.
+// The empty path is the set a workspace with no secrets of its own receives.
+func breaksValidSet(before, after []Entry) bool {
+	_, workspaces := documentGlobalsAndWorkspaces(before)
+	for _, path := range append(sortedWorkspacePaths(workspaces), "") {
+		if validateEffectiveSet(EffectiveEntries(before, path)) == nil &&
+			validateEffectiveSet(EffectiveEntries(after, path)) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // List returns every entry's metadata, global and workspace, sorted by name.
@@ -550,6 +599,8 @@ func newEntry(in Upsert, hosts []string) (Entry, error) {
 	if in.Placeholder != nil {
 		entry.Placeholder = *in.Placeholder
 	}
+	// Stored, not implied: an older gateway would read an empty one as $MSB_<name>.
+	entry.Placeholder = EffectivePlaceholder(entry.Name, entry.Placeholder)
 	if in.Format != nil {
 		entry.Format = *in.Format
 	}
@@ -580,7 +631,7 @@ func patchedEntry(entry Entry, in Upsert, hosts []string) (Entry, error) {
 		entry.Substitution = *in.Substitution
 	}
 	if in.Placeholder != nil {
-		entry.Placeholder = *in.Placeholder
+		entry.Placeholder = EffectivePlaceholder(entry.Name, *in.Placeholder)
 	}
 	if in.Format != nil {
 		entry.Format = *in.Format

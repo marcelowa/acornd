@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // SecretDelivery is host-side substitution: the value never enters the guest.
@@ -272,6 +273,12 @@ type placeholderUpdater interface {
 	UpdateSecretPlaceholders(ctx context.Context, name string, secrets []sandbox.Secret) (sandbox.SecretChange, error)
 }
 
+// WithWorkerDir names the worker folder the gateway runs, where the placeholder script is.
+func (m *Microsandbox) WithWorkerDir(dir string) *Microsandbox {
+	m.workerDir = dir
+	return m
+}
+
 // WithPlaceholderScript points the SDK placeholder bridge at explicit bun and script paths,
 // for tests and for a layout this package does not guess.
 func (m *Microsandbox) WithPlaceholderScript(bun, script string) *Microsandbox {
@@ -289,58 +296,30 @@ func (m *Microsandbox) hasPlaceholderPath() bool {
 	if m.runner != nil {
 		return false
 	}
-	bun, script, ok := m.placeholderBridge()
-	return ok && bun != "" && script != ""
+	_, _, ok := m.placeholderBridge()
+	return ok
 }
 
-// placeholderBridge finds the ensured bun and the worker's placeholder script. In an installed
-// release both sit under the install folder; a development worker comes from ACORND_WORKER
-// or the repository beside the executable.
+// placeholderBridge finds the ensured bun and the worker's placeholder script. The script comes
+// from the worker folder the gateway runs, or the one under the install folder. Nothing is looked
+// for relative to the current directory: that may be a folder somebody else can write.
 func (m *Microsandbox) placeholderBridge() (bun, script string, ok bool) {
-	if m.placeholderBun != "" && m.placeholderScript != "" {
-		return m.placeholderBun, m.placeholderScript, true
-	}
 	script = m.placeholderScript
 	if script == "" {
-		script = findPlaceholderScript(m.dataDir)
+		worker := m.workerDir
+		if worker == "" {
+			worker = filepath.Join(m.dataDir, "worker")
+		}
+		script = filepath.Join(worker, "src", "secret-placeholders.ts")
 	}
-	if script == "" {
+	if info, err := os.Stat(script); err != nil || info.IsDir() {
 		return "", "", false
 	}
 	bun = m.placeholderBun
 	if bun == "" {
 		bun = findBun(m.dataDir)
 	}
-	if bun == "" {
-		return "", "", false
-	}
-	return bun, script, true
-}
-
-func findPlaceholderScript(dataDir string) string {
-	workers := []string{}
-	if dir := os.Getenv("ACORND_WORKER"); dir != "" {
-		workers = append(workers, dir)
-	}
-	workers = append(workers,
-		filepath.Join(dataDir, "worker"),
-		"worker", "../worker", "../../worker", "../../../worker",
-		"../../../../worker",
-	)
-	if executable, err := os.Executable(); err == nil {
-		workers = append(workers, filepath.Join(filepath.Dir(executable), "..", "..", "worker"))
-	}
-	for _, worker := range workers {
-		path := filepath.Join(worker, "src", "secret-placeholders.ts")
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			abs, err := filepath.Abs(path)
-			if err == nil {
-				return abs
-			}
-			return path
-		}
-	}
-	return ""
+	return bun, script, bun != ""
 }
 
 func findBun(dataDir string) string {
@@ -388,6 +367,8 @@ func (m *Microsandbox) updatePlaceholdersWithScript(ctx context.Context, name st
 	command.Dir = filepath.Dir(filepath.Dir(script))
 	command.Env = mergeEnv(os.Environ(), m.Env())
 	command.Stdin = strings.NewReader(string(payload))
+	// A cancelled script's children may hold the output pipe open.
+	command.WaitDelay = 5 * time.Second
 	output, commandErr := command.CombinedOutput()
 	if commandErr != nil {
 		text := strings.TrimSpace(string(output))
@@ -498,24 +479,19 @@ func (m *Microsandbox) SecretsChanged(ctx context.Context, name string, secrets 
 	if placeholderChange(persisted, desired) && !m.hasPlaceholderPath() {
 		return sandbox.SecretChange{}, sandbox.RefuseSecretChange(sandbox.SecretPlaceholderRefusal)
 	}
-	// A change in names, hosts or substitution needs the CLI first; it creates new secrets with
-	// the engine's own $MSB_ default. Then the SDK bridge puts the desired placeholders on the
-	// stored config, because `msb modify --secret` has no placeholder option.
 	if !sameSecretShape(persisted, desired) {
-		if _, err := m.restartForSecrets(ctx, name, persisted, desired); err != nil {
-			return sandbox.SecretChange{}, err
-		}
-		if placeholderChange(placeholdersAfterCLI(persisted, desired), desired) {
-			if _, err := m.applyPlaceholderChange(ctx, name, desired, running); err != nil {
-				return sandbox.SecretChange{}, err
-			}
-		}
-		return sandbox.SecretChange{RestartRequired: true}, nil
+		return m.reshapeSecrets(ctx, name, persisted, desired, running)
 	}
 	// A placeholder change on an existing set goes through the supported SDK/engine path.
 	if placeholderChange(persisted, desired) {
 		return m.applyPlaceholderChange(ctx, name, desired, running)
 	}
+	return m.settleSecrets(ctx, name, active, persisted, desired, running)
+}
+
+// settleSecrets is the rest of SecretsChanged, once the stored config has the desired names,
+// policy and placeholders.
+func (m *Microsandbox) settleSecrets(ctx context.Context, name string, active, persisted []engineSecret, desired []sandbox.Secret, running bool) (sandbox.SecretChange, error) {
 	// A placeholder already stored for the next start but not active in the running sandbox
 	// needs only a restart; do not call modify for it.
 	if running && placeholderChange(active, desired) {
@@ -530,6 +506,21 @@ func (m *Microsandbox) SecretsChanged(ctx context.Context, name string, secrets 
 	// The name set and the policy are already in the running sandbox: this is a rotation, or a
 	// metadata change the engine can take live.
 	return m.applyLive(ctx, name, active, persisted, desired)
+}
+
+// reshapeSecrets applies a change in names, hosts or substitution. The CLI goes first and creates
+// new secrets with the engine's own $MSB_ default; then the SDK bridge puts the desired
+// placeholders on the stored config, because `msb modify --secret` has no placeholder option.
+func (m *Microsandbox) reshapeSecrets(ctx context.Context, name string, persisted []engineSecret, desired []sandbox.Secret, running bool) (sandbox.SecretChange, error) {
+	if _, err := m.restartForSecrets(ctx, name, persisted, desired); err != nil {
+		return sandbox.SecretChange{}, err
+	}
+	if placeholderChange(placeholdersAfterCLI(persisted, desired), desired) {
+		if _, err := m.applyPlaceholderChange(ctx, name, desired, running); err != nil {
+			return sandbox.SecretChange{}, err
+		}
+	}
+	return sandbox.SecretChange{RestartRequired: true}, nil
 }
 
 // applyPlaceholderChange uses the supported SDK/engine path when the runner provides one,
@@ -548,11 +539,10 @@ func (m *Microsandbox) applyPlaceholderChange(ctx context.Context, name string, 
 	return sandbox.SecretChange{RestartRequired: running}, nil
 }
 
-// MigrateDefaultPlaceholders updates an existing sandbox's stored placeholders to acornd's
-// current defaults. It runs at gateway boot before the vault rewrite, so a crash leaves the
-// old vault and the next boot repeats this idempotent step. A running sandbox is stopped after
-// the next-start config is written: no running guest keeps substituting the old literal while
-// the interface and agent show the new one.
+// MigrateDefaultPlaceholders sets the stored placeholders of the secrets an existing sandbox
+// already has; the engine cannot add one without its value, so the rest arrive when the workspace
+// opens. A running sandbox is stopped while its live config still holds an old literal, including
+// one left that way by an earlier attempt that stored the new literal and then failed.
 func (m *Microsandbox) MigrateDefaultPlaceholders(ctx context.Context, name string, secrets []sandbox.Secret) error {
 	if !m.Installed() {
 		return nil
@@ -565,23 +555,27 @@ func (m *Microsandbox) MigrateDefaultPlaceholders(ctx context.Context, name stri
 	if err != nil {
 		return err
 	}
-	desired := substitutedSecrets(secrets)
-	if !placeholderChange(inspect.Config.secrets(), desired) {
-		return nil
-	}
-	if updater, ok := m.runner.(placeholderUpdater); ok {
-		if _, err := updater.UpdateSecretPlaceholders(ctx, name, desired); err != nil {
+	stored := heldSecrets(inspect.Config.secrets(), secrets)
+	changed := placeholderChange(inspect.Config.secrets(), stored)
+	if changed {
+		if _, err := m.applyPlaceholderChange(ctx, name, stored, running); err != nil {
 			return err
 		}
-	} else if m.runner != nil {
-		return sandbox.RefuseSecretChange(sandbox.SecretPlaceholderRefusal)
-	} else if err := m.updatePlaceholdersWithScript(ctx, name, desired); err != nil {
-		return err
 	}
-	if running {
+	active := inspect.ActiveConfig.secrets()
+	if running && (changed || placeholderChange(active, heldSecrets(active, secrets))) {
 		return m.Stop(ctx, name)
 	}
 	return nil
+}
+
+// heldSecrets is the part of desired whose names the engine's config already has.
+func heldSecrets(current []engineSecret, desired []sandbox.Secret) []sandbox.Secret {
+	names := make(map[string]bool, len(current))
+	for _, secret := range current {
+		names[secret.EnvVar] = true
+	}
+	return slices.DeleteFunc(substitutedSecrets(desired), func(secret sandbox.Secret) bool { return !names[secret.Name] })
 }
 
 // applyLive applies the set to the running sandbox and reads back what the engine did. A refusal

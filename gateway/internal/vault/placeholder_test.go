@@ -116,8 +116,8 @@ func TestPlaceholderAndFormatRoundTripAndPointerSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved[0].Value != "real-value" || resolved[0].Placeholder != "" {
-		t.Errorf("clearing placeholder should keep value and store empty default: %+v", resolved[0])
+	if resolved[0].Value != "real-value" || resolved[0].Placeholder != "$ACORND_ACCOUNT" {
+		t.Errorf("clearing placeholder should keep value and store the default: %+v", resolved[0])
 	}
 }
 
@@ -131,8 +131,8 @@ func TestCreateDefaultsPlaceholderAndFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved[0].Placeholder != "" || resolved[0].Format != "" {
-		t.Errorf("default stored fields should stay empty: %+v", resolved[0])
+	if resolved[0].Placeholder != "$ACORND_TOKEN" || resolved[0].Format != "" {
+		t.Errorf("the default placeholder is stored, the format stays empty: %+v", resolved[0])
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -1071,7 +1072,8 @@ func TestSupportedPlaceholderPathErrorDoesNotFallBackToModify(t *testing.T) {
 }
 
 // Live: proves the pinned engine accepts a quoted numeric placeholder, reports it in
-// inspect, keeps it across a live rotation, and still refuses an unsupported change.
+// inspect, keeps it across a live rotation, changes it through the real script for the next start, and
+// leaves the config alone when the script is missing or fails.
 func TestLivePlaceholderCreateInspectRotateAndRefuse(t *testing.T) {
 	if os.Getenv("ACORND_LIVE_SANDBOX") == "" {
 		t.Skip("set ACORND_LIVE_SANDBOX=1 to boot a real sandbox")
@@ -1146,21 +1148,67 @@ func TestLivePlaceholderCreateInspectRotateAndRefuse(t *testing.T) {
 		Name: "TOKEN", Value: "live-rotated-value", Hosts: []string{"api.example.com"},
 		Placeholder: "987654321", Headers: true,
 	}}
-	if change, err := driver.SecretsChanged(ctx, name, changed); !sandbox.IsSecretRefusal(err) || change != (sandbox.SecretChange{}) {
-		t.Fatalf("a placeholder change without a supported path should be refused: change=%+v err=%v", change, err)
+	placeholders := func(label, active, stored string) {
+		t.Helper()
+		inspect, err := driver.inspect(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for side, want := range map[string]struct {
+			entries     []engineSecret
+			placeholder string
+		}{
+			"active": {inspect.ActiveConfig.secrets(), active},
+			"stored": {inspect.Config.secrets(), stored},
+		} {
+			if len(want.entries) != 1 || want.entries[0].Placeholder != want.placeholder {
+				t.Errorf("%s %s placeholder = %+v, want %s", label, side, want.entries, want.placeholder)
+			}
+		}
 	}
-	inspect, err = driver.inspect(ctx, name)
+
+	bun, err := exec.LookPath("bun")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for label, entries := range map[string][]engineSecret{
-		"active after refusal": inspect.ActiveConfig.secrets(),
-		"stored after refusal": inspect.Config.secrets(),
-	} {
-		if len(entries) != 1 || entries[0].Placeholder != "123456789" {
-			t.Errorf("%s placeholder = %+v, want 123456789", label, entries)
-		}
+	failing := filepath.Join(t.TempDir(), "fail.ts")
+	if err := os.WriteFile(failing, []byte("process.exit(1);\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	driver.WithPlaceholderScript(bun, filepath.Join(dataDir, "missing.ts"))
+	if change, err := driver.SecretsChanged(ctx, name, changed); !sandbox.IsSecretRefusal(err) || change != (sandbox.SecretChange{}) {
+		t.Fatalf("without a script the change should be refused: change=%+v err=%v", change, err)
+	}
+	placeholders("after refusal", "123456789", "123456789")
+	driver.WithPlaceholderScript(bun, failing)
+	if change, err := driver.SecretsChanged(ctx, name, changed); err == nil || change != (sandbox.SecretChange{}) {
+		t.Fatalf("a failing script should fail the change: change=%+v err=%v", change, err)
+	}
+	placeholders("after failure", "123456789", "123456789")
+
+	script, err := filepath.Abs("../../../../worker/src/secret-placeholders.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.WithPlaceholderScript(bun, script)
+	change, err = driver.SecretsChanged(ctx, name, changed)
+	if err != nil || !change.RestartRequired {
+		t.Fatalf("placeholder change: change=%+v err=%v", change, err)
+	}
+	placeholders("before restart", "123456789", "987654321")
+
+	// A secret the sandbox never had must not make the migration fail.
+	added := sandbox.Secret{Name: "ADDED_LATER", Value: "v", Hosts: []string{"api.example.com"}, Headers: true}
+	if err := driver.MigrateDefaultPlaceholders(ctx, name, append([]sandbox.Secret{added}, changed...)); err != nil {
+		t.Fatalf("migration: %v", err)
+	}
+	if running, _, err := driver.runningState(ctx, name); err != nil || running {
+		t.Fatalf("a sandbox with the old literal live should be stopped: running=%v err=%v", running, err)
+	}
+	if err := driver.Start(ctx, name, changed); err != nil {
+		t.Fatal(err)
+	}
+	placeholders("after restart", "987654321", "987654321")
 }
 
 func TestPlaceholderScriptReceivesNamesAndPlaceholdersOnly(t *testing.T) {
@@ -1237,6 +1285,7 @@ func TestMigrateDefaultPlaceholdersUpdatesRunningSandboxAndStopsIt(t *testing.T)
 	}
 	// A second run sees the stored literal already migrated and does nothing.
 	engine.calls = nil
+	engine.status = "Stopped"
 	supported.updates = 0
 	if err := driver.MigrateDefaultPlaceholders(context.Background(), engine.name, desired); err != nil {
 		t.Fatal(err)

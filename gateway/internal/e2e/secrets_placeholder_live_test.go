@@ -53,7 +53,8 @@ func TestMicrosandboxPlaceholderRoundTripAndChange(t *testing.T) {
 			scriptRule{
 				Match: "show after change",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
-					"command": `printf 'after=[%s]' "$NUMERIC_TOKEN"`,
+					// The old literal, sent as text, must reach the host as it is.
+					"command": `printf 'after=[%s]' "$NUMERIC_TOKEN"; (` + aptGet + ` update -qq >/dev/null 2>&1 || true) && ` + aptGet + ` install -y -qq --no-install-recommends curl >/dev/null 2>&1 && curl -fsS -H 'X-Old: 123456789' https://httpbin.org/headers`,
 				}}},
 				Reply: "the numeric token changed",
 			},
@@ -140,6 +141,24 @@ func rotateNumericSecret(t *testing.T, c *client, root string, s *system, config
 
 func assertNumericPlaceholderChange(t *testing.T, c *client, root string, s *system, configPath, oldPlaceholder, placeholder, value, rotated string) {
 	t.Helper()
+	// A refused change writes neither the vault nor the sandbox config.
+	vaultPath := filepath.Join(s.DataDir, "secrets.json")
+	vaultBefore, err := os.ReadFile(vaultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configBefore, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := c.do("POST", "/api/secrets", map[string]any{
+		"name": "NUMERIC_TOKEN", "placeholder": "not a placeholder",
+	}); status != 400 {
+		t.Fatalf("an invalid placeholder should be refused, got %d %s", status, body)
+	}
+	assertFileUnchanged(t, "a refused change rewrote the vault", vaultPath, vaultBefore)
+	assertFileUnchanged(t, "a refused change rewrote sandbox.yaml", configPath, configBefore)
+
 	status, body := c.do("POST", "/api/secrets", map[string]any{
 		"name":        "NUMERIC_TOKEN",
 		"description": "a token with a numeric placeholder",
@@ -165,6 +184,10 @@ func assertNumericPlaceholderChange(t *testing.T, c *client, root string, s *sys
 	changed := c.waitForText("personal", root, "the numeric token changed")
 	if !strings.Contains(changed.all(), "after=["+placeholder+"]") {
 		t.Fatalf("the new placeholder should be in the guest:\n%s", changed.all())
+	}
+	// httpbin's echo, not the command's own text.
+	if echo := strings.ReplaceAll(changed.all(), `\`, ""); !strings.Contains(echo, `"X-Old": "`+oldPlaceholder+`"`) {
+		t.Fatalf("the old literal should reach the host unsubstituted:\n%s", changed.all())
 	}
 	if strings.Contains(changed.all(), "after=["+oldPlaceholder+"]") {
 		t.Fatalf("the old placeholder should no longer be in the guest:\n%s", changed.all())

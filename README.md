@@ -293,7 +293,8 @@ Tool secrets are values a command needs. They stay out of the transcript and out
   gateway start after upgrading, old default placeholders move from `$MSB_<NAME>` to
   `$ACORND_<NAME>` once, including existing microsandbox sandboxes; custom literals stay as they
   are. Scripts or files that contain the literal text `$MSB_<NAME>` must be changed to
-  `$ACORND_<NAME>` (or the secret given that custom placeholder). A legacy conflict is reported
+  `$ACORND_<NAME>` (or the secret given that custom placeholder). A secret whose new default would
+  conflict with another keeps `$MSB_<NAME>`, and the gateway log names it. A legacy conflict is reported
   loudly and blocks delivery until it is fixed.
 - The engine swaps in the real value only for the secret's allowed hosts and only over HTTPS. A
   plain HTTP request is not intercepted. On an environment engine the value is in the sandbox

@@ -43,6 +43,8 @@ type Microsandbox struct {
 	// ensured bun and worker sources under the install folder.
 	placeholderBun    string
 	placeholderScript string
+	// workerDir is the worker folder the gateway runs; empty means the one under the install.
+	workerDir string
 }
 
 // Version is the engine release acornd runs. Nesting is a switch here rather than an engine

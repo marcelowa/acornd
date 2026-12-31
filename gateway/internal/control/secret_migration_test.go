@@ -127,26 +127,32 @@ func TestSecretPlaceholderMigrationUpdatesSandboxThenVault(t *testing.T) {
 	}
 }
 
-func TestSecretPlaceholderMigrationLeavesVaultOnSandboxFailure(t *testing.T) {
-	w, base, _, _, path := migrationFixture(t, false)
-	before, err := os.ReadFile(path)
-	if err != nil {
+// A sandbox that cannot be updated must not stop the gateway or hold the vault back.
+func TestOpenSurvivesASandboxThatCannotMigrate(t *testing.T) {
+	w, base, _, store, _ := migrationFixture(t, false)
+	if err := w.persist("personal"); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.migrateSecretPlaceholders(context.Background()); err == nil {
-		t.Fatal("migration should fail when the sandbox cannot apply placeholders")
+	if err := w.Open(context.Background()); err != nil {
+		t.Fatalf("the gateway must start: %v", err)
 	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(before) {
-		t.Errorf("failed migration changed the vault:\nbefore:\n%s\nafter:\n%s", before, after)
+	t.Cleanup(w.Close)
+	needed, err := store.PlaceholderMigrationNeeded()
+	if err != nil || needed {
+		t.Fatalf("vault not migrated: needed=%v err=%v", needed, err)
 	}
 	for _, call := range base.calls {
-		if len(call) > 0 && call[0] != "list" && call[0] != "inspect" {
+		if len(call) > 0 && (call[0] == "modify" || call[0] == "stop") {
 			t.Errorf("failed migration touched the sandbox: %v", base.calls)
 		}
+	}
+}
+
+func TestSecretPlaceholderMigrationReportsTheFailedSandbox(t *testing.T) {
+	w, _, _, _, _ := migrationFixture(t, false)
+	err := w.migrateSecretPlaceholders(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "personal") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

@@ -50,7 +50,7 @@ func TestPlaceholderMigrationIsOneTimeAndLeavesCustomLiterals(t *testing.T) {
 	if err != nil || !needed {
 		t.Fatalf("old vault should need migration: needed=%v err=%v", needed, err)
 	}
-	changed, err := store.MigrateDefaultPlaceholders()
+	changed, _, err := store.MigrateDefaultPlaceholders()
 	if err != nil || changed != 1 {
 		t.Fatalf("migration changed=%d err=%v, want one default entry", changed, err)
 	}
@@ -81,7 +81,7 @@ func TestPlaceholderMigrationIsOneTimeAndLeavesCustomLiterals(t *testing.T) {
 	if err != nil || needed {
 		t.Fatalf("migration should be recorded: needed=%v err=%v", needed, err)
 	}
-	again, err := store.MigrateDefaultPlaceholders()
+	again, _, err := store.MigrateDefaultPlaceholders()
 	if err != nil || again != 0 {
 		t.Fatalf("second migration changed=%d err=%v, want 0", again, err)
 	}
@@ -107,7 +107,7 @@ func TestFreshInstallHasNothingToMigrateAndNoFile(t *testing.T) {
 	if err != nil || needed {
 		t.Fatalf("fresh install needed=%v err=%v", needed, err)
 	}
-	changed, err := store.MigrateDefaultPlaceholders()
+	changed, _, err := store.MigrateDefaultPlaceholders()
 	if err != nil || changed != 0 {
 		t.Fatalf("fresh migration changed=%d err=%v", changed, err)
 	}
@@ -130,8 +130,8 @@ func TestFreshInstallHasNothingToMigrateAndNoFile(t *testing.T) {
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if raw.PlaceholderPrefix != "ACORND" || raw.Secrets[0].Placeholder != "" {
-		t.Errorf("a new secret should use the new default without a stored literal: %+v", raw)
+	if raw.PlaceholderPrefix != "ACORND" || raw.Secrets[0].Placeholder != "$ACORND_TOKEN" {
+		t.Errorf("a new secret should store the new default: %+v", raw)
 	}
 	needed, err = store2.PlaceholderMigrationNeeded()
 	if err != nil || needed {
@@ -150,7 +150,7 @@ func TestFailedMigrationLeavesTheOldVaultUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.MigrateDefaultPlaceholders(); err == nil {
+	if _, _, err := store.MigrateDefaultPlaceholders(); err == nil {
 		t.Fatal("an unreadable version should refuse migration")
 	}
 	after, err := os.ReadFile(filepath.Clean(path))
