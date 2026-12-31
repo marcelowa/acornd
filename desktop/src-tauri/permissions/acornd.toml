@@ -112,6 +112,7 @@ commands.allow = [
   "stop_provider_auth",
   "open_url",
   "notify_run_finished",
+  "notify_secret_needed",
   "onboarding_done",
   "open_window"
 ]

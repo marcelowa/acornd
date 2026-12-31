@@ -38,6 +38,7 @@ import type {
 	RemotePreview,
 	RemoteStatus,
 	RunFinishedNotice,
+	SecretNeededNotice,
 	RunRow,
 	RunsAnswer,
 	SecretsAnswer,
@@ -2446,6 +2447,9 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 		},
 		async notifyRunFinished(run: RunFinishedNotice): Promise<void> {
 			record("notify_run_finished", clone(run));
+		},
+		async notifySecretNeeded(notice: SecretNeededNotice): Promise<void> {
+			record("notify_secret_needed", clone(notice));
 		},
 		async openWindow(name: WindowName): Promise<void> {
 			if (config.kind === "tauri") {

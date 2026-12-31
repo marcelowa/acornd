@@ -28,7 +28,7 @@ use acornd_core::gateway::{Event, SessionInfo, StreamControl, StreamItem};
 use acornd_core::mobile::{MobileGatewayList, MobileGatewayStore, MOBILE_GATEWAY_FILE};
 #[cfg(mobile)]
 use acornd_core::native::BundleReceipt;
-use acornd_core::native::{Notifier, RunFinished, RunOutcome};
+use acornd_core::native::{Notifier, RunFinished, RunOutcome, SecretNeeded};
 use acornd_core::platform::HostCapabilities;
 use acornd_core::shell::{
     GatewayInfo, GatewayService, GatewayState, GatewayStoreView, HandoffPollResult, HandoffStart,
@@ -1785,6 +1785,21 @@ fn notify_run_finished(
     TauriNotifier::new(&app).notify_run_finished(&run)
 }
 
+/// Show the local notification for a conversation waiting on a secret.
+#[tauri::command(async)]
+fn notify_secret_needed(
+    app: AppHandle,
+    workspace: String,
+    conversation: String,
+    session_title: String,
+) -> Result<(), String> {
+    TauriNotifier::new(&app).notify_secret_needed(&SecretNeeded {
+        workspace,
+        conversation,
+        session_title,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(mobile)]
@@ -1959,6 +1974,7 @@ pub fn run() {
             stop_provider_auth,
             open_url,
             notify_run_finished,
+            notify_secret_needed,
             onboarding_done,
             open_window
         ]);

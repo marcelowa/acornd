@@ -64,6 +64,7 @@ import {
 	listenNativeBack,
 	listenNativeLifecycle,
 	notifyNativeRunFinished,
+	notifyNativeSecretNeeded,
 	openNativeUrl,
 } from "./tauriNative";
 import {
@@ -713,6 +714,9 @@ export function createTauriBridge(): AppBridge {
 		async notifyRunFinished(run: RunFinishedNotice): Promise<void> {
 			await notifyNativeRunFinished(run);
 		},
+		async notifySecretNeeded(notice): Promise<void> {
+			await notifyNativeSecretNeeded(notice);
+		},
 		async openWindow(name: WindowName): Promise<void> {
 			await tauriInvoke<unknown>("open_window", { name });
 		},
@@ -1005,7 +1009,9 @@ export function createTauriBridge(): AppBridge {
 			});
 			if (!isRecord(raw) || typeof raw.restartRequired !== "boolean") return {};
 			const restartKind =
-				raw.restartKind === "worker" || raw.restartKind === "sandbox"
+				raw.restartKind === "worker" ||
+				raw.restartKind === "sandbox" ||
+				raw.restartKind === "worker-sandbox"
 					? raw.restartKind
 					: undefined;
 			return {

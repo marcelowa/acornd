@@ -124,6 +124,7 @@ export function createMobileBridge(): AppBridge {
 		async notifyRunFinished(run): Promise<void> {
 			await notifyNativeRunFinished(run);
 		},
+		async notifySecretNeeded(): Promise<void> {},
 		async openUrl(url: string): Promise<void> {
 			await openNativeUrl(url);
 		},
