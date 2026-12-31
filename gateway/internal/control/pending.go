@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -518,8 +519,9 @@ func (c *Control) commitPendingResolution(requestID string, continuation *pendin
 	})
 }
 
-// cancelPendingForConversation removes every unclaimed pending request and every pending
-// continuation for one conversation (or the whole workspace when conversationID is empty).
+// cancelPendingForConversation removes every pending request and every pending continuation for
+// one conversation (or the whole workspace when conversationID is empty). A request somebody is
+// answering goes too: their commit then finds nothing, so a stopped task is not started again.
 func (c *Control) cancelPendingForConversation(conversationID, reason string) {
 	removed, changed, err := c.takePendingForConversation(conversationID)
 	if err != nil {
@@ -545,7 +547,7 @@ func (c *Control) takePendingForConversation(conversationID string) ([]pendingRe
 	var removed []pendingRequest
 	changed := false
 	err := c.mutatePending(func() error {
-		removed, changed = removeUnclaimedPending(c.pendingRequests, conversationID)
+		removed, changed = removePendingRequests(c.pendingRequests, conversationID)
 		removedContinuation := removePendingContinuations(c.pendingContinuations, conversationID)
 		changed = changed || removedContinuation
 		if !changed {
@@ -556,7 +558,7 @@ func (c *Control) takePendingForConversation(conversationID string) ([]pendingRe
 	return removed, changed, err
 }
 
-func removeUnclaimedPending(requests map[string]*pendingRequest, conversationID string) ([]pendingRequest, bool) {
+func removePendingRequests(requests map[string]*pendingRequest, conversationID string) ([]pendingRequest, bool) {
 	ids := make([]string, 0, len(requests))
 	for id := range requests {
 		ids = append(ids, id)
@@ -565,10 +567,9 @@ func removeUnclaimedPending(requests map[string]*pendingRequest, conversationID 
 	var removed []pendingRequest
 	for _, id := range ids {
 		request := requests[id]
-		if request.claimed || (conversationID != "" && request.ConversationID != conversationID) {
+		if conversationID != "" && request.ConversationID != conversationID {
 			continue
 		}
-		request.claimed = true
 		removed = append(removed, clonePendingRequest(*request))
 		delete(requests, id)
 	}
@@ -611,16 +612,17 @@ func cancelledRequestEvent(request pendingRequest, reason string) *protocol.Secr
 	}
 }
 
-func (c *Control) removePendingContinuations(ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	return c.mutatePending(func() error {
+// removePendingContinuations drops sent continuations. cancelled reports that one was already
+// gone, which only a Stop or hide does.
+func (c *Control) removePendingContinuations(ids []string) (cancelled bool, err error) {
+	err = c.mutatePending(func() error {
 		changed := false
 		for _, id := range ids {
 			if _, ok := c.pendingContinuations[id]; ok {
 				delete(c.pendingContinuations, id)
 				changed = true
+			} else {
+				cancelled = true
 			}
 		}
 		if !changed {
@@ -628,72 +630,120 @@ func (c *Control) removePendingContinuations(ids []string) error {
 		}
 		return nil
 	})
+	return cancelled, err
 }
 
-// dispatchPendingContinuations starts the automatic turns owed after answers. A continuation
-// is removed from disk only after Prompt accepts it, so a worker that is down keeps it for
-// the next recovery. One-time continuations with no live grant fail closed in their wording.
+// dispatchPendingContinuations starts the automatic turns owed after answers. One dispatcher
+// runs at a time, or two callers would each send the same continuation. A call that arrives while
+// one is running (including from inside it, after a restart) asks it for another pass.
 func (c *Control) dispatchPendingContinuations(ctx context.Context) {
+	c.pendingMu.Lock()
+	if c.dispatching {
+		c.dispatchAgain = true
+		c.pendingMu.Unlock()
+		return
+	}
+	c.dispatching = true
+	for {
+		c.dispatchAgain = false
+		c.pendingMu.Unlock()
+		// The pass may serve a later caller, so the first caller's cancellation must not end it.
+		c.dispatchPass(context.WithoutCancel(ctx))
+		c.pendingMu.Lock()
+		if !c.dispatchAgain {
+			c.dispatching = false
+			c.pendingMu.Unlock()
+			return
+		}
+	}
+}
+
+// dispatchPass sends what is ready once. A continuation is removed from disk only after the
+// prompt is accepted, so a worker that is down keeps it for the next recovery. One-time
+// continuations with no live grant fail closed in their wording.
+func (c *Control) dispatchPass(ctx context.Context) {
 	if !c.WorkerUp() {
 		return
 	}
 	if c.SecretsRestart() && !c.AnyRunning() {
 		c.applyPendingSecretRestart(ctx)
 	}
-	groups := c.pendingContinuationGroups()
-	conversations := make([]string, 0, len(groups))
-	for conversationID := range groups {
-		conversations = append(conversations, conversationID)
-	}
-	sort.Strings(conversations)
-	for _, conversationID := range conversations {
-		if ctx.Err() != nil {
-			return
-		}
-		c.dispatchConversationContinuations(ctx, conversationID, groups[conversationID])
+	for _, conversationID := range c.continuationConversations() {
+		c.dispatchConversationContinuations(ctx, conversationID)
 	}
 }
 
-func (c *Control) dispatchConversationContinuations(ctx context.Context, conversationID string, continuations []pendingContinuation) {
+func (c *Control) dispatchConversationContinuations(ctx context.Context, conversationID string) {
 	if info, found := c.conversationInfo(conversationID); found && info.Hidden {
 		return
 	}
-	items := readyContinuations(continuations, c.SecretsRestart())
-	if len(items) == 0 {
+	items, err := c.sendContinuations(ctx, conversationID)
+	if err != nil {
+		workerpool.Log("automatic continuation for %s: %v", conversationID, err)
 		return
 	}
-	text := continuationPrompt(items)
-	if err := c.Prompt(ctx, Caller{Admin: true}, nil, conversationID, text, protocol.WhenBusyFollowUp, nil); err != nil {
-		workerpool.Log("automatic continuation for %s: %v", conversationID, err)
+	if len(items) == 0 {
 		return
 	}
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ID)
 	}
-	if err := c.removePendingContinuations(ids); err != nil {
+	cancelled, err := c.removePendingContinuations(ids)
+	if err != nil {
 		workerpool.Log("record continuation dispatch: %v", err)
+	}
+	// Stop or hide took a record while the prompt was on its way: its abort may have reached the
+	// worker first, so the turn just started is stopped again.
+	if cancelled {
+		if err := c.abortRun(ctx, nil, conversationID); err != nil {
+			workerpool.Log("stop cancelled continuation for %s: %v", conversationID, err)
+		}
 	}
 }
 
-func (c *Control) pendingContinuationGroups() map[string][]pendingContinuation {
+// sendContinuations prompts one conversation with what is ready for it and returns what was sent.
+// The records are read under the lifecycle lock: a restart may have held it for a long time, and
+// a Stop during that wait must be seen.
+func (c *Control) sendContinuations(ctx context.Context, conversationID string) ([]pendingContinuation, error) {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	items := readyContinuations(c.continuationsFor(conversationID), c.SecretsRestart())
+	if len(items) == 0 {
+		return nil, nil
+	}
+	return items, c.promptLocked(ctx, Caller{Admin: true}, nil, conversationID, continuationPrompt(items), protocol.WhenBusyFollowUp, nil)
+}
+
+func (c *Control) continuationConversations() []string {
 	c.pendingMu.Lock()
-	groups := make(map[string][]pendingContinuation)
+	defer c.pendingMu.Unlock()
+	var conversations []string
 	for _, continuation := range c.pendingContinuations {
-		groups[continuation.ConversationID] = append(groups[continuation.ConversationID], clonePendingContinuation(*continuation))
+		if !slices.Contains(conversations, continuation.ConversationID) {
+			conversations = append(conversations, continuation.ConversationID)
+		}
+	}
+	sort.Strings(conversations)
+	return conversations
+}
+
+func (c *Control) continuationsFor(conversationID string) []pendingContinuation {
+	c.pendingMu.Lock()
+	var items []pendingContinuation
+	for _, continuation := range c.pendingContinuations {
+		if continuation.ConversationID == conversationID {
+			items = append(items, clonePendingContinuation(*continuation))
+		}
 	}
 	c.pendingMu.Unlock()
-	for conversationID := range groups {
-		items := groups[conversationID]
-		sort.Slice(items, func(left, right int) bool {
-			if items[left].CreatedAt != items[right].CreatedAt {
-				return items[left].CreatedAt < items[right].CreatedAt
-			}
-			return items[left].ID < items[right].ID
-		})
-		groups[conversationID] = items
-	}
-	return groups
+	sort.Slice(items, func(left, right int) bool {
+		if items[left].CreatedAt != items[right].CreatedAt {
+			return items[left].CreatedAt < items[right].CreatedAt
+		}
+		return items[left].ID < items[right].ID
+	})
+	return items
 }
 
 func readyContinuations(items []pendingContinuation, restartPending bool) []pendingContinuation {

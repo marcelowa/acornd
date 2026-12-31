@@ -31,6 +31,8 @@ type fakeWorker struct {
 	frames  func(protocol.Frame)
 	onExit  func(error)
 	words   string
+	// during runs while a command is being answered, for what happens meanwhile.
+	during func(protocol.Command)
 }
 
 func newFakeWorker() *fakeWorker {
@@ -58,7 +60,11 @@ func (f *fakeWorker) Call(_ context.Context, command protocol.Command) (json.Raw
 		failure = one
 	}
 	answer := f.answer[command.Type]
+	during := f.during
 	f.mu.Unlock()
+	if during != nil {
+		during(command)
+	}
 	if failure != nil {
 		return nil, failure
 	}

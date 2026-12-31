@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
@@ -37,6 +39,16 @@ done
 func promptsIn(log string) int {
 	payload, _ := os.ReadFile(log)
 	return strings.Count(string(payload), `"type":"prompt"`)
+}
+
+func countCommands(worker *fakeWorker, kind string) int {
+	count := 0
+	for _, command := range worker.asked() {
+		if command.Type == kind {
+			count++
+		}
+	}
+	return count
 }
 
 func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
@@ -83,6 +95,109 @@ func TestAnswerThatOwesARestartResumesAnIdleWorkspace(t *testing.T) {
 	}
 	if document, _ := readPendingFile(t, path); len(document.Continuations) != 0 {
 		t.Errorf("continuation still owed: %+v", document.Continuations)
+	}
+}
+
+func TestConcurrentDispatchStartsOneTurn(t *testing.T) {
+	control, worker, _ := newPendingTestControl(t)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	control.workerUp = false
+	if !control.ResolveSecretOutcome(request.ID, SecretResolution{}) {
+		t.Fatal("answer should commit")
+	}
+	control.workerUp = true
+
+	// A restart holds the lock while two callers ask for the owed turns.
+	control.lifecycle.Lock()
+	var wait sync.WaitGroup
+	for range 2 {
+		wait.Go(func() { control.dispatchPendingContinuations(context.Background()) })
+	}
+	time.Sleep(50 * time.Millisecond)
+	control.lifecycle.Unlock()
+	wait.Wait()
+
+	if got := countCommands(worker, "prompt"); got != 1 {
+		t.Errorf("prompts = %d, want 1", got)
+	}
+}
+
+func TestStopOrHideWhileAnAnswerIsBeingWrittenCancelsIt(t *testing.T) {
+	stop := func(control *Control, _ *fakeWorker) error {
+		return control.AbortBy(context.Background(), nil, "7")
+	}
+	hide := func(control *Control, worker *fakeWorker) error {
+		worker.answer["conversations"] = map[string]any{"conversations": []protocol.ConversationInfo{}}
+		return control.Hide(context.Background(), Caller{}, "7", true)
+	}
+	for name, cancel := range map[string]func(*Control, *fakeWorker) error{"stop": stop, "hide": hide} {
+		for _, released := range []bool{false, true} {
+			t.Run(name, func(t *testing.T) {
+				control, worker, path := newPendingTestControl(t)
+				request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+				claimed, ok := control.ClaimSecretRequest(request.ID)
+				if !ok {
+					t.Fatal("claim")
+				}
+				if err := cancel(control, worker); err != nil {
+					t.Fatal(err)
+				}
+				if released {
+					control.ReleaseSecretRequest(request.ID)
+				} else if control.ResolveSecretClaim(claimed, SecretResolution{}) {
+					t.Error("a cancelled request was still resolved")
+				}
+				if pending := control.StateFor(Caller{}, "7").Pending; len(pending) != 0 {
+					t.Errorf("card survived: %+v", pending)
+				}
+				document, _ := readPendingFile(t, path)
+				if len(document.Requests) != 0 || len(document.Continuations) != 0 {
+					t.Errorf("records survived: %+v", document)
+				}
+				if got := countCommands(worker, "prompt"); got != 0 {
+					t.Errorf("prompts = %d, want 0", got)
+				}
+			})
+		}
+	}
+}
+
+func TestStopBeforeAWaitingContinuationIsSentCancelsIt(t *testing.T) {
+	control, worker, _ := newPendingTestControl(t)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	control.lifecycle.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		control.ResolveSecretOutcome(request.ID, SecretResolution{})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := control.AbortBy(context.Background(), nil, "7"); err != nil {
+		t.Fatal(err)
+	}
+	control.lifecycle.Unlock()
+	<-done
+	if got := countCommands(worker, "prompt"); got != 0 {
+		t.Errorf("prompts = %d, want 0", got)
+	}
+}
+
+func TestStopWhileAContinuationIsOnItsWayStopsTheTurn(t *testing.T) {
+	control, worker, _ := newPendingTestControl(t)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	worker.during = func(command protocol.Command) {
+		if command.Type != "prompt" {
+			return
+		}
+		if err := control.AbortBy(context.Background(), nil, "7"); err != nil {
+			t.Error(err)
+		}
+	}
+	if !control.ResolveSecretOutcome(request.ID, SecretResolution{}) {
+		t.Fatal("answer should commit")
+	}
+	if got := countCommands(worker, "abort"); got != 2 {
+		t.Errorf("aborts = %d, want the Stop and one for the turn it missed", got)
 	}
 }
 

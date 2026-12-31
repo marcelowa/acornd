@@ -105,6 +105,18 @@ func (c *Control) Prompt(
 	// sandbox being replaced. The restart holds this lock across Stop/Produce.
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
+	return c.promptLocked(ctx, caller, author, conversationID, text, when, attachments)
+}
+
+// promptLocked is Prompt for a caller already holding the lifecycle lock.
+func (c *Control) promptLocked(
+	ctx context.Context,
+	caller Caller,
+	author *protocol.Author,
+	conversationID, text string,
+	when protocol.WhenBusy,
+	attachments []string,
+) error {
 	// Files may ride alone: a screenshot with no words is still a message.
 	if strings.TrimSpace(text) == "" && len(attachments) == 0 {
 		return errors.New("empty message")

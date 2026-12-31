@@ -358,6 +358,9 @@ type Control struct {
 	pendingRequests      map[string]*pendingRequest
 	pendingContinuations map[string]*pendingContinuation
 	pendingLoadErr       error
+	// dispatching and dispatchAgain, under pendingMu, keep one continuation dispatcher at a time.
+	dispatching   bool
+	dispatchAgain bool
 	// restarting says stopWorker is about to be followed by a new worker. The old pointer
 	// stays in place until then so a concurrent call gets "not running" instead of a nil
 	// dereference, and its exit notification is not mistaken for a crash to supervise.
