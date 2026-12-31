@@ -27,8 +27,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -258,6 +260,11 @@ type system struct {
 
 	cmd  *exec.Cmd
 	logs *syncBuffer
+	// pipeInode names the pipe stop() reads from, captured right after Start: the inode of the
+	// write end the gateway itself holds. stdout and stderr are the same writer (s.logs), so
+	// exec gives the child one pipe for both. A survivor that still owns this inode after the
+	// whole process group has been killed is what was keeping Wait from seeing EOF.
+	pipeInode string
 }
 
 // start boots the gateway against a scratch installation and stops it when the test ends.
@@ -446,10 +453,16 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	cmd.Env = s.environment(engineEnv, hostEngine, lastResort)
 	cmd.Stdout = s.logs
 	cmd.Stderr = s.logs
+	// Its own process group: stop() kills this whole group, not only this one pid, because a
+	// child the gateway starts without redirecting its own stdout/stderr away from what it
+	// inherited keeps a dup of the pipe's write end open after this pid is gone, and Wait
+	// blocks until every holder of that end has exited, not only the one SIGKILL named.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start gateway: %v", err)
 	}
 	s.cmd = cmd
+	s.pipeInode = pipeInode(cmd.Process.Pid, 1)
 	t.Cleanup(s.stop)
 	// A failure is usually explained by what the gateway and the harness said, and the
 	// alternative is asking for a rerun with logging added.
@@ -497,10 +510,34 @@ func (s *system) waitForListening(timeout time.Duration) (string, error) {
 	return "", fmt.Errorf("the gateway did not listen within %s", timeout)
 }
 
+// stopGrace is how long a gateway gets to exit on its own after SIGINT before stop gives up on
+// asking and kills it. stopKillWait is a second, separate budget: once the whole process group
+// has been sent SIGKILL, how long the wait for Wait() may still take. A SIGKILL cannot be caught
+// or ignored, so a process that is actually in the killed group dies within this bound; a wait
+// that still times out past it means something is left outside the group holding the gateway's
+// stdout or stderr open, and stop names it instead of sitting quietly until the suite's own
+// 10-minute test timeout does, with nothing to say why.
+const (
+	stopGrace    = 10 * time.Second
+	stopKillWait = 5 * time.Second
+)
+
 func (s *system) stop() {
 	if s.cmd == nil || s.cmd.Process == nil {
 		return
 	}
+	if ok, diagnosis := s.stopWithin(stopGrace, stopKillWait); !ok {
+		s.t.Fatalf("%s", diagnosis)
+	}
+}
+
+// stopWithin is stop's mechanics with its two waits as arguments, so a test can shrink them to
+// milliseconds instead of spending the real grace period. It asks first, then kills the whole
+// process group the gateway leads (started with Setpgid: true) rather than only the one pid this
+// harness tracked: a child the gateway spawned without redirecting its own stdout/stderr away
+// from what it inherited holds a dup of the pipe's write end, and cmd.Wait does not return until
+// every holder of that end has exited — not only the pid SIGKILL named.
+func (s *system) stopWithin(grace, killWait time.Duration) (ok bool, diagnosis string) {
 	_ = s.cmd.Process.Signal(os.Interrupt)
 	done := make(chan struct{})
 	go func() {
@@ -509,14 +546,27 @@ func (s *system) stop() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
-		// A kill loses this process's coverage counters: Go writes them on exit, and SIGKILL is
-		// not an exit. Say so — a silent undercount reads exactly like untested code.
-		if coverDir != "" {
-			s.t.Logf("gateway did not stop within 10s and was killed: its coverage is not counted")
-		}
-		_ = s.cmd.Process.Kill()
-		<-done
+		return true, ""
+	case <-time.After(grace):
+	}
+	// A kill loses this process's coverage counters: Go writes them on exit, and SIGKILL is
+	// not an exit. Say so — a silent undercount reads exactly like untested code.
+	if coverDir != "" {
+		s.t.Logf("gateway did not stop within %s and was killed: its coverage is not counted", grace)
+	}
+	// Setpgid: true at Start made this pid its own process group leader, so -pgid reaches it
+	// along with every child still in that group.
+	pgid := s.cmd.Process.Pid
+	if err := syscall.Kill(-pgid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		s.t.Logf("kill process group %d: %v", pgid, err)
+	}
+	select {
+	case <-done:
+		return true, ""
+	case <-time.After(killWait):
+		return false, fmt.Sprintf(
+			"gateway (pid %d, process group %d) did not exit within %s of a SIGKILL to its whole process group; it is still holding stdout/stderr open, or a child left the group before the kill reached it:\n%s",
+			pgid, pgid, killWait, describeSurvivors(pgid, s.pipeInode))
 	}
 }
 
@@ -1613,4 +1663,129 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+/* ---------- naming what a killed process group left behind ---------- */
+
+// pipeInode names the pipe behind one of a process's file descriptors, right after Start: an
+// empty string off this machine, or off a descriptor that is not a pipe at all (an *os.File
+// target, which never goes through this fd). It is read from the gateway's own side rather than
+// the harness's end of the pipe, because that is the end a leaked child would hold a dup of.
+func pipeInode(pid, fd int) string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	target, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%d", pid, fd))
+	if err != nil {
+		return ""
+	}
+	if _, after, ok := strings.Cut(target, "pipe:["); ok {
+		return strings.TrimSuffix(after, "]")
+	}
+	return ""
+}
+
+// procInfo is the handful of /proc/<pid>/stat fields describeSurvivors names a process with:
+// its command, its parent, and the process group it is in. See proc(5); comm is the second
+// field, parenthesised because it may itself contain spaces, and ppid/pgrp are the two after it.
+type procInfo struct {
+	comm string
+	ppid int
+	pgrp int
+}
+
+func processInfo(pid int) (procInfo, bool) {
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return procInfo{}, false
+	}
+	text := string(raw)
+	open := strings.IndexByte(text, '(')
+	closeParen := strings.LastIndexByte(text, ')')
+	if open < 0 || closeParen < 0 || closeParen < open {
+		return procInfo{}, false
+	}
+	// Fields after "(comm) " start at state (proc(5)'s field 3); ppid and pgrp are the two
+	// right after it.
+	fields := strings.Fields(text[closeParen+1:])
+	if len(fields) < 3 {
+		return procInfo{}, false
+	}
+	ppid, err1 := strconv.Atoi(fields[1])
+	pgrp, err2 := strconv.Atoi(fields[2])
+	if err1 != nil || err2 != nil {
+		return procInfo{}, false
+	}
+	return procInfo{comm: text[open+1 : closeParen], ppid: ppid, pgrp: pgrp}, true
+}
+
+// holdsPipe reports whether pid has a file descriptor open on the given pipe inode: a dup it
+// inherited across a fork, regardless of which process group it is in by now.
+func holdsPipe(pid int, inode string) bool {
+	if inode == "" {
+		return false
+	}
+	fds, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err != nil {
+		return false
+	}
+	for _, fd := range fds {
+		target, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, fd.Name()))
+		if err != nil {
+			continue
+		}
+		if _, after, ok := strings.Cut(target, "pipe:["); ok && strings.TrimSuffix(after, "]") == inode {
+			return true
+		}
+	}
+	return false
+}
+
+// describeSurvivors names what is still around after the whole process group has been sent
+// SIGKILL: a process whose own process group still matches (the kill raced a fork that landed a
+// moment too late) or, more tellingly, any process anywhere on the machine that still holds one
+// of the gateway's own stdout/stderr pipes open — the case SIGKILL to the group cannot reach,
+// because the process moved itself into its own session before anything signalled it.
+// bwrap.go's Bwrap.Start and youki.go's startPasta do exactly that on purpose, with
+// SysProcAttr{Setsid: true}, so a workspace's sandbox outlives a gateway restart; this is what it
+// looks like from the harness's side when something takes that same escape for a reason nobody
+// meant — the open question this function exists to answer.
+func describeSurvivors(pgid int, pipeInode string) string {
+	if runtime.GOOS != "linux" {
+		return fmt.Sprintf("no further diagnosis: naming a survivor is linux-only, and this run is %s", runtime.GOOS)
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return fmt.Sprintf("could not read /proc to name a survivor: %v", err)
+	}
+	self := os.Getpid()
+	var lines []string
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		// This test binary itself always holds the read end of the pipe it is still draining; that
+		// is expected, not a survivor to report.
+		if err != nil || pid == self {
+			continue
+		}
+		info, ok := processInfo(pid)
+		if !ok {
+			continue
+		}
+		holding := ""
+		if holdsPipe(pid, pipeInode) {
+			holding = " and holds the gateway's stdout/stderr pipe open"
+		}
+		switch {
+		case info.pgrp == pgid:
+			lines = append(lines, fmt.Sprintf("  pid %d %q (ppid %d) is still in the killed group %d%s",
+				pid, info.comm, info.ppid, pgid, holding))
+		case holding != "":
+			lines = append(lines, fmt.Sprintf("  pid %d %q (ppid %d, group %d) left the killed group and holds the gateway's stdout/stderr pipe open",
+				pid, info.comm, info.ppid, info.pgrp))
+		}
+	}
+	if len(lines) == 0 {
+		return "no matching process found in /proc; whatever held the pipe open may have exited between the timeout and this check"
+	}
+	return strings.Join(lines, "\n")
 }
