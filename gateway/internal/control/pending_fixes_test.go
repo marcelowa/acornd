@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -23,5 +24,30 @@ func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("refused one-time request wrote the pending file: %v", err)
+	}
+}
+
+func TestDrainKeepsPendingRequestsAndContinuations(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	answered := queueTestRequest(t, control, worker, "s1", "ANSWERED", false)
+	control.workerUp = false
+	if !control.ResolveSecretOutcome(answered.ID, SecretResolution{}) {
+		t.Fatal("answer should commit")
+	}
+	control.workerUp = true
+	queueTestRequest(t, control, worker, "s2", "WAITING", false)
+	control.conversations = []protocol.ConversationInfo{{ID: "7", Running: true}}
+	workspaces := NewWorkspaces(WorkspacesOptions{})
+	workspaces.controls["w"] = control
+
+	if err := workspaces.AbortAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !worker.ran("abort") {
+		t.Fatal("the drain did not stop the run")
+	}
+	document, _ := readPendingFile(t, path)
+	if len(document.Requests) != 1 || len(document.Continuations) != 1 {
+		t.Errorf("drain changed durable records: %+v", document)
 	}
 }

@@ -435,7 +435,7 @@ func TestStopAndHideCancelPendingAndContinuations(t *testing.T) {
 			}
 			control.workerUp = true
 			if action == "stop" {
-				if err := control.Abort(context.Background(), "7"); err != nil {
+				if err := control.AbortBy(context.Background(), nil, "7"); err != nil {
 					t.Fatal(err)
 				}
 			} else {
