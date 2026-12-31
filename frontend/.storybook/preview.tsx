@@ -138,7 +138,7 @@ const preview: Preview = {
 		layout: "fullscreen",
 		options: {
 			storySort: {
-				order: ["Changes", "Screens"],
+				order: ["Components", "Screens", "Features", "Changes"],
 			},
 		},
 	},

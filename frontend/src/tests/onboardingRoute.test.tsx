@@ -6,7 +6,7 @@ import {
 	initFakeGateway,
 	type FakeGatewayOptions,
 } from "../storybook/fakeGateway";
-import { onboardingFixture } from "../storybook/onboardingStoryData";
+import { onboardingFixture } from "../stories/screens/Onboarding/onboardingStoryData";
 
 let disposeBridge: (() => void) | undefined;
 
