@@ -79,3 +79,13 @@ sharing the file.
   stranger may not.
 - `frontend/src/views/Workspaces.tsx` — the preview is shown before the download, and the button
   is only offered when the caller may administer.
+
+## Amendment — 2026-12-31: a secret request waiting for an answer stays out too
+
+A secret request a person has not yet answered carries the same kind of fact the bundle already
+refuses to carry for a stored secret: a name, a description, and the hosts it is for. Issue #155's
+pending queue keeps that metadata in its own per-workspace file so a request survives a restart;
+the collector must not read it, the same way it does not read `secrets.json` today.
+
+**Not built in this amendment.** The file does not exist yet; this is recorded ahead of it so the
+collector's own change can point back here instead of discovering the rule by asking.

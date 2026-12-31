@@ -280,3 +280,21 @@ The naming is the plan; each of these is a test that must exist before this is c
   `TestAPersonalRoomWithAGuestIsRefused`.
 - The helper that answers every row of §4 joins `.mutationfloors`: a mutant in the permission table
   has to die, or the table is a comment.
+
+## Amendment (2026-12-31): a guest answers the room's own secret requests
+
+§4's table is missing a row issue #155 adds: a secret request raised in a room — today a request
+to set one, with a remove and a one-time ask coming later in the same issue — is the room's
+business, and a guest may see it, answer it, or cancel it ('Keep') the same as they may prompt; no
+step up to the room's owner is needed first.
+
+| in a room | guest | owner |
+|---|---|---|
+| see, answer or cancel a secret request raised in it | yes | yes |
+
+The one exception is unchanged: [ADR 0032](0032-who-may-call-the-console.md) §5's rule that only
+the install's admin may answer a request whose scope is global, whichever room raised it.
+
+**Built:** the wire shapes a queued request and a richer answer carry (`feat: add the
+secret-lifecycle wire fields for issue #155`). **Not built:** the pending store, the route that
+enforces this row, and the card itself are their own later work.

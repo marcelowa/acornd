@@ -151,3 +151,19 @@ The interface now reads the record as it is and dims the dot on its own clock
 the only control that can end it. The prompt and builtin graces remain: they cover the click,
 not the record. The update gate reads the same rule, so a quiet run is not swapped out from
 under an update it could still finish during.
+
+## Amendment — 2026-12-31: a secret request waits out a restart too
+
+The failure this ADR fixed first was a worker that looked alive while dead; the queued secret
+request issue #155 adds is the same shape of problem from the other side: a request the user has
+not yet answered must not look lost just because the worker that asked for it died, or the gateway
+that holds it restarted. The tool call that asks is told to stop as soon as the request is
+written to disk, not after someone answers it, so nothing is left waiting on the thing recovery
+already has to be able to resume — a committed answer whose continuation never got to run resumes
+exactly like a committed turn does. Nothing about it is on a clock: it waits until the person
+answers, cancels it, the run that asked is stopped, or the conversation is hidden, and a restart
+neither starts nor stops that wait.
+
+**Not built in this amendment.** The pending store, its recovery path on `Control.Open`, and the
+durable continuation it resumes are the issue's queue work, not this one; this records the
+liveness rule they answer to.

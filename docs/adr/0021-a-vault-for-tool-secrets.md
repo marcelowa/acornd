@@ -2,7 +2,8 @@
 
 Status: accepted, built — microsandbox substitution, host environment delivery, and the conversation
 card; the real container driver is its own ticket. Amended 2026-12-30: substitution locations,
-form placeholders and formats.
+form placeholders and formats; 2026-12-31: a remove and one-time wire shape, with expiry and task
+scope staying out (issue #155).
 Date: 2026-10-25
 
 ## Context
@@ -343,3 +344,33 @@ placeholder change. Nothing was saved; the existing placeholder is unchanged.` T
 sandbox config, active placeholder and grants stay unchanged; `msb modify` is not called, the
 default placeholder is never substituted silently, and the sandbox is never recreated or
 removed for a placeholder change. A rotation that keeps a custom placeholder stays live.
+
+## Amendment — 2026-12-31: the wire grows a remove and a one-time shape; expiry and task scope stay out
+
+Issue #155 closes three gaps this ADR's first four slices left open: nothing could ask to take a
+secret back, a request the user had not yet answered when the tool call that made it died was
+simply lost, and a value an agent needed once had to be stored like any other or not asked for at
+all. None of the three adds a fourth field to the stored entry. The vault stays version 1: no
+`expiresAt`, no `ttl`, no sweep that removes an entry on its own, and no third scope naming a
+task or a conversation — a secret is still only `global` or one workspace's, and an expiring or
+task-owned secret is a later decision, not this one.
+
+A one-time value never becomes an entry here. It is requested like any other ask, held after it
+is granted only in the memory of whichever layer answers it, used at most once, and gone the
+moment it is consumed, the run that asked for it ends, or the gateway restarts — never written to
+`secrets.json`, never returned by `secret list` or any API response, and never counted among a
+workspace's stored secrets. Its value-handling follows the same write-only rule this ADR already
+states for a stored one; the card, the pending queue and the engine capability that can deliver it
+are the issue's own plan, not this amendment.
+
+**Built:** the worker protocol, control's events to the interface, and the frontend's mirror of
+both (`gateway/internal/protocol/protocol.go`, `worker/src/protocol.ts`, `frontend/src/wire.ts`)
+carry new optional fields for a remove action, a one-time flag, a queued flag, and the answer's
+richer shape — all additive, so a message with none of them set still means exactly what it meant
+before. A new control test, `TestWireFixturesNeverCarryDeferredSecretFields`, greps every wire
+fixture for `expiresAt`, `ttl` and a task field, so a later change cannot reintroduce one without a
+test noticing (`feat: add the secret-lifecycle wire fields for issue #155`).
+
+**Not built:** everything these fields describe — the durable queue that persists a request before
+the tool is told to stop, the engine and proxy work a one-time value's delivery needs, the card
+states, and the approved-remove flow itself — lands in the work packages that follow.

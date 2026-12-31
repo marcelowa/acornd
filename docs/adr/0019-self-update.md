@@ -189,3 +189,13 @@ covers the common case; clean covers format changes.
   brick: migrate failure still stops boot, a missing toolchain only
   stops workers.
 - Everything lives under the install folder. The host stays clean.
+
+## Amendment — 2026-12-31: a secret request waiting for an answer is not backed up either
+
+The backup this ADR already takes before an update copies state it should not keep forever in
+triplicate: the vault is excluded today (ADR 0021), and issue #155's per-workspace file of secret
+requests still waiting for an answer — names, descriptions, hosts, no values — gets the same
+exclusion once it exists, for the same reason: an old backup is not a second place for the same
+sensitive metadata to sit once the live copy is gone.
+
+**Not built in this amendment**; the pending file itself is the issue's queue work.
