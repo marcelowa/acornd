@@ -75,7 +75,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 	root := c.waitForConversation("personal")
 	c.prompt("personal", root, "show the token")
 
-	view := c.waitForText("personal", root, "$MSB_SPIKE_TOKEN")
+	view := c.waitForText("personal", root, "$ACORND_SPIKE_TOKEN")
 	if strings.Contains(view.all(), value) {
 		t.Fatalf("the value reached the transcript:\n%s", view.all())
 	}
@@ -90,7 +90,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 	if state.Sandbox.Secrets[0].Description != "a test token" {
 		t.Errorf("the state should carry the description, got %q", state.Sandbox.Secrets[0].Description)
 	}
-	if state.Sandbox.Secrets[0].Placeholder != "$MSB_SPIKE_TOKEN" {
+	if state.Sandbox.Secrets[0].Placeholder != "$ACORND_SPIKE_TOKEN" {
 		t.Errorf("the state should name the guest placeholder, got %q", state.Sandbox.Secrets[0].Placeholder)
 	}
 	if state.Sandbox.Secrets[0].Delivery != "substitute" || state.Sandbox.Secrets[0].Status != "delivered" {
@@ -170,7 +170,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 
 	c.prompt("personal", root, "show both tokens")
 	both := c.waitForText("personal", root, "both shown")
-	if !strings.Contains(both.all(), "one=[$MSB_SPIKE_TOKEN] two=[$MSB_SECOND_TOKEN]") {
+	if !strings.Contains(both.all(), "one=[$ACORND_SPIKE_TOKEN] two=[$ACORND_SECOND_TOKEN]") {
 		t.Errorf("both placeholders should be in the environment after the restart:\n%s", both.all())
 	}
 	if strings.Contains(both.all(), "two=[second-card-value]") {

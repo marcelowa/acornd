@@ -185,7 +185,7 @@ func TestOldVaultLoadsWithDefaultPlaceholder(t *testing.T) {
 		t.Fatalf("expected one old secret, got %+v", listed.Secrets)
 	}
 	old := listed.Secrets[0]
-	if old.Placeholder != "$MSB_OLD_TOKEN" || old.Format != "" {
+	if old.Placeholder != "$ACORND_OLD_TOKEN" || old.Format != "" {
 		t.Errorf("old entry placeholder/format = %q / %q, want default and empty", old.Placeholder, old.Format)
 	}
 	if !old.Substitution.Headers || old.Substitution.Query || old.Substitution.Body {
@@ -304,7 +304,7 @@ func TestSecretAPIPlaceholderFormatLocationsAndRefusals(t *testing.T) {
 	listed = vaultList{}
 	c.get("/api/secrets", &listed)
 	got = listed.Secrets[0]
-	if got.Placeholder != "$MSB_FORM_TOKEN" || got.Format != "" {
+	if got.Placeholder != "$ACORND_FORM_TOKEN" || got.Format != "" {
 		t.Errorf("cleared meta = %+v", got)
 	}
 	// A second default placeholder containing the first is refused too.

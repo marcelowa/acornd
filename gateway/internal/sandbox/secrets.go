@@ -75,6 +75,13 @@ func IsSecretRefusal(err error) bool {
 	return errors.As(err, &refusal)
 }
 
+// PlaceholderMigrator is an engine that keeps placeholders in stored sandbox config. The
+// gateway runs it once at boot before rewriting the vault's old default placeholders, so every
+// existing sandbox gets the new literal and a crash leaves the work to repeat safely.
+type PlaceholderMigrator interface {
+	MigrateDefaultPlaceholders(ctx context.Context, name string, secrets []Secret) error
+}
+
 // EnvRunner is the test seam for a command that needs extra environment entries. A Runner that
 // implements it can assert what a secret's value looked like on its way to the engine without the
 // test having to read the host's environment.

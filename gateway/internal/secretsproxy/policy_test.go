@@ -11,7 +11,7 @@ import (
 
 func TestDecideForwardsARequestWithNoPlaceholder(t *testing.T) {
 	t.Parallel()
-	grants := []Grant{{Name: "TOKEN", Value: "v", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
+	grants := []Grant{{Name: "TOKEN", Value: "v", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
 	header := http.Header{"Authorization": []string{"Bearer something-else"}}
 
 	if got := decide(grants, "example.com", header, "", nil); got.action != forward {
@@ -41,26 +41,26 @@ func TestDecideRefusesEveryDisabledLocation(t *testing.T) {
 	}{
 		{
 			name:   "header disabled",
-			grant:  Grant{Name: "TOKEN", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Query: true},
-			header: http.Header{"Authorization": []string{"Bearer $MSB_TOKEN"}},
+			grant:  Grant{Name: "TOKEN", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Query: true},
+			header: http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN"}},
 			reason: "header",
 		},
 		{
 			name:   "query disabled",
-			grant:  Grant{Name: "TOKEN", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Headers: true},
-			query:  "api_key=$MSB_TOKEN",
+			grant:  Grant{Name: "TOKEN", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Headers: true},
+			query:  "api_key=$ACORND_TOKEN",
 			reason: "query",
 		},
 		{
 			name:   "body disabled",
-			grant:  Grant{Name: "TOKEN", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Headers: true},
-			body:   []byte(`{"token":"$MSB_TOKEN"}`),
+			grant:  Grant{Name: "TOKEN", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Headers: true},
+			body:   []byte(`{"token":"$ACORND_TOKEN"}`),
 			reason: "body",
 		},
 		{
 			name:   "host not named",
-			grant:  Grant{Name: "TOKEN", Placeholder: "$MSB_TOKEN", Hosts: []string{"api.example.com"}, Headers: true},
-			header: http.Header{"Authorization": []string{"Bearer $MSB_TOKEN"}},
+			grant:  Grant{Name: "TOKEN", Placeholder: "$ACORND_TOKEN", Hosts: []string{"api.example.com"}, Headers: true},
+			header: http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN"}},
 			reason: "not allowed to reach",
 		},
 	}
@@ -85,14 +85,14 @@ func TestDecideRefusesEveryDisabledLocation(t *testing.T) {
 // placeholder must neither be rewritten nor refused.
 func TestDecideAndRewriteIgnoreTheProxysOwnCredential(t *testing.T) {
 	t.Parallel()
-	grants := []Grant{{Name: "TOKEN", Value: "real", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
-	header := http.Header{"Proxy-Authorization": []string{"Basic $MSB_TOKEN"}}
+	grants := []Grant{{Name: "TOKEN", Value: "real", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
+	header := http.Header{"Proxy-Authorization": []string{"Basic $ACORND_TOKEN"}}
 	if got := decide(grants, "example.com", header, "", nil); got.action != forward {
 		t.Fatalf("a placeholder only in Proxy-Authorization should not be substituted, got %v", got.action)
 	}
-	query, body := "$MSB_TOKEN=1", []byte("$MSB_TOKEN")
+	query, body := "$ACORND_TOKEN=1", []byte("$ACORND_TOKEN")
 	rewrite(header, &query, &body, grants)
-	if header.Get("Proxy-Authorization") != "Basic $MSB_TOKEN" {
+	if header.Get("Proxy-Authorization") != "Basic $ACORND_TOKEN" {
 		t.Errorf("the proxy's own credential was rewritten: %q", header.Get("Proxy-Authorization"))
 	}
 }
@@ -102,20 +102,20 @@ func TestDecideAndRewriteIgnoreTheProxysOwnCredential(t *testing.T) {
 // query left exactly as the client wrote it.
 func TestRewriteTouchesOnlyTheEnabledLocations(t *testing.T) {
 	t.Parallel()
-	grants := []Grant{{Name: "TOKEN", Value: "real", Placeholder: "$MSB_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
-	header := http.Header{"Authorization": []string{"Bearer $MSB_TOKEN"}}
-	query := "left=$MSB_TOKEN"
-	body := []byte("$MSB_TOKEN")
+	grants := []Grant{{Name: "TOKEN", Value: "real", Placeholder: "$ACORND_TOKEN", Hosts: []string{"example.com"}, Headers: true}}
+	header := http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN"}}
+	query := "left=$ACORND_TOKEN"
+	body := []byte("$ACORND_TOKEN")
 
 	rewrite(header, &query, &body, grants)
 
 	if got := header.Get("Authorization"); got != "Bearer real" {
 		t.Errorf("the header should be rewritten: %q", got)
 	}
-	if query != "left=$MSB_TOKEN" {
+	if query != "left=$ACORND_TOKEN" {
 		t.Errorf("a disabled query was rewritten: %q", query)
 	}
-	if string(body) != "$MSB_TOKEN" {
+	if string(body) != "$ACORND_TOKEN" {
 		t.Errorf("a disabled body was rewritten: %q", body)
 	}
 }
@@ -161,12 +161,12 @@ func TestDecideRequiresWholeTokenBoundaries(t *testing.T) {
 	}
 }
 
-// The default $MSB_<NAME> placeholder follows the same whole-token rule: it does not match inside a
+// The default $ACORND_<NAME> placeholder follows the same whole-token rule: it does not match inside a
 // longer placeholder name or a word that happens to end with it.
 func TestDecideKeepsDefaultPlaceholdersAsWholeTokens(t *testing.T) {
 	t.Parallel()
 	grants := []Grant{{
-		Name: "TOKEN", Value: "SECRET-VALUE", Placeholder: "$MSB_TOKEN",
+		Name: "TOKEN", Value: "SECRET-VALUE", Placeholder: "$ACORND_TOKEN",
 		Hosts: []string{"example.com"}, Headers: true, Query: true, Body: true,
 	}}
 	cases := []struct {
@@ -176,12 +176,12 @@ func TestDecideKeepsDefaultPlaceholdersAsWholeTokens(t *testing.T) {
 		body   []byte
 		want   verdict
 	}{
-		{"exact", http.Header{"Authorization": []string{"Bearer $MSB_TOKEN"}}, "", nil, substitute},
-		{"delimited punctuation", http.Header{"Authorization": []string{"Bearer $MSB_TOKEN-extra"}}, "", nil, substitute},
-		{"longer placeholder", http.Header{"Authorization": []string{"Bearer $MSB_TOKEN_X"}}, "", nil, forward},
-		{"prefix letter", http.Header{"Authorization": []string{"Bearer X$MSB_TOKEN"}}, "", nil, forward},
-		{"query longer placeholder", nil, "token=$MSB_TOKEN_X", nil, forward},
-		{"body longer placeholder", nil, "", []byte(`{"token":"$MSB_TOKEN_X"}`), forward},
+		{"exact", http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN"}}, "", nil, substitute},
+		{"delimited punctuation", http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN-extra"}}, "", nil, substitute},
+		{"longer placeholder", http.Header{"Authorization": []string{"Bearer $ACORND_TOKEN_X"}}, "", nil, forward},
+		{"prefix letter", http.Header{"Authorization": []string{"Bearer X$ACORND_TOKEN"}}, "", nil, forward},
+		{"query longer placeholder", nil, "token=$ACORND_TOKEN_X", nil, forward},
+		{"body longer placeholder", nil, "", []byte(`{"token":"$ACORND_TOKEN_X"}`), forward},
 	}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
@@ -270,12 +270,12 @@ func TestRewriteIsOrderIndependentAcrossGrants(t *testing.T) {
 		{
 			name: "contained placeholders",
 			grants: []Grant{
-				{Name: "SHORT", Value: "short-value", Placeholder: "$MSB_A", Headers: true, Query: true, Body: true},
-				{Name: "LONG", Value: "long-value", Placeholder: "$MSB_A-X", Headers: true, Query: true, Body: true},
+				{Name: "SHORT", Value: "short-value", Placeholder: "$ACORND_A", Headers: true, Query: true, Body: true},
+				{Name: "LONG", Value: "long-value", Placeholder: "$ACORND_A-X", Headers: true, Query: true, Body: true},
 			},
-			header:     http.Header{"X-Tokens": []string{"$MSB_A-X/$MSB_A"}},
-			query:      "a=$MSB_A-X&b=$MSB_A",
-			body:       "$MSB_A-X $MSB_A",
+			header:     http.Header{"X-Tokens": []string{"$ACORND_A-X/$ACORND_A"}},
+			query:      "a=$ACORND_A-X&b=$ACORND_A",
+			body:       "$ACORND_A-X $ACORND_A",
 			wantHeader: "long-value/short-value",
 			wantQuery:  "a=long-value&b=short-value",
 			wantBody:   "long-value short-value",

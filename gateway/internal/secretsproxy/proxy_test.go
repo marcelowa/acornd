@@ -40,7 +40,7 @@ const testPublicIP = "198.51.100.10"
 // thePlaceholder and theValue are one secret a test grants. The value is spelled so that a test
 // can grep a response, a log, and a request for it and know the answer is not coincidence.
 const (
-	thePlaceholder = "$MSB_TEST_TOKEN"
+	thePlaceholder = "$ACORND_TEST_TOKEN"
 	theValue       = "real-value-3f9a"
 )
 
@@ -286,7 +286,7 @@ func TestASecretSentToAHostItDoesNotNameIsRefused(t *testing.T) {
 	t.Parallel()
 	origin := newOrigin(t)
 	h := newHarness(t, origin,
-		Grant{Name: "HERE", Value: "here-value", Placeholder: "$MSB_HERE", Hosts: []string{fakeHost}, Headers: true},
+		Grant{Name: "HERE", Value: "here-value", Placeholder: "$ACORND_HERE", Hosts: []string{fakeHost}, Headers: true},
 		Grant{Name: "ELSEWHERE", Value: theValue, Placeholder: thePlaceholder, Hosts: []string{"api.other.test"}, Headers: true},
 	)
 	client := h.client(t, h.token, h.caCert, origin.cert(t))
@@ -418,8 +418,8 @@ func TestANumericPlaceholderInADisabledLocationIsRefusedWithoutLeakingTheValue(t
 func TestTwoGrantsAreSubstitutedTogetherWithoutPartialMatches(t *testing.T) {
 	t.Parallel()
 	grants := []Grant{
-		{Name: "SHORT", Value: "short-value", Placeholder: "$MSB_A", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
-		{Name: "LONG", Value: "long-value", Placeholder: "$MSB_A-X", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
+		{Name: "SHORT", Value: "short-value", Placeholder: "$ACORND_A", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
+		{Name: "LONG", Value: "long-value", Placeholder: "$ACORND_A-X", Hosts: []string{fakeHost}, Headers: true, Query: true, Body: true},
 	}
 	for _, one := range []struct {
 		name   string
@@ -435,9 +435,9 @@ func TestTwoGrantsAreSubstitutedTogetherWithoutPartialMatches(t *testing.T) {
 			client := h.client(t, h.token, h.caCert, origin.cert(t))
 
 			status, body := do(t, client, http.MethodPost,
-				"https://"+fakeHost+"/v1/things?a=$MSB_A-X&b=$MSB_A",
-				map[string]string{"Authorization": "Bearer $MSB_A-X $MSB_A"},
-				`{"a":"$MSB_A-X","b":"$MSB_A"}`)
+				"https://"+fakeHost+"/v1/things?a=$ACORND_A-X&b=$ACORND_A",
+				map[string]string{"Authorization": "Bearer $ACORND_A-X $ACORND_A"},
+				`{"a":"$ACORND_A-X","b":"$ACORND_A"}`)
 			if status != http.StatusOK {
 				t.Fatalf("status %d: %s", status, body)
 			}
@@ -702,7 +702,7 @@ func TestARefusalNamesTheSecretAndNeverTheValue(t *testing.T) {
 	t.Parallel()
 	origin := newOrigin(t)
 	h := newHarness(t, origin,
-		Grant{Name: "HERE", Value: "here-value", Placeholder: "$MSB_HERE", Hosts: []string{fakeHost}, Headers: true},
+		Grant{Name: "HERE", Value: "here-value", Placeholder: "$ACORND_HERE", Hosts: []string{fakeHost}, Headers: true},
 		Grant{Name: "ELSEWHERE", Value: theValue, Placeholder: thePlaceholder, Hosts: []string{"api.other.test"}, Headers: true},
 	)
 	client := h.client(t, h.token, h.caCert, origin.cert(t))
@@ -1194,7 +1194,7 @@ func TestGrantsCanBeSwappedUnderARunningProxy(t *testing.T) {
 	}
 
 	h.proxy.SetGrants([]Grant{{
-		Name: "OTHER", Value: "other-value", Placeholder: "$MSB_OTHER",
+		Name: "OTHER", Value: "other-value", Placeholder: "$ACORND_OTHER",
 		Hosts: []string{"api.other.test"}, Headers: true,
 	}})
 

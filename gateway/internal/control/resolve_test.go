@@ -70,7 +70,7 @@ func TestASubstituteEngineNeedsAHostForEverySecret(t *testing.T) {
 		}
 		// The placeholder is what the prompt sees: never the value, and only where the engine
 		// substitutes.
-		if state.Name == "REACHABLE" && state.Placeholder != "$MSB_REACHABLE" {
+		if state.Name == "REACHABLE" && state.Placeholder != "$ACORND_REACHABLE" {
 			t.Errorf("placeholder = %q", state.Placeholder)
 		}
 	}

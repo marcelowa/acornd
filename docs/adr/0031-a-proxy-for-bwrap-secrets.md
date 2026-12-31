@@ -258,3 +258,10 @@ identifier. Vault validation forbids duplicate or containing placeholders, rewri
 occurrences in one pass with the longest placeholder first as a safety belt, and
 `Proxy-Authorization` stays skipped. Gate 4 (a placeholder in a disabled location is refused)
 and the plain HTTP policy are unchanged; the open question above still stands.
+
+## Amendment — 2026-12-31: the default literal follows ADR 0021
+
+The placeholder default for the proxy is `$ACORND_<NAME>`, not `$MSB_<NAME>`, so bwrap, youki and
+microsandbox tell the agent the same story. Existing placeholders migrate once at gateway start
+as ADR 0021's amendment describes; custom literals and the whole-token matching rule are
+unchanged.

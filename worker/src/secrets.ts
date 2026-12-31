@@ -63,7 +63,7 @@ function parseSecret(item: unknown): SecretInfo | undefined {
 		delivery === "substitute"
 			? typeof rawPlaceholder === "string" && rawPlaceholder !== ""
 				? rawPlaceholder
-				: `$MSB_${name}`
+				: `$ACORND_${name}`
 			: "";
 	const substitution =
 		delivery === "substitute" ? parseSubstitution(record["substitution"]) : undefined;

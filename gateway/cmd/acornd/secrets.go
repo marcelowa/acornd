@@ -138,7 +138,7 @@ func secretAdd(argv []string) {
 	dataDir := flags.String("data-dir", "", "the acornd folder")
 	flags.StringVar(&values.description, "description", "", "what the secret is for, shown in lists")
 	flags.StringVar(&values.hosts, "hosts", "", "comma-separated hosts the secret may reach")
-	flags.StringVar(&values.placeholder, "placeholder", "", "literal placeholder shown to forms (default $MSB_<NAME>)")
+	flags.StringVar(&values.placeholder, "placeholder", "", "literal placeholder shown to forms (default $ACORND_<NAME>)")
 	flags.StringVar(&values.format, "format", "", "free-form hint about the value's shape, never enforced")
 	flags.BoolVar(&values.query, "query", false, "allow substitution in the URL query")
 	flags.BoolVar(&values.body, "body", false, "allow substitution in the request body")
@@ -151,7 +151,7 @@ func secretAdd(argv []string) {
   --description TEXT            what it is for, shown in lists
   --hosts a,b                   the hosts it may reach; anything else gets no value
   --query --body --no-headers   where in the request it may be substituted
-  --placeholder TEXT            literal placeholder for forms (default: $MSB_<NAME>)
+  --placeholder TEXT            literal placeholder for forms (default: $ACORND_<NAME>)
   --format TEXT                 free-form hint about the value's shape; never enforced
   --no-env                      keep the value out of a container sandbox
   --data-dir DIR                the acornd folder (default: ~/.acornd)

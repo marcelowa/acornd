@@ -56,13 +56,13 @@ describe("the secrets control sends", () => {
 				description: "",
 				hosts: ["api.example.com"],
 				delivery: "substitute",
-				placeholder: "$MSB_TOKEN",
+				placeholder: "$ACORND_TOKEN",
 				substitution: { headers: true, query: false, body: false },
 			},
 		]);
 	});
 
-	test("partial substitution defaults headers on and a missing placeholder to $MSB_<NAME>", () => {
+	test("partial substitution defaults headers on and a missing placeholder to $ACORND_<NAME>", () => {
 		const secrets = parseSecrets(
 			JSON.stringify([
 				{ name: "FORM_ID", delivery: "substitute", substitution: { body: true } },
@@ -82,7 +82,7 @@ describe("the secrets control sends", () => {
 				description: "",
 				hosts: [],
 				delivery: "substitute",
-				placeholder: "$MSB_FORM_ID",
+				placeholder: "$ACORND_FORM_ID",
 				substitution: { headers: true, query: false, body: true },
 			},
 			{
@@ -90,7 +90,7 @@ describe("the secrets control sends", () => {
 				description: "",
 				hosts: [],
 				delivery: "substitute",
-				placeholder: "$MSB_EMPTY",
+				placeholder: "$ACORND_EMPTY",
 				substitution: { headers: true, query: false, body: false },
 			},
 			{
@@ -138,7 +138,7 @@ describe("the prompt section", () => {
 		expect(section).toContain("the placeholder text is not itself a variable");
 		expect(section).toContain("The placeholder is only a suggestion");
 		expect(section).toContain("ask for a different literal with the secret tool");
-		expect(section).not.toContain("$MSB_NAME");
+		expect(section).not.toContain("$ACORND_NAME");
 		expect(section).toContain(
 			"DB_PASSWORD: the project database The sandbox environment holds the real value.",
 		);
@@ -167,7 +167,7 @@ describe("the prompt section", () => {
 		expect(section).toContain("CARD_NUMBER is set to the literal 4111111111111111");
 		expect(section).toContain("It substitutes in query.");
 		expect(section).toContain("It substitutes in headers, body.");
-		expect(section).not.toContain("$MSB_");
+		expect(section).not.toContain("$ACORND_");
 	});
 
 	test("an environment-only workspace is never told about substitution", () => {
@@ -213,7 +213,7 @@ describe("the list answer", () => {
 					hosts: [],
 					delivery: "environment",
 					substitution: { headers: true, query: true, body: true },
-					placeholder: "$MSB_DB_PASSWORD",
+					placeholder: "$ACORND_DB_PASSWORD",
 					format: "a password",
 				},
 			],
@@ -224,7 +224,7 @@ describe("the list answer", () => {
 		expect(list).not.toContain("the env holds");
 		expect(list).toContain("- DB_PASSWORD: the database (environment)");
 		expect(list).not.toContain("DB_PASSWORD; substitutes");
-		expect(list).not.toContain("$MSB_DB_PASSWORD");
+		expect(list).not.toContain("$ACORND_DB_PASSWORD");
 		expect(list).not.toContain("a password");
 	});
 });
@@ -242,13 +242,13 @@ describe("the request answer text", () => {
 
 	test("a queued one-time acknowledgement says so and carries no placeholder", () => {
 		const text = answerText(
-			{ cancelled: false, queued: true, oneTime: true, placeholder: "$MSB_API_TOKEN" },
+			{ cancelled: false, queued: true, oneTime: true, placeholder: "$ACORND_API_TOKEN" },
 			"API_TOKEN",
 		);
 		expect(text).toBe(
 			"Queued the one-time request for API_TOKEN for the user. Stop here; I will continue automatically when it is answered.",
 		);
-		expect(text).not.toContain("$MSB_API_TOKEN");
+		expect(text).not.toContain("$ACORND_API_TOKEN");
 		expect(text).not.toContain("Saved");
 		expect(text).not.toContain("restart");
 	});
@@ -312,7 +312,7 @@ describe("the request answer text", () => {
 					cancelled: false,
 					scope: "workspace",
 					format: "9-digit ID number",
-					placeholder: "$MSB_ENV",
+					placeholder: "$ACORND_ENV",
 				},
 				"TOKEN",
 			),
