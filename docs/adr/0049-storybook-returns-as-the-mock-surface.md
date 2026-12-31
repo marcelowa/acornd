@@ -3,6 +3,28 @@
 Status: accepted
 Date: 2026-12-30
 
+## Amendment (2026-12-31)
+
+This amendment supersedes the original group count, shared story-data module and promotion wording
+below; the decision to use Storybook, the real components, the toolbar axes and the journey/snapshot
+proof stand.
+
+- The catalogue has **four** top-level groups: `Components`, `Screens`, `Features` and `Changes`.
+  `Components` holds component variants and states; `Screens` holds shipped screen states;
+  `Features` holds shared or standalone feature surfaces; `Changes` holds proposed unshipped mocks
+  and moves into the matching `Components`, `Screens` or `Features` folder when it ships, deleting
+  the old story.
+- The shared story foundation lives in `frontend/src/storybook/` in the actual modules
+  `fakeGateway.ts`, `fixtures.ts` and `installStory.ts` (plus `wireFixtures.ts`,
+  `mobileFixture.ts`, `mobileHarness.tsx` and `play.ts`). The earlier `createPreviewBridge` wording
+  does not describe the implementation; stories use the real components and gateway-shaped
+  fixtures through those modules.
+- The detailed rules live in `frontend/.storybook/README.md` (folder/title tree, naming and
+  visible-pixel rules, product copy, toolbar axes, real components/fixtures and Changes promotion).
+  `docs/engineering/standards.md` T14–T16 and the `ui-storybook` skill link there.
+- The old static HTML mock gallery was deleted; there is no HTML mock surface and no new HTML
+  mocks or mock server.
+
 ## Context
 
 ADR 0016 made Storybook the design surface for the React interface. When the old `ui/` tree was

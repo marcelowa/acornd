@@ -15,16 +15,20 @@ Right after step 11, same session, never standalone.
    the type and layout direction as shipped, and the journeys from step 03 as the product's defined
    paths. It states the direction, not a description of whatever the code happens to do, and it
    says what a later multi-user platform can build on. Point at the evidence:
-   `docs/ui-design-spec.md`, `docs/ui-workflow/`, ADR-0016.
+   `docs/adr/0016-the-interfaces-design-system.md`,
+   `docs/adr/0049-storybook-returns-as-the-mock-surface.md`,
+   `frontend/.storybook/README.md`, and `docs/multi-platform-plan.md`.
 2. **Write `icp.md` at the repo root** — the final persona set (the three modes), the feedback
    format, what each approved in both passes, and why no multi-user persona is in it yet.
 3. **Mirror the chain into the repo:** copy `.agents/skills/refactor-ux-*` from the workspace into
-   `acornd/.agents/skills/`, and add `docs/ui-workflow/refactor-ux/README.md` listing the twelve
+   `acornd/.agents/skills/`, and keep `docs/ui-workflow/refactor-ux/README.md` listing the twelve
    steps so the next session finds them.
 4. **Mark every todo from step 01 complete.**
 5. **Hand off to a simplify pass** over the diff — the repo's `/deslop` prompt — before the change
    goes to review. Commits follow the `conventional-commits` skill, and a UI change carries its
-   stories and its check-system run.
+   Storybook stories and passes the frontend checks (`npm run typecheck`, `npm run lint`,
+   `npm run format:check`, `npm test`, `npm run build:storybook`) plus its journey/visual checks.
+   Follow the `ui-storybook` skill and `frontend/.storybook/README.md` for story rules.
 
 ## Exit gate
 

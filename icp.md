@@ -8,7 +8,7 @@ the same people across passes.
 ## The set, and why it looks like this
 
 Acornd is one operator today: the owner, running it for themselves. So the honest set is one
-real person in three modes, taken from `docs/ui-workflow/02-need-report.md`. The modes are not
+real person in three modes, recorded below. The modes are not
 invented buyers — they are hats the same person wears, and they are the only reviewers whose
 reaction is evidence.
 
@@ -30,8 +30,9 @@ A reviewer that cannot see something says so instead of guessing.
 
 A teammate, a buyer, or a hosted tenant does not exist yet. Judged against one, a panel returns
 false confidence: invented approval, for a platform nobody has asked for. The later multi-user
-platform is protected by the foundation clause in `docs/ui-workflow/refactor-ux/02-goal.md`
-(tokens, journeys, written direction, components that take props) — not by a stand-in persona. When
+platform is protected by the foundation direction in `design.md` and the
+`refactor-ux-02-confirm-goal` skill (tokens, journeys, written direction, components that take
+props) — not by a stand-in persona. When
 the first real second user exists, their block goes in this file and the panels change.
 
 ## Personas
@@ -79,15 +80,13 @@ the first real second user exists, their block goes in this file and the panels 
 ### Run 1 (2026-08-29)
 
 - **Step 04, journeys:** all three approved the six journeys, with the changes recorded in
-  `docs/ui-workflow/refactor-ux/03-journeys.md` — spend and the age on the rail row, the mark
-  surviving a commit, one commit moment in settings, the phone type step, and J2 rewritten to what
-  the UI owns.
-- **Step 10, look:** round 1 was `approve with changes` from all three, and every item is listed
-  with where it stands in `10-panel-look.md`. Round 2 could not run as a panel (the session was at
-  its child limit and stopping a child did not free one), so it was checked item by item in that
-  session and written down as weaker than the reviewers. The panel's sharpest catch was a lie:
-  a workspace's `running` is its worker process (`Control.WorkerUp`), not a turn, so the run mark
-  built on it was taken back out.
+  `design.md` — spend and the age on the rail row, the mark surviving a commit, one commit moment
+  in settings, the phone type step, and J2 rewritten to what the UI owns.
+- **Step 10, look:** round 1 was `approve with changes` from all three. Round 2 could not run as a
+  panel (the session was at its child limit and stopping a child did not free one), so it was
+  checked item by item in that session and written down as weaker than the reviewers. The panel's
+  sharpest catch was a lie: a workspace's `running` is its worker process (`Control.WorkerUp`),
+  not a turn, so the run mark built on it was taken back out.
 - **Step 11, the owner's pass:** two phone defects (the settings tab row, and a long tool name
   widening the page), the clipped-name tooltip, and the two information-architecture decisions —
   the sandbox fields moved behind a workspaces row's menu, and Appearance folded into Defaults.
@@ -96,19 +95,18 @@ the first real second user exists, their block goes in this file and the panels 
 
 - **Step 04, journeys:** the same three approved the four new journeys and folded the fifth (the
   phone check-in) into the send and the move-between-conversations paths, as a regression line
-  rather than a journey of its own (`run-2/04-panel-journeys.md`). Their calls: one close, top-left;
-  the band mocked before deciding; the workspaces list as a layer with no X of its own; Back closes
-  the layer; the wide 44px reach, taken below `sm` only; and the rule that the fold never hides run
-  state.
+  rather than a journey of its own. Their calls: one close, top-left; the band mocked before
+  deciding; the workspaces list as a layer with no X of its own; Back closes the layer; the wide
+  44px reach, taken below `sm` only; and the rule that the fold never hides run state.
 - **Step 10, look:** round 2 found three things that were not shipped as promised, and all three
-  are fixed in `run-2/10-panel-look.md`: the layer had no close on the phone (the bar's toggle knew
-  only about the rail), Back moved the address under the screen, and a stale run kept offering Stop
-  in the composer. Two reviewers also wanted the drag band cut; the owner agreed at the next step.
-- **Step 11, the owner's pass:** five notes, all answered in `run-2/11-final-pass.md` — the band
-  cut (it cost 52px of a phone screen while typing), the keyboard for every focused field rather
-  than the composer alone, the 44px ladder kept as one rule with no exceptions, the layer's focus
-  behaviour fixed rather than made modal, and the desktop panel (option B) chosen after asking
-  what the layer does on a wide screen.
+  were fixed after that pass: the layer had no close on the phone (the bar's toggle knew only about
+  the rail), Back moved the address under the screen, and a stale run kept offering Stop in the
+  composer. Two reviewers also wanted the drag band cut; the owner agreed at the next step.
+- **Step 11, the owner's pass:** five notes, all applied — the band cut (it cost 52px of a phone
+  screen while typing), the keyboard for every focused field rather than the composer alone, the
+  44px ladder kept as one rule with no exceptions, the layer's focus behaviour fixed rather than
+  made modal, and the desktop panel (option B) chosen after asking what the layer does on a wide
+  screen.
 
 ## The direction this ICP approved
 

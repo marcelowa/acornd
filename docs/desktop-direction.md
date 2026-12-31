@@ -1,7 +1,8 @@
 # Desktop console — direction
 
-The console as a desktop app. The mocks in `docs/ui-workflow/rethink-desktop/` are the source.
-This document settles the direction. Once the desktop app exists, it replaces `design.md` for the
+The console as a desktop app. Storybook in `frontend/` is the mock and review surface (rules in
+`frontend/.storybook/README.md`, ADR 0049); the old HTML mocks were removed. This document settles
+the direction. Once the desktop app exists, it replaces `design.md` for the
 console shell. `design.md` and ADR-0016 still describe the shipped web UI.
 
 ## What it is
@@ -23,8 +24,8 @@ Rules that hold everywhere:
   not receive.
 - A session is called a session.
 - Every control names the route behind it.
-- Product text stays in the mock. No explanatory copy inside the product: labels, values, states,
-  errors, and one short line before a destructive click.
+- Product copy stays in the product: labels, values, states, errors, and one short line before a
+  destructive click (T16). No explanatory copy inside the product or a mock.
 - Actions the worker cannot do are not offered. There is no retry, edit or undo.
 
 ## The shell
@@ -274,7 +275,8 @@ Why Tauri v2:
   component plus fixtures. Long lists use a virtualized list when needed.
 - **UI testing and visual regression are mature.** Vitest and Testing Library cover components
   and interactions headless. Playwright's WebKit engine matches WKWebView closely enough to
-  baseline snapshots, dark and light. The 40 mock screenshots become the first baselines.
+  baseline snapshots, dark and light. Storybook stories and Playwright snapshots are the review
+  surface; the old HTML mock screenshots are gone.
 - **Tokens are plain CSS custom properties.** The slate + teal table above lives in one
   `tokens.css`; dark and light are two blocks. No raw colours outside it.
 - **Rust core separate from the view.** `desktop/core` is a plain crate: gateway HTTP + SSE,
@@ -305,7 +307,7 @@ Runner-up:
 Rejected:
 
 - **Fyne** 2.8: 29k stars, native Go canvas, good golden-image tests. But selectable rich
-  transcripts, hover rows and anchored popovers are much more work, and matching the mock design
+  transcripts, hover rows and anchored popovers are much more work, and matching the approved design
   is harder.
 - **Gio**: native immediate-mode Go, small ecosystem and testing tooling.
 - **GPUI** 0.3: great raw performance and `gpui-component` 1.0, and Discord picked it. Pre-1.0 with
@@ -350,15 +352,16 @@ The transcript is the part that will change most, so it gets the narrowest seams
 
 ### Components and tokens
 
-- `src/styles/tokens.css`: palette (the table above), spacing scale, radii, type scale, shadows.
+- `frontend/src/styles/tokens.css`: palette (the table above), spacing scale, radii, type scale,
+  shadows.
   No colour literals outside this file.
-- `src/components/`: `Button`, `Chip`, `Dot`, `Tag`, `Kbd`, `Input`, `Select`, `Popover`, `Menu`,
+- `frontend/src/components/`: `Button`, `Chip`, `Dot`, `Tag`, `Kbd`, `Input`, `Select`, `Popover`, `Menu`,
   `Tooltip`, `Dialog`, `Scrollbar`, `Row`. Screens compose components; components take variants
   and state, never raw colours.
-- `src/styles/`: Tailwind CSS v4 + shadcn `base-nova` on Base UI (`@base-ui/react`), mapped to
-  the Slate + teal tokens. Components use shadcn/Base UI primitives; Radix is not used in the
-  desktop app. `src/gallery/` (in the spike, `?view=gallery`) draws every component state, dark
-  and light, and is the catalogue and snapshot source.
+- `frontend/src/styles/`: Tailwind CSS v4 + shadcn `base-nova` on Base UI (`@base-ui/react`), mapped
+  to the Slate + teal tokens. Components use shadcn/Base UI primitives; Radix is not used in the
+  desktop app. Storybook in `frontend/src/stories/` draws every component and screen state, dark
+  and light, and is the catalogue and review source (`frontend/.storybook/README.md`).
 - Transcript pages: the live view carries only the newest window; older entries come from a
   page route on demand, and the view keeps only loaded pages. See `docs/desktop-plan.md`.
 

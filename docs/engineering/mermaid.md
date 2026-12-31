@@ -1,7 +1,8 @@
 # Diagrams in the transcript
 
-> Historical investigation (2026-10-13). Paths below refer to the retired old `ui/`; the shipped
-> renderer is in `frontend/src/transcript/` with tests in `frontend/src/tests/`.
+> Historical investigation (2026-10-13), kept for the Mermaid rationale. The shipped renderer is
+> in `frontend/src/transcript/` with tests in `frontend/src/tests/` and the Playwright journey in
+> `frontend/tests/journeys/parity.spec.ts`.
 
 An investigation, not a decision. Written 2026-10-13 for the owner, who reads model output in the
 console and sees ` ```mermaid ` as a code block. It answers one question — which library or
@@ -9,7 +10,7 @@ libraries should draw that diagram — with numbers from this machine rather tha
 
 ## What runs today
 
-`ui/src/components/transcript/render-markdown.ts`: `marked` 18.1.1 parses, `DOMPurify` 3.4.16
+`frontend/src/transcript/render-markdown.ts`: `marked` parses, `DOMPurify` sanitises,
 sanitises, `highlight.js` colours. Assistant text and tool output are untrusted, raw HTML is
 escaped rather than passed through, images are refused (a remote URL is an exfiltration channel),
 and links are hardened. `Markdown` (`markdown.tsx`) memoises the HTML and sets it with
@@ -61,8 +62,8 @@ is a smaller lazy chunk.
 
 ## What Mermaid's output looks like
 
-Rendered in the Chromium this repo already drives (`/usr/bin/chromium`, via `tools/`'
-`puppeteer-core`), headless, on a four-node flowchart:
+Rendered in headless Chromium (the probe then used a temporary local script), on a four-node
+flowchart:
 
 - cold render 473 ms, second render 48 ms;
 - 14,575 bytes of SVG, `role="graphics-document document"`, `viewBox="4 4 360 430"`;
@@ -112,9 +113,11 @@ result. Sanitising is Mermaid's `securityLevel: "strict"` plus a small string gu
 - the source and the SVG live behind `useMemo`/state, one render per (source, theme);
 - theme from `tokens.css`: Mermaid's `themeVariables` read the semantic custom properties, and a
   theme flip re-renders;
-- the guard and the fence detection are unit-testable in `ui/test/`; the drawing itself belongs
-  in `tools/check-ui.mjs`, which already drives Chromium against the built client;
-- a Storybook story next to `markdown.stories.tsx`, including a broken diagram and a hostile one.
+- the guard and the fence detection are unit-testable in `frontend/src/tests/`; the drawing itself
+  belongs in the Playwright journey `frontend/tests/journeys/parity.spec.ts`, which drives
+  Chromium against the built client;
+- Storybook stories in `frontend/src/stories/features/Markdown/Markdown.stories.tsx`, including a
+  broken diagram and a hostile one.
 
 **B. Sandboxed iframe.** Render into `<iframe sandbox srcdoc>`: no script can run inside, and no
 sanitiser question is left open. Costs: `sandbox=""` gives the frame an opaque origin, so the
@@ -124,7 +127,7 @@ the fonts and the print path all have to be pushed into the frame.
 **C. Swap the markdown layer for `streamdown`.** It is built for streaming text, its Mermaid
 plugin is 3 kB over Mermaid itself, it renders and injects the SVG without a second DOMPurify
 pass (so labels survive), and it ships a render button and a `.mmd` download. Costs: it replaces
-`render-markdown.ts` and `ui/test/render-markdown.test.ts`, brings 15 deps plus Shiki, and its
+`render-markdown.ts` and `frontend/src/tests/renderMarkdown.test.ts`, brings 15 deps plus Shiki, and its
 own class names have to be fitted to our tokens. It earns its place if streaming robustness —
 incomplete fences, half a table — is a pain we already feel.
 
@@ -148,5 +151,5 @@ Open questions for the owner:
 ## Reproducing the numbers
 
 The probe was throwaway: `/tmp/pk` holds the unpacked `mermaid` 12.2.0 tarball, `/tmp/poc` a page
-that serves its `dist/`, a Chromium run through `tools/node_modules/puppeteer-core`, and the
+that serves its `dist/`, a temporary headless Chromium probe, and the
 sanitiser checks above. Nothing in the repository was changed except this file.

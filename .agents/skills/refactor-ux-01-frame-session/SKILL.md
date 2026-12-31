@@ -1,6 +1,6 @@
 ---
 name: refactor-ux-01-frame-session
-description: Open a dedicated session for a UI/UX pass on acornd's console (ui/), journeys and ICP checks first, pixels later. Step 1 of the acornd refactor-ux chain. Use when asked to improve the UI, redesign the console, or start a UI/UX pass.
+description: Open a dedicated session for a UI/UX pass on acornd's console (frontend/), journeys and ICP checks first, pixels later. Step 1 of the acornd refactor-ux chain. Use when asked to improve the UI, redesign the console, or start a UI/UX pass.
 ---
 
 # Frame the refactor session
@@ -10,17 +10,17 @@ one at a time, each behind its own gate.
 
 ## When to use it
 
-Start of a UI/UX pass on acornd's console (`ui/`). Not for a new feature: these passes run
+Start of a UI/UX pass on acornd's console (`frontend/`). Not for a new feature: these passes run
 against capabilities that already work.
 
 ## The frame
 
-The console is not a fast-built throwaway. It has a token system with teeth (ADR-0016), a
-Storybook catalogue, and a finished milestone pass (`docs/ui-workflow/milestones.md`, M1–M6 and
-R2–R6). So this session is not "make it look nicer": it is a second, gated pass that starts from
-journeys and persona checks and only then touches pixels. The operator today is one person, the
-owner; multi-user support is a later platform decision, and this pass owes it a foundation, not
-features.
+The console is not a fast-built throwaway. It has a token system with teeth (ADR-0016), the
+Storybook catalogue in `frontend/` (rules in `frontend/.storybook/README.md`, ADR 0049), and the
+direction written in `design.md`. So this session is not "make it look nicer": it is a second,
+gated pass that starts from journeys and persona checks and only then touches pixels. The
+operator today is one person, the owner; multi-user support is a later platform decision, and
+this pass owes it a foundation, not features. UI work follows the `ui-storybook` skill.
 
 ## The playbook
 

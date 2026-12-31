@@ -2,8 +2,7 @@
 
 The Tauri v2 desktop shell around the shared view in `frontend/` at the repository root; the
 gateway serves the same build at `/`. The direction is `docs/desktop-direction.md`. For current
-status see `docs/multi-platform-plan.md` and the 2026-12-19 handover in
-`docs/orchestrator-handover.md`.
+status see `docs/multi-platform-plan.md` and `ARCHITECTURE.md`.
 
 Tauri v2 is picked over Wails because it targets mobile too (iOS and Android) with the same Rust
 shell and the same view layer. The Rust entry point uses the mobile entry attribute and the
@@ -307,8 +306,8 @@ toolchain extracted under `/tmp/toolchain`; on a normal machine plain `cargo tes
 The compact shell exists and is selected from `InputCapabilities` (`touch`, `hover`, `pointer`),
 not from a device name or width alone. Mid-run secret request cards are implemented. Old `ui/` is
 retired; the single frontend lives at the repository root `frontend/` and is served by the
-gateway at `/`. See `docs/multi-platform-plan.md` and the 2026-12-19 handover in
-`docs/orchestrator-handover.md` for the full current state.
+gateway at `/`. See `docs/multi-platform-plan.md` and `ARCHITECTURE.md` for the full current
+state.
 
 - Mobile builds: the Android debug APK is built and the mobile foundation is implemented;
   on-device smoke and the iOS build/signing remain.

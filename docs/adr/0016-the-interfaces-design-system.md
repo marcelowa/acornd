@@ -3,6 +3,23 @@
 Status: accepted, in progress
 Date: 2026-10-07
 
+## Amendment (2026-12-31)
+
+The design principles in the decision below — three token layers, components-only styling, dumb
+classless screens and Storybook as the design surface — still stand. The implementation details
+are superseded by P8, ADR 0049 and standards T12–T14:
+
+- The old `ui/` tree, `ui/scripts/check-system.ts`, `ui/test/check-system.test.ts` and the
+  mechanical `check-system` check were retired with `ui/` in P8. The interface lives in `frontend/`.
+- `make lint` no longer runs `check-system`; token-only styling is a convention held by review and
+  standards T12, while story coverage and the Storybook build are checked by T14,
+  `frontend/src/tests/storyCatalogue.test.ts` and `make stories`.
+- The old build statements about `gateway/web` serving the old client beside `ui/`, `make ui` as
+  the browser suite, and `make test` building Storybook are superseded: `gateway/web` embeds the
+  single `frontend/` build via `make ui-build`, old `ui/` is deleted, and Storybook is a dev-only
+  surface again under ADR 0049 with its rules in `frontend/.storybook/README.md`. `make test` now
+  includes `make stories` (the Storybook static build).
+
 ## Context
 
 The interface is being rebuilt on what the platform already serves ([#10](https://github.com/marcelowa/acornd/issues/10)), and the rebuild starts with the system the screens are drawn from ([#27](https://github.com/marcelowa/acornd/issues/27)). The foundation comes from the metricside client: tokens as plain variables, Tailwind reading them through `@theme inline`, light and dark as a variable swap behind `.dark`, shadcn's semantic names on top. The pattern is good. What it lacks is teeth.
