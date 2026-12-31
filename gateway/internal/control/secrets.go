@@ -898,7 +898,8 @@ func (c *Control) persistPendingRequest(frame protocol.Frame, action string, one
 	pending.ID = id
 	pending.CreatedAt = pendingTimestamp()
 	pending.workerRequestID = frame.ID
-	if err := c.addPendingRequest(pending); err != nil {
+	pending, err = c.putPendingRequest(pending)
+	if err != nil {
 		return pending, "could not save the secret request: " + err.Error()
 	}
 	return pending, ""

@@ -354,15 +354,31 @@ func findPendingLocked(requests map[string]*pendingRequest, requestID string) (*
 	return nil, false
 }
 
-func (c *Control) addPendingRequest(request pendingRequest) error {
-	return c.mutatePending(func() error {
-		if _, exists := c.pendingRequests[request.ID]; exists {
-			return fmt.Errorf("pending request id %q already exists", request.ID)
+// putPendingRequest stores a new ask and returns the record the card shows. A conversation asking
+// again for what it is already waiting on keeps one card: the newer wording replaces the older
+// under the same id, unless somebody is answering it right now.
+func (c *Control) putPendingRequest(request pendingRequest) (pendingRequest, error) {
+	err := c.mutatePending(func() error {
+		for _, existing := range c.pendingRequests {
+			if !sameAsk(*existing, request) {
+				continue
+			}
+			if existing.claimed {
+				request = clonePendingRequest(*existing)
+				return errNoPendingChange
+			}
+			request.ID, request.CreatedAt = existing.ID, existing.CreatedAt
 		}
 		copied := clonePendingRequest(request)
 		c.pendingRequests[copied.ID] = &copied
 		return nil
 	})
+	return request, err
+}
+
+func sameAsk(left, right pendingRequest) bool {
+	return left.ConversationID == right.ConversationID && left.Name == right.Name &&
+		left.OneTime == right.OneTime && actionOfRequest(left) == actionOfRequest(right)
 }
 
 func (c *Control) markPendingClaimed(requestID string) (pendingRequest, bool) {

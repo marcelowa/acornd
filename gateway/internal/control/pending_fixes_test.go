@@ -51,3 +51,37 @@ func TestDrainKeepsPendingRequestsAndContinuations(t *testing.T) {
 		t.Errorf("drain changed durable records: %+v", document)
 	}
 }
+
+func TestAskingAgainKeepsOneCard(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	first := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	ask := func(id, conversation, description string) {
+		control.handleSecretRequest(protocol.Frame{
+			Type: "secret_request", ID: id, ConversationID: conversation, Name: "TOKEN", Description: description,
+		})
+		if answer := waitForSecretAnswer(t, worker, id); !answer.Queued {
+			t.Fatalf("answer = %+v", answer)
+		}
+	}
+	ask("s2", "7", "newer wording")
+	pending := control.StateFor(Caller{}, "7").Pending
+	if len(pending) != 1 || pending[0].RequestID != first.ID || pending[0].Description != "newer wording" {
+		t.Fatalf("pending = %+v", pending)
+	}
+
+	// A card somebody is answering is left as they see it.
+	if _, ok := control.ClaimSecretRequest(first.ID); !ok {
+		t.Fatal("claim")
+	}
+	ask("s3", "7", "too late")
+	document, _ := readPendingFile(t, path)
+	if len(document.Requests) != 1 || document.Requests[0].Description != "newer wording" {
+		t.Fatalf("claimed request changed: %+v", document.Requests)
+	}
+
+	// Another conversation waits on its own card.
+	ask("s4", "8", "elsewhere")
+	if got := control.pendingSnapshot(); len(got) != 2 {
+		t.Errorf("pending = %+v, want one per conversation", got)
+	}
+}
