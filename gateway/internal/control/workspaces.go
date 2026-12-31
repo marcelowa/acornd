@@ -1329,11 +1329,13 @@ func (w *Workspaces) setProgress(name string, progress Progress) {
 		progress.Since = time.Now()
 	}
 	w.mu.Lock()
+	// Deferred so that a panic here unwinds: open() takes the same lock on its way out, and would
+	// hang instead of crashing.
+	defer w.mu.Unlock()
 	if w.progress == nil {
 		w.progress = map[string]Progress{}
 	}
 	w.progress[name] = progress
-	w.mu.Unlock()
 }
 
 // stage is what a workspace's start tells the interface as it goes.
