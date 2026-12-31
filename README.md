@@ -284,14 +284,17 @@ Tool secrets are values a command needs. They stay out of the transcript and out
 - A secret chooses where substitution applies: `headers` by default, and `--query` / `--body`
   opt-in. At least one location is required. The card and Settings warn that query and body values
   can appear in upstream logs, browser history or caches.
-- On a substitute engine, the sandbox variable holds the secret's placeholder: `$MSB_<NAME>` by
-  default, or a literal chosen for a form. An agent can propose another literal through a secret
+- On a substitute engine, the sandbox variable holds the secret's placeholder: `$ACORND_<NAME>`
+  by default, or a literal chosen for a form. An agent can propose another literal through a secret
   request when a form rejects it; the card shows the literal for approval. The format hint is a
   free-form suggestion only and is never enforced.
 - Server checks keep placeholders safe and unique: printable ASCII without spaces, no duplicate or
-  containing placeholders, and no placeholder inside any effective secret value. Old version-1
-  vault files load with the default placeholder; a legacy conflict is reported loudly and blocks
-  delivery until it is fixed.
+  containing placeholders, and no placeholder inside any effective secret value. On the first
+  gateway start after upgrading, old default placeholders move from `$MSB_<NAME>` to
+  `$ACORND_<NAME>` once, including existing microsandbox sandboxes; custom literals stay as they
+  are. Scripts or files that contain the literal text `$MSB_<NAME>` must be changed to
+  `$ACORND_<NAME>` (or the secret given that custom placeholder). A legacy conflict is reported
+  loudly and blocks delivery until it is fixed.
 - The engine swaps in the real value only for the secret's allowed hosts and only over HTTPS. A
   plain HTTP request is not intercepted. On an environment engine the value is in the sandbox
   environment instead, and no substitution is claimed.
@@ -317,9 +320,10 @@ turn settles and continues the run itself, so you do not resend anything. Rotati
 same placeholder is live on a substitute engine.
 
 On microsandbox, a new sandbox renders a custom placeholder in `sandbox.yaml`. Changing or adding a
-custom placeholder on an existing sandbox needs a supported engine/SDK modify path; without one the
-save is refused with a readable error before anything changes. The sandbox is never recreated for a
-placeholder change, and the placeholder never falls back to the default.
+placeholder on an existing sandbox sets it through the pinned SDK bridge and takes effect after a
+restart; the save is refused with a readable error before anything changes only when that path is
+unavailable. The sandbox is never recreated for a placeholder change, and the placeholder never
+falls back to the default.
 
 The default image has no `curl`. Install one inside the sandbox, or use the project's own HTTPS
 client.

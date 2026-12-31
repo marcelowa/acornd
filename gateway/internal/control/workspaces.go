@@ -347,6 +347,9 @@ func (w *Workspaces) Open(ctx context.Context) error {
 	if err := w.migrate(); err != nil {
 		return err
 	}
+	if err := w.migrateSecretPlaceholders(ctx); err != nil {
+		return err
+	}
 	if _, err := w.Ensure(ctx, PersonalWorkspaceName); err != nil {
 		// Logged, not fatal: the install's own workspace is where a client lands, but a client can
 		// still be told what is wrong with it. Exiting here would leave nothing to talk to.
@@ -1638,6 +1641,98 @@ func (w *Workspaces) persist(names ...string) error {
 		}
 		return nil
 	})
+}
+
+// migrateSecretPlaceholders moves the vault's old default placeholder to $ACORND_<NAME> once.
+// Existing microsandbox sandboxes get their stored placeholder set through the SDK bridge
+// first; only when every one succeeds does the vault record the migration. A failure or crash
+// leaves the old vault, and the next start repeats an idempotent step. Custom placeholders are
+// never touched, and no secret value leaves the vault.
+func (w *Workspaces) migrateSecretPlaceholders(ctx context.Context) error {
+	store := w.opts.Vault
+	if store == nil {
+		return nil
+	}
+	needed, err := store.PlaceholderMigrationNeeded()
+	if err != nil || !needed {
+		return err
+	}
+	w.mu.RLock()
+	workspaces := make([]Workspace, 0, len(w.registry))
+	for _, workspace := range w.registry {
+		workspaces = append(workspaces, workspace)
+	}
+	w.mu.RUnlock()
+	sort.Slice(workspaces, func(i, j int) bool { return workspaces[i].Name < workspaces[j].Name })
+	for _, workspace := range workspaces {
+		manager := w.placeholderManager(workspace)
+		if manager == nil {
+			continue
+		}
+		driver := manager.Driver()
+		if driver == nil || driver.Name() != "microsandbox" || !driver.Installed() {
+			continue
+		}
+		migrator, ok := driver.(sandbox.PlaceholderMigrator)
+		if !ok {
+			continue
+		}
+		entries, err := store.Resolve(workspace.Path)
+		if err != nil {
+			return fmt.Errorf("reading secrets for %s: %w", workspace.Name, err)
+		}
+		resolved := resolveEntries(entries, sandbox.DeliverySubstitute)
+		if resolved.problem != "" {
+			// A legacy conflict is reported when a workspace opens. It must not keep the
+			// migration from pinning the remaining literal names in the vault.
+			workerpool.Log("secret placeholders for %s: %s", workspace.Name, resolved.problem)
+			continue
+		}
+		if err := migrator.MigrateDefaultPlaceholders(ctx, sandbox.Name(workspace.Path), resolved.delivered); err != nil {
+			return fmt.Errorf("migrating secret placeholders for %s: %w", workspace.Name, err)
+		}
+	}
+	changed, err := store.MigrateDefaultPlaceholders()
+	if err != nil {
+		return err
+	}
+	if changed > 0 {
+		workerpool.Log("migrated %d secret default placeholder(s) to $ACORND_<NAME>", changed)
+	}
+	return nil
+}
+
+// placeholderManager resolves the manager a workspace would use, without installing anything.
+func (w *Workspaces) placeholderManager(workspace Workspace) *sandbox.Manager {
+	engine := strings.TrimSpace(workspace.Engine)
+	if engine == "" {
+		if w.opts.Sandbox != nil {
+			return w.opts.Sandbox
+		}
+		if w.opts.Sandboxes != nil {
+			name, err := w.opts.Sandboxes.Default()
+			if err != nil {
+				return nil
+			}
+			manager, err := w.opts.Sandboxes.For(name)
+			if err != nil {
+				return nil
+			}
+			return manager
+		}
+		return nil
+	}
+	if w.opts.Sandboxes != nil {
+		manager, err := w.opts.Sandboxes.For(engine)
+		if err != nil {
+			return nil
+		}
+		return manager
+	}
+	if w.opts.Sandbox != nil && w.opts.Sandbox.Driver() != nil && w.opts.Sandbox.Driver().Name() == engine {
+		return w.opts.Sandbox
+	}
+	return nil
 }
 
 // migrate moves a single-workspace install onto the workspace layout: one storage and one

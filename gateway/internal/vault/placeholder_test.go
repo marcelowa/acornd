@@ -36,7 +36,7 @@ func TestOldVersionOneFileLoadsWithDefaultPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(metas) != 1 || metas[0].Placeholder != "$MSB_TOKEN" || metas[0].Format != "" {
+	if len(metas) != 1 || metas[0].Placeholder != "$ACORND_TOKEN" || metas[0].Format != "" {
 		t.Fatalf("old entry metadata = %+v, want default placeholder and empty format", metas)
 	}
 	entries, err := store.Resolve(t.TempDir())
@@ -54,7 +54,7 @@ func TestOldVersionOneFileLoadsWithDefaultPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Placeholder != "$MSB_TOKEN" || updated.Format != "" {
+	if updated.Placeholder != "$ACORND_TOKEN" || updated.Format != "" {
 		t.Errorf("updated metadata = %+v", updated)
 	}
 	payload, err := os.ReadFile(path)
@@ -109,7 +109,7 @@ func TestPlaceholderAndFormatRoundTripAndPointerSemantics(t *testing.T) {
 	clearedPlaceholder := mustUpsert(t, store, Upsert{
 		Name: "ACCOUNT", Scope: Global, Placeholder: new(""),
 	})
-	if clearedPlaceholder.Placeholder != "$MSB_ACCOUNT" || clearedPlaceholder.Format != "" {
+	if clearedPlaceholder.Placeholder != "$ACORND_ACCOUNT" || clearedPlaceholder.Format != "" {
 		t.Errorf("placeholder clear = %+v", clearedPlaceholder)
 	}
 	resolved, err = store.Resolve(t.TempDir())
@@ -124,7 +124,7 @@ func TestPlaceholderAndFormatRoundTripAndPointerSemantics(t *testing.T) {
 func TestCreateDefaultsPlaceholderAndFormat(t *testing.T) {
 	store, _ := openTemp(t)
 	meta := mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "v"})
-	if meta.Placeholder != "$MSB_TOKEN" || meta.Format != "" {
+	if meta.Placeholder != "$ACORND_TOKEN" || meta.Format != "" {
 		t.Errorf("defaults = %+v", meta)
 	}
 	resolved, err := store.Resolve(t.TempDir())
@@ -263,7 +263,7 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		store, _ := openTemp(t)
 		mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "v1"})
 		if _, err := store.Upsert(Upsert{Name: "TOKEN_X", Description: "d", Scope: Global, Value: "v2"}); err == nil {
-			t.Fatal("$MSB_TOKEN is contained in $MSB_TOKEN_X and must be refused")
+			t.Fatal("$ACORND_TOKEN is contained in $ACORND_TOKEN_X and must be refused")
 		}
 	})
 	t.Run("global conflicts with stored workspace effective set", func(t *testing.T) {

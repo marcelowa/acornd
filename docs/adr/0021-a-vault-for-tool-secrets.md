@@ -3,7 +3,8 @@
 Status: accepted, built — microsandbox substitution, host environment delivery, and the conversation
 card; the real container driver is its own ticket. Amended 2026-12-30: substitution locations,
 form placeholders and formats; 2026-12-31: a remove and one-time wire shape, with expiry and task
-scope staying out (issue #155).
+scope staying out (issue #155); 2026-12-31: default placeholder `$ACORND_<NAME>` and one-time
+migration (issue #198).
 Date: 2026-10-25
 
 ## Context
@@ -381,3 +382,40 @@ is answered.
 
 **Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
 the approved-remove flow.
+
+## Amendment — 2026-12-31: the default placeholder is `$ACORND_<NAME>`
+
+Issue #198 removes microsandbox's name from the default literal. A secret with no chosen
+placeholder now shows `$ACORND_<NAME>` in the guest and in every metadata reader, on every
+substitute engine. The engine's own `$MSB_` default stays only as the value microsandbox's CLI
+uses internally, and is recognised when reading an old sandbox config. Custom placeholders are
+unchanged. Scripts or files that contain the literal text `$MSB_<NAME>` stop being substituted:
+use `$ACORND_<NAME>`, or set that secret's placeholder to the old literal.
+
+**One-time vault migration at gateway start.** The vault stays version 1 and gains an optional
+`placeholderPrefix: "ACORND"` field. On start, when the file exists without that field, every
+entry with no stored placeholder is written as its explicit `$ACORND_<NAME>`; custom literals are
+left alone. The whole file is replaced atomically under the vault lock, so a crash leaves the old
+file or the new one, a second run changes nothing, and no value is logged or returned. A fresh
+install has no file and writes nothing.
+
+**Existing microsandbox sandboxes move with it.** Before the vault records the migration, each
+registry workspace using microsandbox has its stored sandbox placeholders set through a small bun
+script (`worker/src/secret-placeholders.ts`) using the pinned Node SDK. Because that SDK needs
+cgo, the gateway does not link it: the gateway runs the ensured bun over the ensured worker
+sources under the install folder (or the development worker from `ACORND_WORKER`). The script
+receives only names and placeholder literals on stdin, never values, and calls `modify` with
+`policy: "next_start"`. A running sandbox is stopped after that write so the next start uses the
+new literal and nothing keeps substituting the old one while the interface or agent shows the
+new one. If the script refuses or fails, the vault is not rewritten and boot refuses the
+migration; the next start repeats the idempotent sandbox step. A failed or partial run before
+the vault write therefore leaves the old vault in place.
+
+**Rollback.** No version bump is needed: an older gateway reads version 1 with the explicit
+placeholders and ignores the unknown marker field, and the retitled sandbox config matches those
+explicit literals. If an older gateway writes the vault later it drops the marker; a later upgrade
+runs the idempotent migration again for any placeholder-free entries. The script bridge also
+closes the gap where `msb modify --secret` always creates `$MSB_<NAME>`: after the CLI adds a new
+secret to an existing sandbox, the bridge sets its desired placeholder; adding or changing a
+placeholder without that path is still refused before touching the vault or sandbox.
+

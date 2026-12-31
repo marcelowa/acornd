@@ -67,7 +67,7 @@ func TestShowingOneSecretAnswersByName(t *testing.T) {
 	if !strings.Contains(shown, "SHOWN") || !strings.Contains(shown, "for the test") {
 		t.Errorf("show should describe the secret:\n%s", shown)
 	}
-	if !strings.Contains(shown, "placeholder    $MSB_SHOWN (default)") {
+	if !strings.Contains(shown, "placeholder    $ACORND_SHOWN (default)") {
 		t.Errorf("show should mark the default placeholder:\n%s", shown)
 	}
 	if strings.Contains(shown, "format") {

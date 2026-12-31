@@ -101,13 +101,22 @@ func (e Entry) Meta() Meta {
 	}
 }
 
+// DefaultPlaceholderPrefix is the literal every substitute engine shows for a secret without a
+// chosen placeholder. It is ours, not one engine's: see issue #198.
+const DefaultPlaceholderPrefix = "$ACORND_"
+
+// placeholderMigration marks a vault whose default placeholders belong to the $ACORND_ prefix.
+// It is a field beside version rather than a version bump: an older gateway reads the explicit
+// placeholders and ignores this field, so a rollback keeps working.
+const placeholderMigration = "ACORND"
+
 // EffectivePlaceholder is the literal a guest holds for a secret: the stored literal when one was
-// chosen, otherwise the default the engine builds from the name.
+// chosen, otherwise the default literal built from the name.
 func EffectivePlaceholder(name, stored string) string {
 	if stored != "" {
 		return stored
 	}
-	return "$MSB_" + name
+	return DefaultPlaceholderPrefix + name
 }
 
 // Resolved is one workspace's view: the global entries, its own, and what the sandbox would
@@ -146,8 +155,11 @@ type Store struct {
 // document is the on-disk form. The version is what lets encryption wrap the values later
 // without guessing what an old file means.
 type document struct {
-	Version int     `json:"version"`
-	Secrets []Entry `json:"secrets"`
+	Version int `json:"version"`
+	// PlaceholderPrefix records the one-time default-placeholder migration. Empty on a vault from
+	// before $ACORND_ and on one an older gateway last wrote.
+	PlaceholderPrefix string  `json:"placeholderPrefix,omitempty"`
+	Secrets           []Entry `json:"secrets"`
 }
 
 const fileVersion = 1
@@ -181,6 +193,56 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{path: abs}, nil
+}
+
+// PlaceholderMigrationNeeded reports whether this vault still carries the old default
+// placeholder. A fresh install has no file and needs nothing.
+func (s *Store) PlaceholderMigrationNeeded() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := layout.LockShared(s.path)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	doc, exists, err := s.loadExisting()
+	if err != nil || !exists {
+		return false, err
+	}
+	return doc.PlaceholderPrefix != placeholderMigration, nil
+}
+
+// MigrateDefaultPlaceholders pins every entry without a stored placeholder to $ACORND_<NAME>
+// and marks the file migrated. Custom placeholders stay untouched. It writes the whole file
+// atomically under the vault lock, so a crash leaves the old file or the new one, and a second
+// run changes nothing. Values never reach a log or an error.
+func (s *Store) MigrateDefaultPlaceholders() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := layout.Lock(s.path)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	doc, exists, err := s.loadExisting()
+	if err != nil || !exists {
+		return 0, err
+	}
+	if doc.PlaceholderPrefix == placeholderMigration {
+		return 0, nil
+	}
+	changed := 0
+	for i := range doc.Secrets {
+		if doc.Secrets[i].Placeholder == "" {
+			doc.Secrets[i].Placeholder = DefaultPlaceholderPrefix + doc.Secrets[i].Name
+			changed++
+		}
+	}
+	doc.PlaceholderPrefix = placeholderMigration
+	if err := s.save(doc); err != nil {
+		return 0, err
+	}
+	return changed, nil
 }
 
 // List returns every entry's metadata, global and workspace, sorted by name.
@@ -628,32 +690,42 @@ func (s *Store) update(change func(*document) error) error {
 }
 
 func (s *Store) load() (document, error) {
-	payload, err := os.ReadFile(s.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return document{Version: fileVersion}, nil
-	}
+	doc, _, err := s.loadExisting()
 	if err != nil {
 		return document{}, err
 	}
+	return doc, nil
+}
+
+// loadExisting reads the file and says whether it exists. A fresh install has no file, and its
+// first save already knows the current placeholder prefix.
+func (s *Store) loadExisting() (document, bool, error) {
+	payload, err := os.ReadFile(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return document{Version: fileVersion, PlaceholderPrefix: placeholderMigration}, false, nil
+	}
+	if err != nil {
+		return document{}, false, err
+	}
 	if len(bytes.TrimSpace(payload)) == 0 {
-		return document{Version: fileVersion}, nil
+		return document{Version: fileVersion}, true, nil
 	}
 	var doc document
 	if err := json.Unmarshal(payload, &doc); err != nil {
-		return document{}, fmt.Errorf("%s is not valid JSON: %w", s.path, err)
+		return document{}, false, fmt.Errorf("%s is not valid JSON: %w", s.path, err)
 	}
 	if doc.Version != fileVersion {
-		return document{}, fmt.Errorf("%s has version %d; this build reads version %d", s.path, doc.Version, fileVersion)
+		return document{}, false, fmt.Errorf("%s has version %d; this build reads version %d", s.path, doc.Version, fileVersion)
 	}
 	for _, entry := range doc.Secrets {
 		if err := validateName(entry.Name); err != nil {
-			return document{}, fmt.Errorf("%s: %w", s.path, err)
+			return document{}, false, fmt.Errorf("%s: %w", s.path, err)
 		}
 		if err := validateScope(entry.Scope, entry.Workspace); err != nil {
-			return document{}, fmt.Errorf("%s: %w", s.path, err)
+			return document{}, false, fmt.Errorf("%s: %w", s.path, err)
 		}
 	}
-	return doc, nil
+	return doc, true, nil
 }
 
 func (s *Store) save(doc document) error {

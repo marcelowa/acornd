@@ -38,6 +38,11 @@ type Microsandbox struct {
 	// swap engine builds under itself.
 	nestingMu sync.Mutex
 	engine    *sandbox.NestingSupport
+	// placeholderBun and placeholderScript override discovery of the bun bridge that sets
+	// placeholders through the Node SDK. Tests point them at a fake; production finds the
+	// ensured bun and worker sources under the install folder.
+	placeholderBun    string
+	placeholderScript string
 }
 
 // Version is the engine release acornd runs. Nesting is a switch here rather than an engine

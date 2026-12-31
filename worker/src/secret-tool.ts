@@ -265,7 +265,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 						placeholder: opt(
 							str({
 								description:
-									"Suggested literal placeholder for the guest variable; defaults to $MSB_<NAME>",
+									"Suggested literal placeholder for the guest variable; defaults to $ACORND_<NAME>",
 							}),
 						),
 						format: opt(

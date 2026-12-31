@@ -116,7 +116,7 @@ func TestSecretArgsCarriesMetadataWithoutValues(t *testing.T) {
 
 	// A default literal is still included for a substitute secret.
 	fallback := secretArgsWithFormats(sandbox.DeliverySubstitute, []sandbox.Secret{{Name: "TOKEN", Value: "v"}}, nil)
-	if !strings.Contains(fallback[1], `"placeholder":"$MSB_TOKEN"`) {
+	if !strings.Contains(fallback[1], `"placeholder":"$ACORND_TOKEN"`) {
 		t.Errorf("default placeholder missing: %s", fallback[1])
 	}
 
@@ -590,7 +590,7 @@ func TestHandleSecretRequestDefaultsAndExistingLookup(t *testing.T) {
 		newPrompt.Substitution.Query || newPrompt.Substitution.Body {
 		t.Errorf("new defaults = %+v", newPrompt)
 	}
-	if newPrompt.Placeholder != "$MSB_NEW_ONE" || newPrompt.Format != "" {
+	if newPrompt.Placeholder != "$ACORND_NEW_ONE" || newPrompt.Format != "" {
 		t.Errorf("new placeholder/format = %+v", newPrompt)
 	}
 

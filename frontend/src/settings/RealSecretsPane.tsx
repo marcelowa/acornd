@@ -745,7 +745,9 @@ function SecretEditor({
 										id="secret-placeholder-input"
 										className="gw-input mono"
 										value={placeholder}
-										placeholder={name === "" ? "$MSB_<NAME>" : `$MSB_${name}`}
+										placeholder={
+											name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`
+										}
 										autoComplete="off"
 										autoCapitalize="off"
 										autoCorrect="off"
@@ -756,7 +758,8 @@ function SecretEditor({
 										data-testid="secret-placeholder"
 									/>
 									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-										Empty uses {name === "" ? "$MSB_<NAME>" : `$MSB_${name}`}.
+										Empty uses{" "}
+										{name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`}.
 									</div>
 								</div>
 							</div>

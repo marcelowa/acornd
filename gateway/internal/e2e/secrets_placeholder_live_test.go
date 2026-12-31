@@ -6,15 +6,13 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
 // A custom numeric placeholder is quoted in sandbox.yaml, reaches the guest as a literal,
-// survives a live value rotation, and a placeholder change on an existing sandbox is refused
-// before saving when the engine has no supported modify path. The vault, config, grants and
-// running sandbox stay unchanged and no value leaks.
-func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
+// survives a live value rotation, and a placeholder change on an existing sandbox lands
+// through the SDK bridge and a restart. The vault, config and sandbox no longer substitute the
+// old literal, and no value leaks.
+func TestMicrosandboxPlaceholderRoundTripAndChange(t *testing.T) {
 	t.Parallel()
 	maybeSandbox(t)
 	const (
@@ -53,11 +51,11 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 				Reply: "the numeric token showed again",
 			},
 			scriptRule{
-				Match: "show after refusal",
+				Match: "show after change",
 				Tools: []scriptTool{{Name: "bash", Args: map[string]any{
 					"command": `printf 'after=[%s]' "$NUMERIC_TOKEN"`,
 				}}},
-				Reply: "the numeric token still showed",
+				Reply: "the numeric token changed",
 			},
 		),
 	)
@@ -69,7 +67,7 @@ func TestMicrosandboxPlaceholderRoundTripAndRefusal(t *testing.T) {
 	configPath := assertNumericSecretState(t, c, s, placeholder, value)
 
 	rotateNumericSecret(t, c, root, s, configPath, placeholder, rotated, value)
-	assertNumericPlaceholderRefusal(t, c, root, s, configPath, placeholder, value, rotated)
+	assertNumericPlaceholderChange(t, c, root, s, configPath, placeholder, "987654321", value, rotated)
 }
 
 func assertNumericGuest(t *testing.T, view view, prefix, placeholder string, forbidden ...string) {
@@ -140,54 +138,41 @@ func rotateNumericSecret(t *testing.T, c *client, root string, s *system, config
 	assertNumericGuest(t, c.waitForText("personal", root, "the numeric token showed again"), "rotated", placeholder, rotated)
 }
 
-func assertNumericPlaceholderRefusal(t *testing.T, c *client, root string, s *system, configPath, placeholder, value, rotated string) {
+func assertNumericPlaceholderChange(t *testing.T, c *client, root string, s *system, configPath, oldPlaceholder, placeholder, value, rotated string) {
 	t.Helper()
-	vaultPath := filepath.Join(s.DataDir, "secrets.json")
-	vaultBefore, err := os.ReadFile(vaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configBefore, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Changing the placeholder on the existing sandbox has no supported modify path. The save
-	// is refused before the vault or sandbox config changes.
 	status, body := c.do("POST", "/api/secrets", map[string]any{
 		"name":        "NUMERIC_TOKEN",
 		"description": "a token with a numeric placeholder",
 		"hosts":       []string{"httpbin.org"},
-		"placeholder": "987654321",
+		"placeholder": placeholder,
 	})
-	if status != 400 {
-		t.Fatalf("a placeholder change should be refused with 400, got %d %s", status, body)
-	}
-	if !strings.Contains(string(body), sandbox.SecretPlaceholderRefusal) {
-		t.Errorf("refusal should be readable, got %s", body)
+	if status != 200 {
+		t.Fatalf("a placeholder change through the SDK bridge should succeed, got %d %s", status, body)
 	}
 	for _, leaked := range []string{value, rotated} {
 		if strings.Contains(string(body), leaked) {
-			t.Errorf("refusal leaked a value %q: %s", leaked, body)
+			t.Errorf("answer leaked a value %q: %s", leaked, body)
 		}
 	}
-	assertFileUnchanged(t, "a refused placeholder change rewrote the vault", vaultPath, vaultBefore)
-	assertFileUnchanged(t, "a refused placeholder change rewrote sandbox.yaml", configPath, configBefore)
-	afterRefusal := c.state("personal")
-	if afterRefusal.Sandbox.SecretsProblem != "" {
-		t.Errorf("a refusal should not report a vault problem: %s", afterRefusal.Sandbox.SecretsProblem)
+	after := c.state("personal")
+	if after.Sandbox.SecretsProblem != "" {
+		t.Fatalf("placeholder change left a vault problem: %s", after.Sandbox.SecretsProblem)
 	}
-	if len(afterRefusal.Sandbox.Secrets) != 1 || afterRefusal.Sandbox.Secrets[0].Placeholder != placeholder {
-		t.Errorf("a refusal changed the delivered placeholder: %+v", afterRefusal.Sandbox.Secrets)
+	if len(after.Sandbox.Secrets) != 1 || after.Sandbox.Secrets[0].Placeholder != placeholder {
+		t.Fatalf("delivered placeholder = %+v, want %s", after.Sandbox.Secrets, placeholder)
 	}
-	// The old grant and placeholder still work; nothing silently switched to the default or
-	// the refused literal.
-	c.prompt("personal", root, "show after refusal")
-	still := c.waitForText("personal", root, "the numeric token still showed")
-	if !strings.Contains(still.all(), "after=["+placeholder+"]") {
-		t.Fatalf("the old placeholder should still be in use:\n%s", still.all())
+	c.prompt("personal", root, "show after change")
+	changed := c.waitForText("personal", root, "the numeric token changed")
+	if !strings.Contains(changed.all(), "after=["+placeholder+"]") {
+		t.Fatalf("the new placeholder should be in the guest:\n%s", changed.all())
 	}
-	if strings.Contains(still.all(), "$MSB_NUMERIC_TOKEN") || strings.Contains(still.all(), "987654321") {
-		t.Fatalf("the refused placeholder change leaked into the sandbox:\n%s", still.all())
+	if strings.Contains(changed.all(), "after=["+oldPlaceholder+"]") {
+		t.Fatalf("the old placeholder should no longer be in the guest:\n%s", changed.all())
+	}
+	for _, leaked := range []string{value, rotated} {
+		if strings.Contains(changed.all(), leaked) {
+			t.Fatalf("the secret value %q reached the transcript:\n%s", leaked, changed.all())
+		}
 	}
 }
 
