@@ -45,7 +45,7 @@ func TestTheConversationAsksForASecretWithoutShowingItsValue(t *testing.T) {
 	if event.Substitution == nil || !event.Substitution.Headers || event.Substitution.Query || event.Substitution.Body {
 		t.Errorf("a request with no locations should default to headers, got %+v", event.Substitution)
 	}
-	if event.Placeholder != "$MSB_CARD_TOKEN" || event.Format != "" {
+	if event.Placeholder != "$ACORND_CARD_TOKEN" || event.Format != "" {
 		t.Errorf("a request with no placeholder should carry the default and no format, got %q / %q", event.Placeholder, event.Format)
 	}
 

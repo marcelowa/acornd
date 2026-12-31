@@ -46,7 +46,6 @@ function SecretField({ initialValue }: { initialValue: string }) {
 						id="components-secret-value"
 						inputSize="sm"
 						value={value}
-						placeholder="the value is never shown again"
 						aria-label="Secret value"
 						data-testid="components-secret-value"
 						onChange={(event) => setValue(event.target.value)}

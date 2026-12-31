@@ -29,6 +29,7 @@ const pendingFileVersion = 1
 type PendingSecret struct {
 	RequestID       string                 `json:"requestId"`
 	ConversationID  string                 `json:"conversationId"`
+	ToolCallID      string                 `json:"toolCallId,omitempty"`
 	Action          string                 `json:"action"`
 	Queued          bool                   `json:"queued"`
 	OneTime         bool                   `json:"oneTime,omitempty"`
@@ -50,6 +51,7 @@ type PendingSecret struct {
 type pendingRequest struct {
 	ID             string                 `json:"id"`
 	ConversationID string                 `json:"conversationId"`
+	ToolCallID     string                 `json:"toolCallId,omitempty"`
 	Action         string                 `json:"action"`
 	Name           string                 `json:"name"`
 	Description    string                 `json:"description,omitempty"`
@@ -88,10 +90,30 @@ type pendingContinuation struct {
 	active bool
 }
 
+// AnsweredSecret is what stays of a closed request: where its card was and how it ended. It
+// never holds a value.
+type AnsweredSecret struct {
+	RequestID      string `json:"requestId"`
+	ConversationID string `json:"conversationId"`
+	ToolCallID     string `json:"toolCallId"`
+	Name           string `json:"name"`
+	// Outcome is "saved" or "cancelled".
+	Outcome string `json:"outcome"`
+}
+
+const (
+	outcomeSaved     = "saved"
+	outcomeCancelled = "cancelled"
+	// answeredLimit bounds the file and every state snapshot. An older card is a plain tool
+	// block again.
+	answeredLimit = 200
+)
+
 type pendingDocument struct {
 	Version       int                   `json:"version"`
 	Requests      []pendingRequest      `json:"requests"`
 	Continuations []pendingContinuation `json:"continuations"`
+	Answered      []AnsweredSecret      `json:"answered,omitempty"`
 }
 
 var (
@@ -202,6 +224,7 @@ func (c *Control) loadPending() {
 	c.pendingMu.Lock()
 	c.pendingRequests = requests
 	c.pendingContinuations = continuations
+	c.answeredSecrets = document.Answered
 	c.pendingLoadErr = nil
 	c.pendingMu.Unlock()
 }
@@ -257,6 +280,7 @@ func (c *Control) failPendingLoad(err error) {
 	c.pendingMu.Lock()
 	c.pendingRequests = map[string]*pendingRequest{}
 	c.pendingContinuations = map[string]*pendingContinuation{}
+	c.answeredSecrets = nil
 	c.pendingLoadErr = err
 	c.pendingMu.Unlock()
 	workerpool.Log("workspace %s: pending requests unavailable: %v", c.opts.Workspace.Name, err)
@@ -281,7 +305,10 @@ func (c *Control) pendingDocumentLocked() pendingDocument {
 	for _, id := range continuationIDs {
 		continuations = append(continuations, clonePendingContinuation(*c.pendingContinuations[id]))
 	}
-	return pendingDocument{Version: pendingFileVersion, Requests: requests, Continuations: continuations}
+	return pendingDocument{
+		Version: pendingFileVersion, Requests: requests, Continuations: continuations,
+		Answered: slices.Clone(c.answeredSecrets),
+	}
 }
 
 func (c *Control) writePendingDocument(document pendingDocument) error {
@@ -314,13 +341,14 @@ func (c *Control) mutatePending(apply func() error) error {
 	}
 	oldRequests := clonePendingRequests(c.pendingRequests)
 	oldContinuations := clonePendingContinuations(c.pendingContinuations)
+	oldAnswered := slices.Clone(c.answeredSecrets)
 	err := apply()
 	if errors.Is(err, errNoPendingChange) {
 		c.pendingMu.Unlock()
 		return nil
 	}
 	if err != nil {
-		c.pendingRequests, c.pendingContinuations = oldRequests, oldContinuations
+		c.pendingRequests, c.pendingContinuations, c.answeredSecrets = oldRequests, oldContinuations, oldAnswered
 		c.pendingMu.Unlock()
 		return err
 	}
@@ -328,7 +356,7 @@ func (c *Control) mutatePending(apply func() error) error {
 	c.pendingMu.Unlock()
 	if err := c.writePendingDocument(document); err != nil {
 		c.pendingMu.Lock()
-		c.pendingRequests, c.pendingContinuations = oldRequests, oldContinuations
+		c.pendingRequests, c.pendingContinuations, c.answeredSecrets = oldRequests, oldContinuations, oldAnswered
 		c.pendingMu.Unlock()
 		return err
 	}
@@ -474,6 +502,7 @@ func pendingSecretOf(request pendingRequest) PendingSecret {
 	return PendingSecret{
 		RequestID:      request.ID,
 		ConversationID: request.ConversationID,
+		ToolCallID:     request.ToolCallID,
 		Action:         actionOfRequest(request),
 		Queued:         true,
 		OneTime:        request.OneTime,
@@ -504,11 +533,43 @@ func (c *Control) pendingSnapshot() []PendingSecret {
 	return pending
 }
 
+// answeredSnapshot is the closed requests whose place in a transcript is known.
+func (c *Control) answeredSnapshot() []AnsweredSecret {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	return slices.Clone(c.answeredSecrets)
+}
+
+// rememberAnsweredLocked keeps how a card ended. Only a stored-secret request has a card, and
+// one whose tool call is unknown has no place to show the answer.
+func (c *Control) rememberAnsweredLocked(request pendingRequest, outcome string) {
+	if request.ToolCallID == "" || request.OneTime || actionOfRequest(request) != "request" {
+		return
+	}
+	c.answeredSecrets = append(c.answeredSecrets, AnsweredSecret{
+		RequestID:      request.ID,
+		ConversationID: request.ConversationID,
+		ToolCallID:     request.ToolCallID,
+		Name:           request.Name,
+		Outcome:        outcome,
+	})
+	if extra := len(c.answeredSecrets) - answeredLimit; extra > 0 {
+		c.answeredSecrets = slices.Delete(c.answeredSecrets, 0, extra)
+	}
+}
+
 func (c *Control) commitPendingResolution(requestID string, continuation *pendingContinuation) error {
 	return c.mutatePending(func() error {
-		if _, ok := c.pendingRequests[requestID]; !ok {
+		request, ok := c.pendingRequests[requestID]
+		if !ok {
 			return errPendingGone
 		}
+		// Only a cancellation owes no continuation.
+		outcome := outcomeSaved
+		if continuation == nil {
+			outcome = outcomeCancelled
+		}
+		c.rememberAnsweredLocked(*request, outcome)
 		delete(c.pendingRequests, requestID)
 		if continuation == nil {
 			return nil
@@ -548,6 +609,9 @@ func (c *Control) takePendingForConversation(conversationID string) ([]pendingRe
 	changed := false
 	err := c.mutatePending(func() error {
 		removed, changed = removePendingRequests(c.pendingRequests, conversationID)
+		for _, request := range removed {
+			c.rememberAnsweredLocked(request, outcomeCancelled)
+		}
 		removedContinuation := removePendingContinuations(c.pendingContinuations, conversationID)
 		changed = changed || removedContinuation
 		if !changed {
@@ -597,6 +661,7 @@ func cancelledRequestEvent(request pendingRequest, reason string) *protocol.Secr
 		Kind:           "cancelled",
 		RequestID:      request.ID,
 		ConversationID: request.ConversationID,
+		ToolCallID:     request.ToolCallID,
 		Action:         action,
 		Name:           request.Name,
 		Hosts:          append([]string(nil), request.Hosts...),

@@ -137,7 +137,7 @@ func TestSecretPutPlaceholderFormatRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("clear = %d %s", cleared.Code, cleared.Body.String())
 	}
 	meta = decodeSecretMeta(t, cleared)
-	if meta.Placeholder != "$MSB_TOKEN" || meta.Format != "" {
+	if meta.Placeholder != "$ACORND_TOKEN" || meta.Format != "" {
 		t.Errorf("cleared meta = %+v", meta)
 	}
 
@@ -155,7 +155,7 @@ func TestSecretPutPlaceholderFormatRoundTripAndValidation(t *testing.T) {
 		t.Errorf("invalid placeholder = %d %q", invalid.Code, invalid.Body.String())
 	}
 	duplicate := do(t, handler, http.MethodPost, "/api/workspaces/ana/secrets",
-		`{"name":"OTHER","description":"d","value":"value-two","hosts":["api.example.com"],"placeholder":"$MSB_TOKEN"}`)
+		`{"name":"OTHER","description":"d","value":"value-two","hosts":["api.example.com"],"placeholder":"$ACORND_TOKEN"}`)
 	if duplicate.Code != http.StatusBadRequest || !strings.Contains(duplicate.Body.String(), "TOKEN") {
 		t.Errorf("duplicate placeholder = %d %q", duplicate.Code, duplicate.Body.String())
 	}

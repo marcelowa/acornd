@@ -924,6 +924,7 @@ func (c *Control) pendingRequestForFrame(frame protocol.Frame, action string, on
 	}
 	return pendingRequest{
 		ConversationID: frame.ConversationID,
+		ToolCallID:     frame.ToolCallID,
 		Action:         action,
 		Name:           request.name,
 		Description:    request.description,
@@ -996,6 +997,7 @@ func secretRequestFrame(request pendingRequest) protocol.Frame {
 			Kind:           "request",
 			RequestID:      request.ID,
 			ConversationID: request.ConversationID,
+			ToolCallID:     request.ToolCallID,
 			Action:         action,
 			Name:           request.Name,
 			Description:    request.Description,
@@ -1141,6 +1143,7 @@ func cancelledEvent(request pendingRequest, action string, oneTime bool, outcome
 		Kind:           "cancelled",
 		RequestID:      request.ID,
 		ConversationID: request.ConversationID,
+		ToolCallID:     request.ToolCallID,
 		Action:         action,
 		Name:           request.Name,
 		Hosts:          append([]string(nil), request.Hosts...),
@@ -1305,6 +1308,7 @@ func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome 
 		Kind:           "resolved",
 		RequestID:      request.ID,
 		ConversationID: request.ConversationID,
+		ToolCallID:     request.ToolCallID,
 		Action:         action,
 		Name:           request.Name,
 		Description:    request.Description,

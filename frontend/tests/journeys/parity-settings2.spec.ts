@@ -336,7 +336,7 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 	await expect(page.getByTestId("secret-query-body-warning")).toHaveCount(0);
 	await expect(page.getByTestId("secret-placeholder")).toHaveAttribute(
 		"placeholder",
-		"$MSB_SENTRY_DSN",
+		"$ACORND_SENTRY_DSN",
 	);
 	await expect(page.getByTestId("secret-format")).toBeVisible();
 	await page.getByTestId("secret-sub-headers").uncheck();

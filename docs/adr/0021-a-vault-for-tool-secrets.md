@@ -3,7 +3,8 @@
 Status: accepted, built — microsandbox substitution, host environment delivery, and the conversation
 card; the real container driver is its own ticket. Amended 2026-12-30: substitution locations,
 form placeholders and formats; 2026-12-31: a remove and one-time wire shape, with expiry and task
-scope staying out (issue #155).
+scope staying out (issue #155); 2026-12-31: default placeholder `$ACORND_<NAME>` and one-time
+migration (issue #198).
 Date: 2026-10-25
 
 ## Context
@@ -379,5 +380,52 @@ is already waiting on keeps one card.
 card's queued state. A stored-secret request now waits for a person and starts a new turn when it
 is answered.
 
+**Built after that:** the card moved from a dialog into the transcript, where the agent asked. The
+worker sends the tool call's id with the request; control stores it with the pending record and,
+once answered or cancelled, keeps the id, name and outcome (never the value) in the same file, the
+newest 200, so the card stays one line. A dialog was the alternative: it covered the conversation
+the person needed to read and blocked the message box.
+
 **Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
 the approved-remove flow.
+
+## Amendment — 2026-12-31: the default placeholder is `$ACORND_<NAME>`
+
+Issue #198 removes microsandbox's name from the default literal. A secret with no chosen
+placeholder now shows `$ACORND_<NAME>` in the guest and in every metadata reader, on every
+substitute engine. The engine's own `$MSB_` default stays only as the value microsandbox's CLI
+uses internally, and is recognised when reading an old sandbox config. Custom placeholders are
+unchanged. Scripts or files that contain the literal text `$MSB_<NAME>` stop being substituted:
+use `$ACORND_<NAME>`, or set that secret's placeholder to the old literal.
+
+**One-time vault migration at gateway start.** The vault stays version 1 and gains an optional
+`placeholderPrefix: "ACORND"` field. On start, when the file exists without that field, every
+entry with no stored placeholder is written as its explicit `$ACORND_<NAME>`; custom literals are
+left alone. When the new default would make a valid set of secrets invalid (a custom literal or a
+value already contains it), that secret is pinned to `$MSB_<NAME>`, the literal it had, and the
+log names it. The whole file is replaced atomically under the vault lock, so a crash leaves the old
+file or the new one, a second run changes nothing, and no value is logged or returned. A fresh
+install has no file and writes nothing. New secrets, and cleared placeholders, store their default
+explicitly too.
+
+**Existing microsandbox sandboxes move with it.** Before the vault records the migration, each
+registry workspace using microsandbox has the placeholders of the secrets its sandbox already
+holds set through a small bun script (`worker/src/secret-placeholders.ts`) using the pinned Node
+SDK. Because that SDK needs cgo, the gateway does not link it. The script comes from the managed
+worker folder, the one `ACORND_WORKER` names, or the one under the install folder, never from the
+current directory; a gateway started with `--worker` and no folder under the install needs
+`ACORND_WORKER`. It receives only names and placeholder literals on stdin, never values, and
+calls `modify` with `policy: "next_start"`. A running sandbox is stopped while its live config
+still holds an old literal. A sandbox that fails is logged and does not stop the gateway or the
+vault write: opening its workspace reconciles it with the vault again, and reports the problem
+there if that fails too.
+
+**Rollback.** No version bump is needed: an older gateway reads version 1 with the explicit
+placeholders and ignores the unknown marker field. It works with sandboxes that already hold the
+literals the vault names. It is not clean for a sandbox that does not: one whose update failed, or
+one that has not yet received a secret added after the upgrade. The older gateway cannot change a
+placeholder, so it refuses there until that sandbox is removed and created again. If an older
+gateway writes the vault later it drops the marker; a later upgrade runs the idempotent migration
+again. The script bridge also closes the gap where `msb modify --secret` always creates
+`$MSB_<NAME>`: after the CLI adds a new secret to an existing sandbox, the bridge sets its desired
+placeholder; adding or changing a placeholder without that path is still refused.

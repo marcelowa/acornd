@@ -786,8 +786,7 @@ export function CompactWorkspaces({
 						"disable_vm_nesting",
 					)}
 					<div className="mdim" style={{ fontSize: 11 }}>
-						Applies as chosen; the image on Apply. Everything takes effect at the next
-						sandbox, and a device change rebuilds it.
+						Takes effect at the next sandbox. Changing devices rebuilds it.
 					</div>
 				</div>
 				{shareable ? (

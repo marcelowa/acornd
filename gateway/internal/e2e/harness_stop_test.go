@@ -32,20 +32,19 @@ func waitForFile(path string, timeout time.Duration) bool {
 	return false
 }
 
-// readPID reads a pid a fixture wrote, waiting for the write with the same deadline discipline.
+// readPID waits for a fixture to write its pid. The file existing is not enough: the shell creates
+// it before it writes into it.
 func readPID(path string, timeout time.Duration) (int, bool) {
-	if !waitForFile(path, timeout) {
-		return 0, false
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if raw, err := os.ReadFile(path); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				return pid, true
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		return 0, false
-	}
-	return pid, true
+	return 0, false
 }
 
 // TestStopKillsTheWholeProcessGroup is the common leak: a child that stays in the gateway's own

@@ -174,7 +174,11 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 		pending.resolve(answer);
 	}
 
-	function askForSecret(conversationId: string, request: SecretRequest): Promise<SecretAnswer> {
+	function askForSecret(
+		conversationId: string,
+		toolCallId: string,
+		request: SecretRequest,
+	): Promise<SecretAnswer> {
 		const requestId = nextRequestId();
 		return new Promise<SecretAnswer>((resolve) => {
 			answers.set(requestId, { resolve });
@@ -182,6 +186,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				type: "secret_request",
 				id: requestId,
 				conversationId,
+				toolCallId,
 				...(request.oneTime ? { oneTime: true } : {}),
 				name: request.name,
 				description: request.description,
@@ -265,7 +270,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 						placeholder: opt(
 							str({
 								description:
-									"Suggested literal placeholder for the guest variable; defaults to $MSB_<NAME>",
+									"Suggested literal placeholder for the guest variable; defaults to $ACORND_<NAME>",
 							}),
 						),
 						format: opt(
@@ -315,7 +320,9 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 							};
 						}
 						const oneTime = args.one_time === true;
-						const answer = await askForSecret(conversationId, {
+						// A nested call (`<call>/<key>`) is shown under the call the model made.
+						const [toolCallId = ""] = api.callId.split("/");
+						const answer = await askForSecret(conversationId, toolCallId, {
 							name: args.name,
 							description: args.description ?? "",
 							hosts: args.hosts ?? [],

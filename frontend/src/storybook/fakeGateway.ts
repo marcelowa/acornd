@@ -3798,7 +3798,8 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 					placeholderInput !== undefined
 						? placeholderInput
 						: (existing?.placeholder ?? "");
-				const placeholder = storedPlaceholder !== "" ? storedPlaceholder : `$MSB_${name}`;
+				const placeholder =
+					storedPlaceholder !== "" ? storedPlaceholder : `$ACORND_${name}`;
 				const format = formatInput !== undefined ? formatInput : (existing?.format ?? "");
 				const next: SecretMeta = {
 					name,

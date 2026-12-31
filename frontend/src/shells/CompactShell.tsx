@@ -6,8 +6,8 @@ import type { HostCapabilities, InputCapabilities, LayoutMode } from "../bridge"
 import type { NavigationHost, RouteTarget } from "../routes";
 import type { ConsoleController } from "../consoleController";
 import { Button, Dot } from "../components/primitives";
-import { SecretRequestQueue } from "../components/SecretRequestDialog";
 import { RealComposer } from "../composer/RealComposer";
+import { transcriptSecrets } from "../transcript/transcriptSecrets";
 import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { retryGateway } from "../gateways";
@@ -374,6 +374,7 @@ function CompactConsole({
 						) : (
 							<Transcript
 								entries={realMode ? real.entries : entries}
+								{...(realMode ? { secrets: transcriptSecrets(real, input) } : {})}
 								commands={commands}
 								actionsVisible
 								compact
@@ -639,15 +640,6 @@ function GlobalSheets({ controller }: { controller: ConsoleController }) {
 			{compactSheet}
 			{renameSheet}
 			{inspectorSheet}
-			{realMode ? (
-				<SecretRequestQueue
-					requests={real.secretRequests}
-					substitutes={real.substitutes}
-					admin={real.secretAdmin}
-					onAnswer={real.answerSecret}
-					onCancel={real.cancelSecret}
-				/>
-			) : null}
 		</>
 	);
 }

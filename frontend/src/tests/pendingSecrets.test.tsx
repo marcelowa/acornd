@@ -1,12 +1,15 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
-import { SecretRequestDialog, SecretRequestQueue } from "../components/SecretRequestDialog";
+import { SecretCard } from "../components/SecretCard";
 import { parseWorkspaceState } from "../gatewayData";
 import {
 	answerableSecret,
+	answeredFrom,
 	applySecretEvent,
 	hydratePendingSecrets,
+	mergeAnsweredSecrets,
+	parseAnsweredSecrets,
 	parsePendingSecrets,
 } from "../pendingSecrets";
 import { wireFixtures } from "../storybook/fixtures";
@@ -59,14 +62,13 @@ describe("pending secret data", () => {
 });
 
 describe("the card for queued requests", () => {
-	it("tags a queued request and offers the global scope to the admin only", () => {
+	it("offers the global scope to the admin only", () => {
 		const { rerender } = render(
-			<SecretRequestDialog request={request("a")} onAnswer={nothing} onCancel={nothing} />,
+			<SecretCard request={request("a")} onAnswer={nothing} onCancel={nothing} />,
 		);
-		expect(screen.getByText("queued")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Every workspace" })).toBeInTheDocument();
 		rerender(
-			<SecretRequestDialog
+			<SecretCard
 				request={request("a")}
 				admin={false}
 				onAnswer={nothing}
@@ -74,31 +76,35 @@ describe("the card for queued requests", () => {
 			/>,
 		);
 		expect(screen.queryByRole("button", { name: "Every workspace" })).toBeNull();
-		expect(screen.getByRole("button", { name: "This workspace" })).toBeInTheDocument();
+		expect(screen.getByText("This workspace")).toBeInTheDocument();
+	});
+});
+
+describe("answered requests", () => {
+	it("reads State.answeredSecrets and skips malformed records", () => {
+		const state = parseWorkspaceState(wireFixtures.state, "home");
+		expect(state.answeredSecrets.map((item) => [item.name, item.outcome])).toEqual([
+			["NPM_TOKEN", "saved"],
+		]);
+		expect(parseAnsweredSecrets([null, { requestId: "a", outcome: "saved" }])).toEqual([]);
 	});
 
-	it("steps through several requests and stays put when another arrives first", async () => {
-		const onCancel = vi.fn(nothing);
-		const card = (requests: WireSecretEvent[]) => (
-			<SecretRequestQueue requests={requests} onAnswer={nothing} onCancel={onCancel} />
-		);
-		const first = request("a", { name: "FIRST" });
-		const second = request("b", { name: "SECOND" });
-		const { rerender } = render(card([first, second]));
-		expect(screen.getByText("1 of 2")).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Next" }));
-		expect(screen.getByRole("dialog", { name: "Set SECOND" })).toBeInTheDocument();
-		fireEvent.change(screen.getByTestId("secret-request-value"), {
-			target: { value: "typed" },
-		});
-		rerender(card([request("c", { name: "THIRD" }), first, second]));
-		expect(screen.getByRole("dialog", { name: "Set SECOND" })).toBeInTheDocument();
-		expect(screen.getByTestId("secret-request-value")).toHaveValue("typed");
-		fireEvent.click(screen.getByRole("button", { name: "Cancel request" }));
-		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("b"));
-		rerender(card([first]));
-		expect(screen.getByRole("dialog", { name: "Set FIRST" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+	it("records an outcome only for a request that had a card and a tool call", () => {
+		const asked = request("a", { name: "TOKEN", toolCallId: "c1" });
+		expect(answeredFrom(asked, "cancelled")).toEqual([
+			{
+				requestId: "a",
+				conversationId: "7",
+				toolCallId: "c1",
+				name: "TOKEN",
+				outcome: "cancelled",
+			},
+		]);
+		expect(answeredFrom(undefined, "saved")).toEqual([]);
+		expect(answeredFrom({ ...asked, toolCallId: undefined }, "saved")).toEqual([]);
+		expect(answeredFrom({ ...asked, oneTime: true }, "saved")).toEqual([]);
+		const once = mergeAnsweredSecrets([], answeredFrom(asked, "saved"));
+		expect(mergeAnsweredSecrets(once, answeredFrom(asked, "saved"))).toEqual(once);
 	});
 });
 
@@ -140,7 +146,7 @@ describe("the pending list and badge", () => {
 			"one-timeBudget page · CODE",
 		);
 		fireEvent.click(screen.getByTestId("pending-secret-b"));
-		expect(onSelect).toHaveBeenCalledWith("8");
+		expect(onSelect).toHaveBeenCalledWith("8", "b");
 		expect(screen.queryByTestId("pending-secret-a")).toBeNull();
 	});
 

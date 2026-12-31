@@ -128,6 +128,15 @@ another explanation. The state's existing labels and tags usually already say it
   mechanism; a `queued` tag already says the state.
 - Bad: "Not saved · one use. The agent reads it once; it is never written to the vault." —
   explains the implementation; keep the `one-time`/`single use` tags, drop the sentence.
+- Bad: "The value stays on the host and is substituted only for these hosts and locations." —
+  explains how delivery works; the `allowed hosts` and `substitute in` labels already say what
+  the person is choosing.
+- Bad: "the value is never shown again" — reassurance about privacy and storage; the person
+  types the value the same way with or without it.
+- Bad: "Ask for a change, or paste a path…" — coaching in a placeholder; a message box needs
+  only a short label such as "Message".
+- Bad: "set by its creator" — explains why controls are locked; their disabled state already
+  shows it.
 - Good: "Query and body values can appear in upstream logs, browser history, or caches." — a
   consequence the person needs before they pick a location for the value.
 - Good: "Commands will lose access to this secret." — the consequence of the removal the person
@@ -135,13 +144,14 @@ another explanation. The state's existing labels and tags usually already say it
 - Good: "worker and sandbox will restart." — a consequence of the action, stated as a fact, not
   explained.
 
+**Text copied from shipped UI is not exempt.** A string that a mock takes from a shipped screen
+or dialog must pass the same test. If it fails, leave it out of the mock.
+
 **No automated check.** A linter cannot reliably tell a consequence ("will lose access", "will
 restart") from a mechanism explanation ("is never written", "reads it once") — both are plain
-sentences near the same words ("never", "only", "the agent"), and the shipped dialog already
-has a borderline line of its own (`SecretRequestDialog.tsx`'s "it will not appear in this
-conversation or to the model"). A keyword or sentence-length rule would either miss real meta
-text or flag good consequence copy; catching it is a review judgment call against the test
-above, not a grep.
+sentences near the same words ("never", "only", "the agent"). A keyword or sentence-length rule
+would either miss real meta text or flag good consequence copy; catching it is a review judgment
+call against the test above, not a grep.
 
 ### Component-vs-screen rule
 

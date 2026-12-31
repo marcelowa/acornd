@@ -251,7 +251,7 @@ test("desktop Gateways passkey in browser shows waiting, connects and opens the 
 	await expect(page.getByTestId("gateways")).toBeVisible();
 	await page.getByTestId("connect-gateway").click();
 	await page.getByTestId("gateway-connect-method-passkey").click();
-	await expect(page.getByTestId("gateway-passkey-note")).toContainText("browser");
+	await expect(page.getByTestId("gateway-connect-submit")).toContainText("Continue in browser");
 	await page.getByLabel("Gateway name").fill("Lab");
 	await page.getByLabel("Gateway address").fill("https://lab.example.ts.net");
 	await page.getByTestId("gateway-connect-submit").click();
@@ -291,7 +291,9 @@ test("desktop onboarding signs in with a passkey in the browser", async ({ page 
 	});
 	const popup = await openOnboardingPopup(page);
 	await popup.getByTestId("onboarding-connect-method-passkey").click();
-	await expect(popup.getByTestId("onboarding-passkey-note")).toContainText("Password also works");
+	await expect(popup.getByTestId("onboarding-connect-submit")).toContainText(
+		"Continue in browser",
+	);
 	await popup.getByLabel("Install address").fill("https://lab.example.ts.net");
 	await popup.getByTestId("onboarding-connect-submit").click();
 	await expect.poll(() => popup.isClosed()).toBe(true);
@@ -392,7 +394,7 @@ test("compact touch Gateways passkey method works from the sheet", async ({ page
 	await page.getByTestId("connect-gateway").click();
 	await expect(page.getByTestId("gateway-connect-sheet")).toBeVisible();
 	await page.getByTestId("gateway-connect-method-passkey").click();
-	await expect(page.getByTestId("gateway-passkey-note")).toBeVisible();
+	await expect(page.getByTestId("gateway-connect-submit")).toContainText("Continue in browser");
 	await page.getByLabel("Gateway name").fill("Lab");
 	await page.getByLabel("Gateway address").fill("https://lab.example.ts.net");
 	const methodBox = await page.getByTestId("gateway-connect-method-passkey").boundingBox();

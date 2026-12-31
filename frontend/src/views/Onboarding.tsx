@@ -347,12 +347,7 @@ function ConnectStep({
 						Passkey in browser
 					</button>
 				</div>
-				{method === "passkey" ? (
-					<div className="ob-meta" data-testid="onboarding-passkey-note">
-						Opens this gateway in your browser to sign in with a passkey. Password also
-						works there.
-					</div>
-				) : method === "password" ? (
+				{method === "password" ? (
 					<>
 						<div className="ob-field">
 							<label htmlFor="onboarding-email">Email</label>

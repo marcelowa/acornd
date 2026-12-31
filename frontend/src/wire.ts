@@ -164,6 +164,8 @@ export interface WireSecretEvent {
 	kind: "request" | "resolved" | "cancelled" | "used";
 	requestId: string;
 	conversationId?: string | undefined;
+	/** The model's tool call that asked: where the transcript shows the card. */
+	toolCallId?: string | undefined;
 	/** "request" or "remove"; absent means "request". */
 	action?: "request" | "remove" | undefined;
 	name?: string | undefined;
@@ -587,6 +589,7 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 		...(text(record.conversationId) === undefined
 			? {}
 			: { conversationId: text(record.conversationId) }),
+		...(text(record.toolCallId) === undefined ? {} : { toolCallId: text(record.toolCallId) }),
 		...(action === undefined ? {} : { action }),
 		...(text(record.name) === undefined ? {} : { name: text(record.name) }),
 		...(text(record.description) === undefined

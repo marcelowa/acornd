@@ -3,20 +3,32 @@ import { App } from "../../../App";
 import {
 	clickDialogButton,
 	clickTestId,
+	fillTestId,
 	findButtonIn,
 	findTestId,
 	holdBridgeMethod,
 	waitFor,
 	waitForDialogText,
+	waitForTestId,
 	waitForTestIdText,
 	waitUntil,
 	waitUntilGone,
 } from "../../../storybook/play";
 import {
+	answeredTurns,
+	asked,
+	askedLong,
+	askedLongAgo,
+	askedTwice,
+	github,
+	long,
+	npm,
 	openSecretRequest,
-	pendingFixture,
-	queuedRow,
+	revealCard,
+	scrollPast,
 	secretFixture,
+	shownCard,
+	transcriptFixture,
 } from "./secretRequestStoryData";
 
 const SECRET_REFUSAL =
@@ -64,11 +76,7 @@ export const SecretRequestEnvironmentEngine: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await waitForDialogText("secret-request-dialog", "sandbox environment");
-		await waitForDialogText(
-			"secret-request-dialog",
-			"The value enters this sandbox's environment, where a command can read it.",
-		);
+		await waitForDialogText("secret-request-card", "Commands can read this value.");
 	},
 };
 
@@ -83,7 +91,7 @@ export const SecretRequestHostsRequired: Story = {
 	play: async () => {
 		await openSecretRequest();
 		await waitForDialogText(
-			"secret-request-dialog",
+			"secret-request-card",
 			"A secret with no hosts cannot be used on this engine.",
 		);
 	},
@@ -101,9 +109,9 @@ export const SecretRequestValidationDisabled: Story = {
 		await openSecretRequest();
 		await clickTestId("secret-request-sub-headers");
 		await clickTestId("secret-request-sub-body");
-		await waitForDialogText("secret-request-dialog", "Choose at least one location.");
+		await waitForDialogText("secret-request-card", "Choose at least one location.");
 		await waitUntil(() => {
-			const button = findButtonIn("secret-request-dialog", "Save secret");
+			const button = findButtonIn("secret-request-card", "Save secret");
 			return button !== null && button.disabled;
 		}, "Save secret did not become disabled");
 	},
@@ -120,8 +128,8 @@ export const SecretRequestSaving: Story = {
 	play: async () => {
 		await openSecretRequest();
 		holdBridgeMethod("answerSecretRequest");
-		await clickDialogButton("secret-request-dialog", "Save secret");
-		await waitForTestIdText("secret-request-dialog", "Saving…");
+		await clickDialogButton("secret-request-card", "Save secret");
+		await waitForTestIdText("secret-request-card", "Saving…");
 	},
 };
 
@@ -135,13 +143,13 @@ export const SecretRequestSaveError: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-dialog", "Save secret");
-		await waitForDialogText("secret-request-dialog", SECRET_REFUSAL);
+		await clickDialogButton("secret-request-card", "Save secret");
+		await waitForDialogText("secret-request-card", SECRET_REFUSAL);
 	},
 };
 
 export const SecretRequestCancelled: Story = {
-	name: "Secret request: Cancelled — Cancel request closes the card",
+	name: "Secret request: Cancel request — the card is removed",
 	parameters: {
 		storybook: {
 			fixture: secretFixture(),
@@ -150,38 +158,129 @@ export const SecretRequestCancelled: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-dialog", "Cancel request");
-		await waitUntilGone("secret-request-dialog");
+		await clickDialogButton("secret-request-card", "Cancel request");
+		await waitUntilGone("secret-request-card");
 	},
 };
 
-export const SecretRequestQueued: Story = {
-	name: "Secret request: Queued — queued tag on Set GITHUB_TOKEN",
-	parameters: {
-		storybook: {
-			fixture: pendingFixture([queuedRow()]),
-			workspace: "home",
-		},
-	},
+function state(fixture: ReturnType<typeof transcriptFixture>) {
+	return { storybook: { fixture, workspace: "home" } };
+}
+
+async function reveal(): Promise<void> {
+	revealCard(await shownCard());
+}
+
+export const SecretRequestPending: Story = {
+	name: "Secret request: Pending — card where the agent asked",
+	parameters: state(transcriptFixture(asked, { waiting: [github] })),
+	play: reveal,
+};
+
+export const SecretRequestDraft: Story = {
+	name: "Secret request: Pending — value typed, message draft in the composer",
+	parameters: state(transcriptFixture(asked, { waiting: [github] })),
 	play: async () => {
-		await openSecretRequest();
-		await waitForDialogText("secret-request-dialog", "queued");
+		await reveal();
+		await fillTestId("secret-request-value", "ghp_exampleexample");
+		await fillTestId("composer-input", "Also tag the release as a draft.");
 	},
 };
 
-export const SecretRequestQueuedSeveral: Story = {
-	name: "Secret request: Queued — 1 of 2 with Next",
-	parameters: {
-		storybook: {
-			fixture: pendingFixture([
-				queuedRow(),
-				queuedRow({ requestId: "second", name: "NPM_TOKEN", existing: false }),
-			]),
-			workspace: "home",
-		},
-	},
+export const SecretRequestNotAdmin: Story = {
+	name: "Secret request: Not an admin — This workspace only",
+	parameters: state(transcriptFixture(asked, { waiting: [github], admin: false })),
+	play: reveal,
+};
+
+export const SecretRequestOptions: Story = {
+	name: "Secret request: Options open — locations, placeholder, format hint",
+	parameters: state(transcriptFixture(asked, { waiting: [github] })),
 	play: async () => {
-		await openSecretRequest();
-		await waitForDialogText("secret-request-dialog", "1 of 2");
+		const card = await shownCard();
+		card.querySelector("summary")?.click();
+		revealCard(card);
+	},
+};
+
+export const SecretRequestLong: Story = {
+	name: "Secret request: Long name, description and hosts",
+	parameters: state(transcriptFixture(askedLong, { waiting: [long] })),
+	play: reveal,
+};
+
+export const SecretRequestSeveral: Story = {
+	name: "Secret request: Two requests, a card at each point",
+	parameters: state(transcriptFixture(askedTwice, { waiting: [github, npm] })),
+	play: reveal,
+};
+
+export const SecretRequestOffScreen: Story = {
+	name: "Secret request: Off screen — Needs a secret cue above the composer",
+	parameters: state(transcriptFixture(askedLongAgo, { waiting: [github] })),
+	play: scrollPast,
+};
+
+export const SecretRequestList: Story = {
+	name: "Secret request: Off screen — Needs a secret list open",
+	parameters: state(transcriptFixture(askedLongAgo, { waiting: [github] })),
+	play: async () => {
+		await scrollPast();
+		const control = await waitFor(
+			() => findTestId("pending-secrets-toggle") ?? findTestId("compact-sessions"),
+			"no way to the list",
+		);
+		control.click();
+		if (control.getAttribute("data-testid") === "compact-sessions") {
+			await clickTestId("pending-secrets-toggle");
+		}
+		await waitForTestId("pending-secret-github");
+	},
+};
+
+export const SecretRequestJumped: Story = {
+	name: "Secret request: Jumped — card back in view",
+	parameters: state(transcriptFixture(askedLongAgo, { waiting: [github] })),
+	play: async () => {
+		await scrollPast();
+		await clickTestId("secret-cue");
+	},
+};
+
+export const SecretRequestSaved: Story = {
+	name: "Secret request: Answered — Saved, one line",
+	parameters: state(
+		transcriptFixture(answeredTurns("saved"), {
+			answered: [{ ...github, outcome: "saved" }],
+		}),
+	),
+	play: async () => {
+		await shownCard("secret-answered");
+	},
+};
+
+export const SecretRequestAnsweredCancelled: Story = {
+	name: "Secret request: Answered — Cancelled, one line",
+	parameters: state(
+		transcriptFixture(answeredTurns("cancelled"), {
+			answered: [{ ...github, outcome: "cancelled" }],
+		}),
+	),
+	play: async () => {
+		await shownCard("secret-answered");
+	},
+};
+
+export const SecretRequestKeyboard: Story = {
+	name: "Secret request: Keyboard open — value field above the composer",
+	parameters: state(transcriptFixture(asked, { waiting: [github] })),
+	globals: { layout: "compact", input: "touch", host: "mobile" },
+	play: async () => {
+		const card = await shownCard();
+		const screen = document.querySelector<HTMLElement>(".storybook-phone-screen");
+		screen?.style.setProperty("--keyboard-inset", "300px");
+		const value = await waitForTestId("secret-request-value");
+		value.focus({ preventScroll: true });
+		revealCard(card);
 	},
 };

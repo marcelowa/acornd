@@ -291,6 +291,8 @@ export type Frame =
 			type: "secret_request";
 			id: string;
 			conversationId: string;
+			/** The model's tool call that asked: where the transcript shows the card. */
+			toolCallId?: string;
 			/** "request" or "remove"; absent means "request". */
 			action?: "request" | "remove";
 			/** Only meaningful with a request. */

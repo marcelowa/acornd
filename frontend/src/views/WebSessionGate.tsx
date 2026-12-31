@@ -148,9 +148,7 @@ function PasskeySetupFields({
 				/>
 				<span>Add a passkey</span>
 			</label>
-			<div className="ob-meta">
-				Use a passkey on this device. It needs HTTPS or localhost.
-			</div>
+			<div className="ob-meta">Use a passkey on this device.</div>
 			{checked ? (
 				<div className="ob-field">
 					<label htmlFor={`${prefix}-passkey-name`}>Passkey name</label>

@@ -174,9 +174,7 @@ export const DevBuild: Story = {
 	play: async () => {
 		await waitForText("dev build — not a release tag");
 		await waitForTestIdText("release-state", "dev build");
-		await waitForText(
-			"Not a release tag. Releases can still be installed by hand; nothing prompts.",
-		);
+		await waitForText("Not a release tag.");
 	},
 };
 

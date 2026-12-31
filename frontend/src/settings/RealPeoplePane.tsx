@@ -200,10 +200,6 @@ export function RealPeoplePane({
 				</Button>
 			</div>
 			<div className="pane-b">
-				<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
-					Who may use this install. Everybody here gets a room of their own, and the rooms
-					they were invited to. A guest is invited from the room, not from here.
-				</div>
 				{resource.error !== null ? (
 					<PaneErrorStrip
 						testId="people-error"

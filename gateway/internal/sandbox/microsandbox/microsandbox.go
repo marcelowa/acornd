@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Microsandbox is the microVM engine: libkrun microVMs with a command line for the
@@ -38,6 +39,15 @@ type Microsandbox struct {
 	// swap engine builds under itself.
 	nestingMu sync.Mutex
 	engine    *sandbox.NestingSupport
+	// placeholderBun and placeholderScript override discovery of the bun bridge that sets
+	// placeholders through the Node SDK. Tests point them at a fake; production finds the
+	// ensured bun and worker sources under the install folder.
+	placeholderBun    string
+	placeholderScript string
+	// workerDir is the worker folder the gateway runs; empty means the one under the install.
+	workerDir string
+	// placeholderTimeout bounds one run of the script; zero means the default.
+	placeholderTimeout time.Duration
 }
 
 // Version is the engine release acornd runs. Nesting is a switch here rather than an engine

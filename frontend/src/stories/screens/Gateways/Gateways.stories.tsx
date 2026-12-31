@@ -403,7 +403,10 @@ export const ConnectPasskey: Story = {
 	play: async () => {
 		if (!(await openConnectForm())) return;
 		if (!(await selectMethod("passkey"))) return;
-		await waitForTestId("gateway-passkey-note");
+		await waitFor(
+			() => testIdText("gateway-connect-submit").includes("Continue in browser"),
+			"passkey submit label",
+		);
 	},
 };
 
@@ -516,7 +519,10 @@ export const PasskeyWaiting: Story = {
 	play: async () => {
 		if (!(await openConnectForm())) return;
 		if (!(await selectMethod("passkey"))) return;
-		await waitForTestId("gateway-passkey-note");
+		await waitFor(
+			() => testIdText("gateway-connect-submit").includes("Continue in browser"),
+			"passkey submit label",
+		);
 		if (!fillField("Gateway name", "Lab")) return;
 		if (!fillField("Gateway address", "https://lab.example.ts.net")) return;
 		await clickTestId("gateway-connect-submit");
@@ -534,7 +540,10 @@ export const PasskeyCancelled: Story = {
 	play: async () => {
 		if (!(await openConnectForm())) return;
 		if (!(await selectMethod("passkey"))) return;
-		await waitForTestId("gateway-passkey-note");
+		await waitFor(
+			() => testIdText("gateway-connect-submit").includes("Continue in browser"),
+			"passkey submit label",
+		);
 		if (!fillField("Gateway name", "Lab")) return;
 		if (!fillField("Gateway address", "https://lab.example.ts.net")) return;
 		await clickTestId("gateway-connect-submit");
@@ -556,7 +565,10 @@ export const PasskeyBrowserCancelled: Story = {
 	play: async () => {
 		if (!(await openConnectForm())) return;
 		if (!(await selectMethod("passkey"))) return;
-		await waitForTestId("gateway-passkey-note");
+		await waitFor(
+			() => testIdText("gateway-connect-submit").includes("Continue in browser"),
+			"passkey submit label",
+		);
 		if (!fillField("Gateway name", "Lab")) return;
 		if (!fillField("Gateway address", "https://lab.example.ts.net")) return;
 		await clickTestId("gateway-connect-submit");
