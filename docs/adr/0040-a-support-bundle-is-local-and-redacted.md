@@ -87,5 +87,5 @@ refuses to carry for a stored secret: a name, a description, and the hosts it is
 pending queue keeps that metadata in its own per-workspace file so a request survives a restart;
 the collector must not read it, the same way it does not read `secrets.json` today.
 
-**Not built in this amendment.** The file does not exist yet; this is recorded ahead of it so the
-collector's own change can point back here instead of discovering the rule by asking.
+**Built:** the file exists and the collector does not read it
+(`TestBundleNeverCarriesPendingSecretRequests`).

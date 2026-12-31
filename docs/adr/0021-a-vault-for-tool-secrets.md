@@ -360,8 +360,8 @@ is granted only in the memory of whichever layer answers it, used at most once, 
 moment it is consumed, the run that asked for it ends, or the gateway restarts — never written to
 `secrets.json`, never returned by `secret list` or any API response, and never counted among a
 workspace's stored secrets. Its value-handling follows the same write-only rule this ADR already
-states for a stored one; the card, the pending queue and the engine capability that can deliver it
-are the issue's own plan, not this amendment.
+states for a stored one. The card for it and the engine capability that can deliver it are the
+issue's own plan, not this amendment.
 
 **Built:** the worker protocol, control's events to the interface, and the frontend's mirror of
 both (`gateway/internal/protocol/protocol.go`, `worker/src/protocol.ts`, `frontend/src/wire.ts`)
@@ -375,6 +375,9 @@ Until something can deliver a one-time value, control refuses a one-time ask and
 a card for it would end with the value in the vault. A conversation that asks again for a name it
 is already waiting on keeps one card.
 
-**Not built:** everything these fields describe — the durable queue that persists a request before
-the tool is told to stop, the engine and proxy work a one-time value's delivery needs, the card
-states, and the approved-remove flow itself — lands in the work packages that follow.
+**Built since:** the durable queue that persists a request before the tool is told to stop, and the
+card's queued state. A stored-secret request now waits for a person and starts a new turn when it
+is answered.
+
+**Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
+the approved-remove flow.

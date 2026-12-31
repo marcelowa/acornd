@@ -295,6 +295,6 @@ step up to the room's owner is needed first.
 The one exception is unchanged: [ADR 0032](0032-who-may-call-the-console.md) §5's rule that only
 the install's admin may answer a request whose scope is global, whichever room raised it.
 
-**Built:** the wire shapes a queued request and a richer answer carry (`feat: add the
-secret-lifecycle wire fields for issue #155`). **Not built:** the pending store, the route that
-enforces this row, and the card itself are their own later work.
+**Built:** the wire shapes a queued request and a richer answer carry, the pending store, the route
+that enforces this row, and the queued card. **Not built:** the remove and one-time asks. A
+one-time ask is refused, and a removal cannot be approved.

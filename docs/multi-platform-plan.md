@@ -286,8 +286,8 @@ interface InputCapabilities {
   (falling back to the workspace's), never the secret's name, description, hosts or value. It only
   sees a request the running app has observed in its own state or stream, so a request raised in a
   workspace nobody has open does not notify until that workspace is next loaded — there is no
-  install-wide poll for it. A closed-app push for it waits on P7 like everything else push. Not
-  built yet; the pending queue it reacts to is the issue's own work.
+  install-wide poll for it. A closed-app push for it waits on P7 like everything else push. Built
+  for the desktop app; web and mobile send none.
 
 ### D14 — Platform boundaries and Rust adapters
 

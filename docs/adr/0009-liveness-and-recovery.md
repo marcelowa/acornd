@@ -166,6 +166,7 @@ neither starts nor stops that wait. An update's drain stops runs but is not the 
 the request and any answer not yet acted on stay. An answered request resumes without anybody
 opening its workspace, and with nothing running it applies the restart it owes first.
 
-**Not built in this amendment.** The pending store, its recovery path on `Control.Open`, and the
-durable continuation it resumes are the issue's queue work, not this one; this records the
-liveness rule they answer to.
+**Built:** the pending store (`pending.json`), its recovery when a workspace opens, and the durable
+continuation it resumes (`TestOpenStartsTheWorkspacesThatOweATurn`,
+`TestWorkerDeathPreservesDurablePendingAndContinuations`,
+`TestDrainKeepsPendingRequestsAndContinuations`).
