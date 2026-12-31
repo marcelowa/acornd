@@ -36,6 +36,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/identity"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
+	"github.com/marcelowa/acornd/gateway/internal/sandbox/bwrap"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox/microsandbox"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox/youki"
 )
@@ -351,6 +352,9 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Made before the cleanup below is registered, so that it is removed after it: cleanups run last
+	// first, and the cleanup finds this test's sandboxes by listing the folder.
+	s.WorkspacesDir = filepath.Join(t.TempDir(), "workspaces")
 	t.Cleanup(func() {
 		// The sandboxes this test created are stopped here: the gateway is killed, so its
 		// control never closes, and a leftover microVM holds memory for its idle timeout.
@@ -360,6 +364,14 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 		// fetch again, which is also how a suite avoids a registry's rate limit.
 		if keepSandboxes() {
 			return
+		}
+		// A bwrap sandbox is a session of its own, so neither the gateway's process group nor its
+		// death takes it: one the gateway did not stop is stopped here.
+		boxes := bwrap.NewBwrap(shortHome)
+		for _, name := range s.sandboxesOwnedByTest() {
+			if err := boxes.Remove(context.Background(), name); err != nil {
+				t.Logf("remove the bwrap sandbox %s: %v", name, err)
+			}
 		}
 		if bin := engineBinary(shortHome); bin != "" {
 			for _, name := range s.sandboxesOwnedByTest() {
@@ -376,7 +388,6 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	// an anonymous pull limit. The sandboxes themselves are removed by the tests that made
 	// them, when they end.
 	s.SandboxState = sandboxStateDir()
-	s.WorkspacesDir = filepath.Join(t.TempDir(), "workspaces")
 	// The general workspace is created where the product creates one: inside the workspaces
 	// folder, by name. Nothing points the gateway at a folder any more.
 	s.General = filepath.Join(s.WorkspacesDir, "personal")

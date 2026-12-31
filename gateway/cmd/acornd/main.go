@@ -151,6 +151,15 @@ func announceSetup(dir, address string) {
 	}
 }
 
+// untilAskedToStop is the run's context: an interrupt or a terminate ends it. From then on a log line nobody
+// can read must not end the process by SIGPIPE before its sandboxes are stopped. Notify rather than Ignore, so
+// that no child inherits it.
+func untilAskedToStop() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, func() { signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) })
+	return ctx, stop
+}
+
 func serve(argv []string) error {
 	flags := flag.NewFlagSet("acornd start", flag.ContinueOnError)
 	host := flags.String("host", "", "interface to listen on (default: 127.0.0.1 when remote access is configured, otherwise every interface)")
@@ -178,7 +187,7 @@ func serve(argv []string) error {
 		return err
 	}
 	defer removeRunRecord(dir)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilAskedToStop()
 	defer stop()
 
 	// The self-update tier, owned early: boot readiness (migrate, bun, worker
