@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/update"
 )
@@ -162,13 +161,11 @@ func (s *Server) updateRestart(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"restarting": true})
 	// The answer is on its way before the process becomes the new binary.
-	// The stream drops and the client reconnects on its own.
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		if err := s.update.Restart(); err != nil {
-			log.Printf("update: restart failed: %v", err)
-		}
-	}()
+	// The stream drops and the client reconnects on its own. ScheduleRestart, not an inline
+	// sleep-and-exec: a Rollback landing in the same window has to be able to cancel this one.
+	s.update.ScheduleRestart(func(err error) {
+		log.Printf("update: restart failed: %v", err)
+	})
 }
 
 func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
@@ -213,12 +210,12 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 	// process becomes the new binary with the same args and environment.
 	// The stream drops and the client reconnects on its own; an Exec
 	// failure keeps the old process and the screen still says restart.
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		if err := s.update.Restart(); err != nil {
-			log.Printf("update: self-restart failed: %v", err)
-		}
-	}()
+	// ScheduleRestart, not an inline sleep-and-exec: a Rollback landing in the same window has
+	// to be able to cancel this one, and a second Apply refused above never reaches this line to
+	// begin with, so it cannot cancel anyone else's.
+	s.update.ScheduleRestart(func(err error) {
+		log.Printf("update: self-restart failed: %v", err)
+	})
 }
 
 func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {

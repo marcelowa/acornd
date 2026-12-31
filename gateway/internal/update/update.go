@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -230,6 +231,27 @@ type Manager struct {
 	failed     string
 	restart    bool
 
+	// restartEpoch pairs a scheduled self-restart with whichever ScheduleRestart call made it:
+	// Rollback bumps it, so a goroutine still asleep (or still waiting for restartMu) when a
+	// rollback lands finds the epoch it captured stale and returns without touching anything. A
+	// refused Apply never calls ScheduleRestart at all, so it never bumps this and never cancels
+	// a restart someone else is waiting on. Atomic, not m.mu: beginRestart can run concurrently
+	// with Rollback or fireRestart holding restartMu, and a plain counter needs its own guard
+	// either way.
+	restartEpoch atomic.Int64
+	// restartMu serializes fireRestart against Rollback: whichever of the two reaches it first
+	// runs to completion before the other is let in, so a Rollback that wins never has its
+	// renames read mid-swap by the exec, and a restart that wins is never interrupted mid-exec by
+	// a Rollback that was already too late to matter.
+	restartMu sync.Mutex
+	// restartDelay is how long ScheduleRestart waits before it checks restartEpoch and, if it is
+	// still current, restarts. ACORND_UPDATE_RESTART_DELAY overrides it: a test proving the
+	// cancellation needs this to never fire during the run, not to win a race against it.
+	restartDelay time.Duration
+	// execFn is what Restart calls to become the new binary: syscall.Exec by default, replaced in
+	// tests, because a test process that actually exec'd would replace the test binary itself.
+	execFn func(argv0 string, argv []string, envv []string) error
+
 	// RunsActive reports whether any conversation is running. Injected so
 	// tests need no control plane.
 	RunsActive func() bool
@@ -264,6 +286,25 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
+// envDuration is the duration named by the variable, or fallback when it is unset or does not
+// parse: a malformed override must behave as if nothing were set, not panic the gateway.
+func envDuration(name string, fallback time.Duration) time.Duration {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+// RestartDelay is how long the apply and manual-restart handlers wait before a self-restart
+// fires: the answer goes out first, so the client sees the result before the stream drops and
+// reconnects.
+const RestartDelay = 500 * time.Millisecond
+
 func New(dataDir, binPath string) *Manager {
 	if binPath == "" {
 		if executable, err := os.Executable(); err == nil {
@@ -281,6 +322,8 @@ func New(dataDir, binPath string) *Manager {
 		client:          &http.Client{Timeout: 30 * time.Second},
 		assetClient:     newAssetClient(),
 		transferTimeout: defaultTransferTimeout,
+		restartDelay:    envDuration("ACORND_UPDATE_RESTART_DELAY", RestartDelay),
+		execFn:          syscall.Exec,
 		settings:        DefaultSettings(),
 		IsAdmin:         func(*http.Request) bool { return true },
 	}
@@ -1549,6 +1592,14 @@ func (m *Manager) swap(staged, tag string) error {
 // Rename-based like the swap: the failed binary may still be running, and a
 // running binary cannot be overwritten, only moved aside.
 func (m *Manager) Rollback(cause error) error {
+	// restartMu first, before anything else: a self-restart that is between its epoch check and
+	// its exec holds the same lock, so this waits for it to finish (or to find itself cancelled)
+	// before a single file here moves. Bumping the epoch cancels whatever ScheduleRestart call is
+	// still asleep — the restart Apply scheduled, or a later manual one — so it wakes to a stale
+	// epoch and skips the exec instead of replacing this rollback a moment after it runs.
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
+	m.restartEpoch.Add(1)
 	if m.binPath == "" {
 		return fmt.Errorf("rollback: no binary path")
 	}
@@ -1591,6 +1642,11 @@ func (m *Manager) Rollback(cause error) error {
 // learns restartRequired and then the stream drops and reconnects on
 // its own. A failure keeps the old process: the screen still says
 // restartRequired and a human restarts instead.
+//
+// It always execs, with no cancellation check of its own: that check belongs to ScheduleRestart,
+// the path every caller outside this package uses. Restart stays the plain, unconditional
+// operation so fireRestart's epoch check and Rollback's cancellation are the only places that
+// decide whether one happens, not a second copy of that decision hiding in here too.
 func (m *Manager) Restart() error {
 	// Workers die first: an orphan would keep serving old code past the
 	// exec, and resurrect sandboxes a clean update just wiped.
@@ -1601,7 +1657,44 @@ func (m *Manager) Restart() error {
 	if err != nil {
 		return err
 	}
-	return syscall.Exec(bin, os.Args, os.Environ())
+	return m.execFn(bin, os.Args, os.Environ())
+}
+
+// ScheduleRestart waits RestartDelay and then restarts, unless a Rollback runs first and cancels
+// it. Apply and the manual restart endpoint call this instead of sleeping and exec'ing inline:
+// the cancellation has to live beside the epoch it reads, or a Rollback running in another
+// request has no way to see the goroutine it needs to stop. onError, when not nil, hears a
+// restart that ran but failed to exec; the caller logs it its own way.
+func (m *Manager) ScheduleRestart(onError func(error)) {
+	epoch := m.beginRestart()
+	go func() {
+		time.Sleep(m.restartDelay)
+		if err := m.fireRestart(epoch); err != nil && onError != nil {
+			onError(err)
+		}
+	}()
+}
+
+// beginRestart starts a new self-restart epoch and returns it: the goroutine ScheduleRestart
+// spawns carries this value through its sleep and presents it back to fireRestart, which only
+// acts when it is still the current one.
+func (m *Manager) beginRestart() int64 {
+	return m.restartEpoch.Add(1)
+}
+
+// fireRestart restarts unless epoch has gone stale, meaning a Rollback (or a newer
+// ScheduleRestart) ran first and cancelled it. The check and the restart share restartMu with
+// Rollback: whichever of the two reaches it first finishes before the other is let in, so a
+// Rollback already running when this wakes up is guaranteed to either finish first (this then
+// sees its own cancellation) or not have started yet (this proceeds, and Rollback — still
+// waiting for the lock — has touched nothing).
+func (m *Manager) fireRestart(epoch int64) error {
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
+	if m.restartEpoch.Load() != epoch {
+		return nil
+	}
+	return m.Restart()
 }
 
 // PendingMigrate reports the staged tag, if any.
