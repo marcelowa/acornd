@@ -729,6 +729,73 @@ func TestApplySwapsAndRollbackRestores(t *testing.T) {
 	}
 }
 
+// TestRollbackCancelsTheScheduledSelfRestart is the regression for issue #188: Apply schedules a
+// self-restart RestartDelay later, and a Rollback landing before that delay elapses must cancel
+// it, not merely tend to win a race against a timer. It drives ScheduleRestart's two halves
+// directly — beginRestart, then fireRestart — instead of waiting on the real delay, so the test
+// is exact about ordering rather than hoping to land inside a window: without the fix, fireRestart
+// has no way to learn that a Rollback happened and execs regardless.
+func TestRollbackCancelsTheScheduledSelfRestart(t *testing.T) {
+	manager, _ := testManager(t)
+	if err := os.WriteFile(manager.backupBinPath(), []byte("old-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var execed bool
+	manager.execFn = func(string, []string, []string) error {
+		execed = true
+		return nil
+	}
+
+	// What the apply handler does right after a successful swap: schedule a self-restart and
+	// capture the epoch it is bound to.
+	epoch := manager.beginRestart()
+
+	// The rollback that lands before the delay elapses.
+	if err := manager.Rollback(fmt.Errorf("health never passed")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The goroutine ScheduleRestart would have spawned, waking up after the rollback already
+	// ran: it must find its epoch stale and do nothing.
+	if err := manager.fireRestart(epoch); err != nil {
+		t.Fatal(err)
+	}
+	if execed {
+		t.Fatal("rollback must cancel the self-restart apply scheduled, not race it")
+	}
+}
+
+// TestARefusedSecondApplyDoesNotCancelThePendingRestart is the other half of the same fix: a
+// second Apply refused with ErrRestartPending (409 at the HTTP layer) must leave the first
+// Apply's scheduled self-restart alone. The handler never calls ScheduleRestart for a refused
+// Apply — it returns before reaching that line — so this also guards against a future change
+// that wires the refusal path through ScheduleRestart by mistake.
+func TestARefusedSecondApplyDoesNotCancelThePendingRestart(t *testing.T) {
+	manager, _ := testManager(t)
+	epoch := manager.beginRestart()
+
+	// The second Apply never reaches ScheduleRestart: applyGate refuses it while a restart is
+	// pending, same gate the HTTP handler's 409 path reads.
+	manager.mu.Lock()
+	manager.restart = true
+	manager.mu.Unlock()
+	if err := manager.applyGate(ApplyOptions{Drain: "stop"}); !errors.As(err, new(ErrRestartPending)) {
+		t.Fatalf("want ErrRestartPending, got %T %v", err, err)
+	}
+
+	var execed bool
+	manager.execFn = func(string, []string, []string) error {
+		execed = true
+		return nil
+	}
+	if err := manager.fireRestart(epoch); err != nil {
+		t.Fatal(err)
+	}
+	if !execed {
+		t.Fatal("a refused second apply must not cancel the first apply's scheduled restart")
+	}
+}
+
 // fakeBun installs a script answering --version and accepting install.
 func fakeBun(t *testing.T, manager *Manager) {
 	t.Helper()

@@ -57,11 +57,13 @@ func publishedRelease(t *testing.T, tag string) string {
 // undoes it. The gateway runs from a copy of the binary here, because an update replaces the binary
 // that ran and the suite's own build must not be the one swapped out from under it.
 func TestTheGatewayInstallsAndRollsBackAnUpdate(t *testing.T) {
-	// Not parallel: apply schedules a self-restart 500ms later, and the second apply and
-	// rollback must land before it. A saturated runner can starve this goroutine past it.
 	notSandbox(t)
 	tag := "v9.9.9"
-	s := start(t, withOwnBinary(), withUpdateURL(publishedRelease(t, tag)), withSetup(func(t *testing.T, s *system) {
+	// ACORND_UPDATE_RESTART_DELAY pushes the self-restart apply schedules well past anything
+	// this test could take, on any runner: Rollback cancels it regardless of timing (that is its
+	// own, timing-free unit test), so this suite no longer needs to beat a clock to reach the
+	// second apply and the rollback before the goroutine fires.
+	s := start(t, withOwnBinary(), withUpdateURL(publishedRelease(t, tag)), withEnv("ACORND_UPDATE_RESTART_DELAY=1m"), withSetup(func(t *testing.T, s *system) {
 		// What this build runs. A development build has nothing to compare a release against.
 		if err := os.WriteFile(filepath.Join(s.DataDir, "version"), []byte("v0.1.0\n"), 0o600); err != nil {
 			t.Fatal(err)
