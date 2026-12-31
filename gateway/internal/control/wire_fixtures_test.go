@@ -170,8 +170,9 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 		},
 		"submission": {Type: "submission", ConversationID: "7", SubmissionID: "u1", Status: "accepted"},
 		"secret_request": {
-			Type: "secret_request", ID: "f1", ConversationID: "7", Action: "remove", OneTime: true,
-			Name: "TOKEN", Description: "for gh", Hosts: []string{"github.com"},
+			Type: "secret_request", ID: "f1", ConversationID: "7", ToolCallID: "call_1", Action: "remove",
+			OneTime: true,
+			Name:    "TOKEN", Description: "for gh", Hosts: []string{"github.com"},
 			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
 			Placeholder:  "ph_123",
 			Format:       "9-digit ID number",
@@ -194,8 +195,9 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 		// A queued durable request: persisted before the tool was acknowledged, waiting with
 		// no TTL. No value, no restart fields.
 		"secret_event_queued": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
-			Kind: "request", RequestID: "s2", ConversationID: "7", Name: "TOKEN", Description: "for gh",
-			Scope: "workspace", Queued: true,
+			Kind: "request", RequestID: "s2", ConversationID: "7", ToolCallID: "call_2", Name: "TOKEN",
+			Description: "for gh",
+			Scope:       "workspace", Queued: true,
 		}},
 		// A one-time request resolved: the answer created a live single-use grant and a
 		// durable queue continuation; the literal placeholder/hosts/locations ride here, the
@@ -303,6 +305,10 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 			Hosts:        []string{"api.example.com"},
 			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: false},
 			Placeholder:  "ph_456", Format: "6 digits",
+		}},
+		AnsweredSecrets: []AnsweredSecret{{
+			RequestID: "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a12", ConversationID: "7",
+			ToolCallID: "call_0", Name: "NPM_TOKEN", Outcome: "saved",
 		}},
 		Agents: []protocol.AgentSummary{{
 			Name: "general", Description: "d", Source: "built-in", Layer: "global",

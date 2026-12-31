@@ -582,6 +582,9 @@ describe("createWorker", () => {
 		if (request.type !== "secret_request") throw new Error("not a secret request");
 		expect(request.name).toBe("API_TOKEN");
 		expect(request.conversationId).toBe(conversationId);
+		// The call that asked, which is where the transcript shows the card.
+		expect(request.toolCallId).toBeString();
+		expect(request.toolCallId).not.toBe("");
 		// Omitted in the tool call, so control resolves the stored or default locations.
 		expect(request.substitution).toBeUndefined();
 		expect(request.placeholder).toBeUndefined();
