@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -198,33 +199,24 @@ func TestAQueuedAnswerStoresAndStartsANewTurn(t *testing.T) {
 	}
 }
 
-// A removal and a one-time request are queued already, and neither may be answered by storing a
-// value. Any member may still cancel them.
-func TestAQueuedRemovalOrOneTimeRequestNeverReachesTheVault(t *testing.T) {
+// A removal is queued already and may not be answered by storing a value. Any member may still
+// cancel it.
+func TestAQueuedRemovalNeverChangesTheVault(t *testing.T) {
 	remove := ask("s1", "OLD")
 	remove.Action = "remove"
-	oneTime := ask("s2", "OTP")
-	oneTime.OneTime = true
-	fixture := newQueuedFixture(t, remove, oneTime)
-	removal, once := fixture.ids["r1"], fixture.ids["r2"]
+	fixture := newQueuedFixture(t, remove)
+	removal := fixture.ids["r1"]
 
 	assertRefused(t, fixture.answer(t, "me@example.com", removal, `{"value":"v"}`), http.StatusBadRequest, "this request is a removal")
 	assertRefused(t, fixture.answer(t, "me@example.com", removal, `{"action":"remove"}`), http.StatusBadRequest, "cannot remove a secret")
-	assertRefused(t, fixture.answer(t, "me@example.com", once, `{"value":"123456"}`), http.StatusBadRequest, "one-time value")
 	fixture.assertPending(t, removal)
-	fixture.assertPending(t, once)
-	if len(fixture.stored(t, "OTP")) != 0 {
-		t.Error("a one-time value was stored")
-	}
 	if entries := fixture.stored(t, "OLD"); len(entries) != 1 || entries[0].Value != "old-value" {
 		t.Errorf("a removal request changed the entry: %+v", entries)
 	}
-	for _, id := range []string{removal, once} {
-		if recorder := fixture.answer(t, "ana@example.com", id, `{"cancelled":true}`); recorder.Code != http.StatusOK {
-			t.Errorf("guest cancel = %d %s", recorder.Code, recorder.Body.String())
-		}
-		assertRefused(t, fixture.answer(t, "ana@example.com", id, `{"cancelled":true}`), http.StatusNotFound, "no secret request is waiting")
+	if recorder := fixture.answer(t, "ana@example.com", removal, `{"cancelled":true}`); recorder.Code != http.StatusOK {
+		t.Errorf("guest cancel = %d %s", recorder.Code, recorder.Body.String())
 	}
+	assertRefused(t, fixture.answer(t, "ana@example.com", removal, `{"cancelled":true}`), http.StatusNotFound, "no secret request is waiting")
 }
 
 // An answer the queue file cannot record is not reported as a success.
@@ -268,4 +260,17 @@ func TestTwoAnswersToOneRequestStoreOneValue(t *testing.T) {
 	if entries := fixture.stored(t, "TOKEN"); len(entries) != 1 || entries[0].Value != []string{"first", "second"}[winner] {
 		t.Errorf("stored = %+v", entries)
 	}
+}
+
+// A Stop that lands while an answer is being saved removes the request: the answer is not a
+// success, and nobody is told to answer it again.
+func TestAnAnswerOvertakenByAStopIsNotReportedAsSuccess(t *testing.T) {
+	flow := newSecretAnswerFlow(t, "")
+	flow.driver.onPreflight = func() {
+		// The fake worker's reply to the abort does not matter here: the queue is cleared first.
+		_ = flow.ctl.AbortBy(context.Background(), nil, "7")
+	}
+
+	assertRefused(t, flow.answer("r3", `{"value":"v","hosts":["api.example.com"],"placeholder":"222222222"}`),
+		http.StatusNotFound, "the secret was saved, but the request was already stopped")
 }

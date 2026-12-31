@@ -206,6 +206,7 @@ type httpMicroDriver struct {
 	preflightCalls int
 	secretsChanged int
 	stops          int
+	onPreflight    func()
 }
 
 func (d *httpMicroDriver) Stop(context.Context, string) error {
@@ -219,6 +220,9 @@ func (d *httpMicroDriver) SecretEnvInWorker() bool                          { re
 func (d *httpMicroDriver) List(context.Context) ([]sandbox.Instance, error) { return nil, nil }
 func (d *httpMicroDriver) PreflightPlaceholderChange(_ context.Context, _ string, _ []sandbox.Secret) error {
 	d.preflightCalls++
+	if d.onPreflight != nil {
+		d.onPreflight()
+	}
 	return d.preflightErr
 }
 func (d *httpMicroDriver) SecretsChanged(_ context.Context, _ string, _ []sandbox.Secret) (sandbox.SecretChange, error) {

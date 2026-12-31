@@ -269,7 +269,8 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		RestartKind:     kind,
 		Meta:            &meta,
 	}) {
-		http.Error(w, "the secret was saved, but the request is still waiting: answer it again", http.StatusInternalServerError)
+		unrecorded(w, ctl, prompt, "the secret was saved, but the request is still waiting: answer it again",
+			"the secret was saved, but the request was already stopped")
 		return
 	}
 	response := map[string]any{
@@ -377,10 +378,20 @@ func (s *Server) waitingSecret(w http.ResponseWriter, r *http.Request) (*control
 
 func (s *Server) cancelSecret(w http.ResponseWriter, ctl *control.Control, prompt control.SecretPrompt) {
 	if !ctl.ResolveSecretClaim(prompt, control.SecretResolution{Cancelled: true, Reason: "the user cancelled"}) {
-		http.Error(w, "the request could not be cancelled: try again", http.StatusInternalServerError)
+		unrecorded(w, ctl, prompt, "the request could not be cancelled: try again", "no secret request is waiting")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
+}
+
+// unrecorded reports an outcome the control did not record: a request still on file can be
+// answered again, and one a Stop or hide removed meanwhile cannot.
+func unrecorded(w http.ResponseWriter, ctl *control.Control, prompt control.SecretPrompt, waiting, gone string) {
+	if _, ok := ctl.SecretPrompt(prompt.RequestID); !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	http.Error(w, waiting, http.StatusInternalServerError)
 }
 
 // answerTarget is where the value goes and what it may reach, or the sentence saying why the
