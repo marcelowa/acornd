@@ -418,7 +418,31 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	for _, fn := range s.cfg.setup {
 		fn(t, s)
 	}
+	t.Cleanup(s.stop)
+	// A failure is usually explained by what the gateway and the harness said, and the
+	// alternative is asking for a rerun with logging added.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("gateway log:\n%s", s.logs.String())
+		}
+	})
+	s.launch()
+	return s
+}
 
+// restart stops the gateway and starts it again on the same installation, on a new port: a
+// client made before has to be made again.
+func (s *system) restart() {
+	s.t.Helper()
+	s.stop()
+	s.cmd, s.logs = nil, &syncBuffer{}
+	s.launch()
+}
+
+// launch starts the gateway process for an installation that start has prepared.
+func (s *system) launch() {
+	t := s.t
+	t.Helper()
 	args := []string{
 		"start",
 		"--data-dir", s.DataDir,
@@ -481,14 +505,6 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	s.release = release
 	s.cmd = cmd
 	s.pipeInode = pipeInode(cmd.Process.Pid, 1)
-	t.Cleanup(s.stop)
-	// A failure is usually explained by what the gateway and the harness said, and the
-	// alternative is asking for a rerun with logging added.
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Logf("gateway log:\n%s", s.logs.String())
-		}
-	})
 
 	addr, err := s.waitForListening(90 * time.Second)
 	if err != nil {
@@ -504,7 +520,6 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 			t.Fatalf("allow the scripted provider: %v", err)
 		}
 	}
-	return s
 }
 
 // waitForListening reads the startup line rather than guessing a port, so tests can bind 0

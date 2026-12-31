@@ -50,7 +50,6 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 						"hosts":       []string{"httpbin.org"},
 					},
 				}},
-				Reply: "the second card finished",
 			},
 			scriptRule{
 				Match: "send the token to httpbin",
@@ -119,9 +118,9 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 		t.Fatal("the API returned the rotated value")
 	}
 
-	// A card answer while the turn is active stores the value for the next start. The tool
-	// returns, the run settles, and the control restarts the sandbox then. This is the path
-	// the bug report took: the value has to be usable on the next turn, not never.
+	// The request is queued and the run that asked ends. The answer stores the value, the
+	// control restarts the sandbox and starts the next turn. This is the path the bug report
+	// took: the value has to be usable on the next turn, not never.
 	requests := make(chan string, 1)
 	go func() { requests <- c.waitForSecretRequest("personal", root) }()
 	time.Sleep(200 * time.Millisecond)
@@ -132,6 +131,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the second secret request never reached the stream")
 	}
+	c.waitForQueued("personal", root, "SECOND_TOKEN")
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, requestID)
 	status, body := c.do("POST", path, map[string]any{
 		"value":       "second-card-value",
@@ -142,11 +142,6 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("answer the second card: %d %s", status, body)
 	}
-	cardView := c.waitForText("personal", root, "the second card finished")
-	if !strings.Contains(cardView.all(), "will continue automatically") {
-		t.Errorf("the tool should say the control will continue:\n%s", cardView.all())
-	}
-
 	// The run has settled; the control applies the pending restart and starts the next turn
 	// itself. The new turn's script rule is the automatic continuation.
 	deadline := time.Now().Add(30 * time.Second)
