@@ -78,7 +78,7 @@ for `sessions.json`; the install token and setup-code file names live beside `id
 | `config.json` | install-wide config, mounted read-only into every sandbox (ADR 0014) | acornd never creates it | — |
 | `session.sqlite` in `layout.State` | a workspace's conversations | the worker | the worker's storage |
 | `drafts.json` in `layout.State` | unsent composer text | `control` | a snapshot under `Control.mu`, then temp file and rename; one writer |
-| `pending.json` in `layout.State` | secret requests waiting for a person, and answered ones whose turn has not started; names and shapes, never a value; 0600. Left out of update backups and support bundles | `control` | `Control.pendingWriteMu` + `layout.WriteFile`; one writer |
+| `pending.json` in `layout.State` | secret requests waiting for a person, answered ones whose turn has not started, and how the last 200 cards ended; names and shapes, never a value; 0600. Left out of update backups and support bundles | `control` | `Control.pendingWriteMu` + `layout.WriteFile`; one writer |
 
 `control.Registry` and `control.ChangeDefaults` are the two read-modify-write paths for
 `workspaces.json` and `settings.json`. Before them, a writer saved the copy it had read and erased

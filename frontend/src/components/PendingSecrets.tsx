@@ -46,7 +46,7 @@ export function PendingSecrets({
 	pending: readonly WireSecretEvent[];
 	conversations: readonly { id: string; title: string }[];
 	compact?: boolean | undefined;
-	onSelect: (conversationId: string) => void;
+	onSelect: (conversationId: string, requestId: string) => void;
 }) {
 	const [open, setOpen] = useState(false);
 	if (pending.length === 0) return null;
@@ -60,7 +60,9 @@ export function PendingSecrets({
 					data-testid={`pending-secret-${item.requestId}`}
 					onClick={() => {
 						setOpen(false);
-						if (item.conversationId !== undefined) onSelect(item.conversationId);
+						if (item.conversationId !== undefined) {
+							onSelect(item.conversationId, item.requestId);
+						}
 					}}
 				>
 					<Tag {...(item.action === "remove" ? { tone: "warn" as const } : {})}>

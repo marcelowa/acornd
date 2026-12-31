@@ -581,55 +581,34 @@ function DefaultsPane() {
 		<>
 			<PaneHead title="Defaults" />
 			<div className="pane-b">
-				<div className="grid2">
-					<div className="card">
-						<h3 className="card-h">Install defaults</h3>
-						<div className="frow">
-							<span className="field-label">Default model</span>
-							<div className="select">
-								<span className="mono">anthropic / sonnet-4.5</span>
-								<span className="tri" />
-							</div>
-						</div>
-						<div className="frow">
-							<span className="field-label">Default thinking</span>
-							<div className="seg" style={{ width: 220 }}>
-								{["off", "low", "medium", "high"].map((level) => (
-									<button
-										type="button"
-										key={level}
-										className={level === "medium" ? "on" : ""}
-									>
-										{level}
-									</button>
-								))}
-							</div>
-						</div>
-						<div className="frow">
-							<span className="field-label">Default agent</span>
-							<div className="select">
-								<span className="mono">general</span>
-								<span className="tri" />
-							</div>
+				<div className="card">
+					<h3 className="card-h">Install defaults</h3>
+					<div className="frow">
+						<span className="field-label">Default model</span>
+						<div className="select">
+							<span className="mono">anthropic / sonnet-4.5</span>
+							<span className="tri" />
 						</div>
 					</div>
-					<div className="card">
-						<h3 className="card-h">Where settings come from</h3>
-						<div className="kv">
-							<span className="k">install</span>
-							<span className="v mono">sonnet-4.5 · medium · general</span>
+					<div className="frow">
+						<span className="field-label">Default thinking</span>
+						<div className="seg" style={{ width: 220 }}>
+							{["off", "low", "medium", "high"].map((level) => (
+								<button
+									type="button"
+									key={level}
+									className={level === "medium" ? "on" : ""}
+								>
+									{level}
+								</button>
+							))}
 						</div>
-						<div className="kv">
-							<span className="k">workspace</span>
-							<span className="v">inherit</span>
-						</div>
-						<div className="kv">
-							<span className="k">session</span>
-							<span className="v">pinned per session</span>
-						</div>
-						<div className="kv">
-							<span className="k">allowlist</span>
-							<span className="v">4 models · 2 providers</span>
+					</div>
+					<div className="frow">
+						<span className="field-label">Default agent</span>
+						<div className="select">
+							<span className="mono">general</span>
+							<span className="tri" />
 						</div>
 					</div>
 				</div>
@@ -946,7 +925,6 @@ export function RealDefaultsPane({
 	const defaults = settings.defaultsState;
 	const scope = defaults !== null ? deriveScopeChain(defaults) : null;
 	const choices = allowedModelChoices(settings.providers, settings.allowlist);
-	const counts = allowlistCounts(settings.providers, settings.allowlist);
 	const installModel = state?.installDefaults.model;
 	const resolvedModel = state?.defaultModel;
 	const installKey = installModel
@@ -980,11 +958,6 @@ export function RealDefaultsPane({
 	const agentValue = state?.installDefaults.agent || state?.defaultAgent || "general";
 	const agentNames = state?.agents.map((agent) => agent.name) ?? [];
 	const agentOptions = [...new Set([...agentNames, ...(agentValue === "" ? [] : [agentValue])])];
-	const installSummary = [
-		resolvedModel?.modelId ?? "none",
-		state?.defaultThinking || "none",
-		state?.defaultAgent || "none",
-	].join(" · ");
 	const workspaceDefaults = defaults?.workspaceDefaults ?? state?.workspaceDefaults;
 	const workspaceModel = workspaceDefaults?.model;
 	const workspaceThinking = workspaceDefaults?.thinking ?? "";
@@ -1060,102 +1033,81 @@ export function RealDefaultsPane({
 					<PaneLoading testId="settings-loading" />
 				) : state === null ? null : (
 					<>
-						<div className="grid2">
-							<div className="card">
-								<h3 className="card-h">Install defaults</h3>
-								<div className="frow">
-									<span className="field-label">Default model</span>
-									<select
-										className="gw-input mono"
-										value={modelValue}
-										disabled={choices.length === 0}
-										onChange={(event) => {
-											const raw = event.target.value;
-											const slash = raw.indexOf("/");
-											if (slash <= 0) return;
-											void settings.setDefaultModel(
-												raw.slice(0, slash),
-												raw.slice(slash + 1),
-											);
-										}}
-										aria-label="Default model"
-										data-testid="default-model-select"
-									>
-										{choices.length === 0 ? (
-											<option value="">No allowed models</option>
-										) : (
-											<>
-												{modelValue === "" ? (
-													<option value="">none</option>
-												) : null}
-												{choices.map((choice) => {
-													const value = `${choice.provider.id}/${choice.model.id}`;
-													return (
-														<option key={value} value={value}>
-															{choice.provider.id} / {choice.model.id}
-														</option>
-													);
-												})}
-											</>
-										)}
-									</select>
-								</div>
-								<div className="frow">
-									<span className="field-label">Default thinking</span>
-									<div className="seg" style={{ width: 220 }}>
-										{levels.map((level) => (
-											<button
-												type="button"
-												key={level}
-												className={level === thinkingValue ? "on" : ""}
-												disabled={!hasModel}
-												onClick={() =>
-													void settings.setDefaultThinking(level)
-												}
-												data-testid={`default-thinking-${level}`}
-											>
-												{level}
-											</button>
-										))}
-									</div>
-								</div>
-								<div className="frow">
-									<span className="field-label">Default agent</span>
-									<select
-										className="gw-input mono"
-										value={agentValue}
-										disabled={agentNames.length === 0}
-										onChange={(event) => {
-											if (event.target.value !== "")
-												void settings.setDefaultAgent(event.target.value);
-										}}
-										aria-label="Default agent"
-										data-testid="default-agent-select"
-									>
-										{agentOptions.map((name) => (
-											<option key={name} value={name}>
-												{name}
-											</option>
-										))}
-									</select>
+						<div className="card">
+							<h3 className="card-h">Install defaults</h3>
+							<div className="frow">
+								<span className="field-label">Default model</span>
+								<select
+									className="gw-input mono"
+									value={modelValue}
+									disabled={choices.length === 0}
+									onChange={(event) => {
+										const raw = event.target.value;
+										const slash = raw.indexOf("/");
+										if (slash <= 0) return;
+										void settings.setDefaultModel(
+											raw.slice(0, slash),
+											raw.slice(slash + 1),
+										);
+									}}
+									aria-label="Default model"
+									data-testid="default-model-select"
+								>
+									{choices.length === 0 ? (
+										<option value="">No allowed models</option>
+									) : (
+										<>
+											{modelValue === "" ? (
+												<option value="">none</option>
+											) : null}
+											{choices.map((choice) => {
+												const value = `${choice.provider.id}/${choice.model.id}`;
+												return (
+													<option key={value} value={value}>
+														{choice.provider.id} / {choice.model.id}
+													</option>
+												);
+											})}
+										</>
+									)}
+								</select>
+							</div>
+							<div className="frow">
+								<span className="field-label">Default thinking</span>
+								<div className="seg" style={{ width: 220 }}>
+									{levels.map((level) => (
+										<button
+											type="button"
+											key={level}
+											className={level === thinkingValue ? "on" : ""}
+											disabled={!hasModel}
+											onClick={() => void settings.setDefaultThinking(level)}
+											data-testid={`default-thinking-${level}`}
+										>
+											{level}
+										</button>
+									))}
 								</div>
 							</div>
-							<div className="card">
-								<h3 className="card-h">Where settings come from</h3>
-								<div className="kv">
-									<span className="k">install</span>
-									<span className="v mono">{installSummary}</span>
-								</div>
-								<div className="kv">
-									<span className="k">session</span>
-									<span className="v">pinned per session</span>
-								</div>
-								<div className="kv">
-									<span className="k">allowlist</span>
-									<span className="v">
-										{counts.models} models · {counts.providers} providers
-									</span>
-								</div>
+							<div className="frow">
+								<span className="field-label">Default agent</span>
+								<select
+									className="gw-input mono"
+									value={agentValue}
+									disabled={agentNames.length === 0}
+									onChange={(event) => {
+										if (event.target.value !== "")
+											void settings.setDefaultAgent(event.target.value);
+									}}
+									aria-label="Default agent"
+									data-testid="default-agent-select"
+								>
+									{agentOptions.map((name) => (
+										<option key={name} value={name}>
+											{name}
+										</option>
+									))}
+								</select>
 							</div>
 						</div>
 						{scope !== null && defaults !== null ? (

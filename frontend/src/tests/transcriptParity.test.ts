@@ -198,6 +198,7 @@ describe("formatting, secrets, commands and context", () => {
 		expect(parseSecretEvent(frames.secret_event_queued)).toEqual({
 			kind: "request",
 			requestId: "s2",
+			toolCallId: "call_2",
 			conversationId: "7",
 			name: "TOKEN",
 			description: "for gh",

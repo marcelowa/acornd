@@ -2,8 +2,8 @@ import { Fragment, useEffect, type CSSProperties } from "react";
 import type { HostCapabilities, InputCapabilities, LayoutMode } from "../bridge";
 import { Button, Dot } from "../components/primitives";
 import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
-import { SecretRequestQueue } from "../components/SecretRequestDialog";
 import { RealComposer } from "../composer/RealComposer";
+import { transcriptSecrets } from "../transcript/transcriptSecrets";
 import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { Palette } from "../palette/Palette";
@@ -312,9 +312,10 @@ export function WideShell({
 								<PendingSecrets
 									pending={real.pendingSecrets}
 									conversations={real.conversations}
-									onSelect={(conversationId) =>
-										void commands.run("session.select", { conversationId })
-									}
+									onSelect={(conversationId, requestId) => {
+										void commands.run("session.select", { conversationId });
+										real.jumpToSecret(requestId);
+									}}
 								/>
 							) : null}
 						</div>
@@ -862,6 +863,9 @@ export function WideShell({
 								) : (
 									<Transcript
 										entries={realMode ? real.entries : entries}
+										{...(realMode
+											? { secrets: transcriptSecrets(real, input) }
+											: {})}
 										commands={commands}
 										actionsVisible={touchActions}
 										working={realMode ? real.working : false}
@@ -1406,16 +1410,6 @@ export function WideShell({
 						</div>
 					</div>
 				</>
-			) : null}
-
-			{realMode ? (
-				<SecretRequestQueue
-					requests={real.secretRequests}
-					substitutes={real.substitutes}
-					admin={real.secretAdmin}
-					onAnswer={real.answerSecret}
-					onCancel={real.cancelSecret}
-				/>
 			) : null}
 
 			{paletteOpen ? (

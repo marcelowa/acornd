@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -566,4 +568,67 @@ func findPromptCommand(worker *fakeWorker, conversationID string) *protocol.Comm
 		}
 	}
 	return nil
+}
+
+// The card stays where the agent asked and ends as one line, also after a restart. The record
+// that does that never holds the value.
+func TestAnsweredRequestKeepsItsPlaceAndOutcomeWithoutTheValue(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	ask := func(id, name, call string) string {
+		control.handleSecretRequest(protocol.Frame{
+			Type: "secret_request", ID: id, ConversationID: "7", ToolCallID: call, Name: name,
+			Description: "d", Hosts: []string{"api.example.com"},
+		})
+		waitForSecretAnswer(t, worker, id)
+		for _, item := range control.StateFor(Caller{}, "7").Pending {
+			if item.Name == name {
+				if item.ToolCallID != call {
+					t.Fatalf("pending tool call = %q, want %q", item.ToolCallID, call)
+				}
+				return item.RequestID
+			}
+		}
+		t.Fatalf("%s is not pending", name)
+		return ""
+	}
+
+	saved := ask("s1", "SAVED", "call-1")
+	cancelled := ask("s2", "CANCELLED", "call-2")
+	ask("s3", "STOPPED", "call-3")
+	for id, outcome := range map[string]SecretResolution{saved: {Scope: "workspace"}, cancelled: {Cancelled: true}} {
+		prompt, ok := control.ClaimSecretRequest(id)
+		if !ok || !control.ResolveSecretClaim(prompt, outcome) {
+			t.Fatalf("could not resolve %s", id)
+		}
+	}
+	control.cancelSecrets("7")
+
+	reopened, _ := reopenPendingControl(t, control.opts.DataDir, path)
+	got := map[string]string{}
+	for _, item := range reopened.StateFor(Caller{}, "7").AnsweredSecrets {
+		got[item.Name+" "+item.ToolCallID] = item.Outcome
+	}
+	want := map[string]string{"SAVED call-1": "saved", "CANCELLED call-2": "cancelled", "STOPPED call-3": "cancelled"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("answered = %v, want %v", got, want)
+	}
+	if _, raw := readPendingFile(t, path); strings.Contains(raw, "value") {
+		t.Fatalf("the queue file must hold no value: %s", raw)
+	}
+}
+
+func TestAnsweredRequestsAreBoundedAndNeedACardAndAPlace(t *testing.T) {
+	control, _, _ := newPendingTestControl(t)
+	control.pendingMu.Lock()
+	control.rememberAnsweredLocked(pendingRequest{ID: "no-place"}, outcomeSaved)
+	control.rememberAnsweredLocked(pendingRequest{ID: "one-time", ToolCallID: "c", OneTime: true}, outcomeSaved)
+	control.rememberAnsweredLocked(pendingRequest{ID: "remove", ToolCallID: "c", Action: "remove"}, outcomeSaved)
+	for index := range answeredLimit + 1 {
+		control.rememberAnsweredLocked(pendingRequest{ID: strconv.Itoa(index), ToolCallID: "c"}, outcomeSaved)
+	}
+	control.pendingMu.Unlock()
+	answered := control.answeredSnapshot()
+	if len(answered) != answeredLimit || answered[0].RequestID != "1" {
+		t.Fatalf("kept %d, first %q", len(answered), answered[0].RequestID)
+	}
 }

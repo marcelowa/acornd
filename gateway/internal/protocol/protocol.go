@@ -186,6 +186,8 @@ type SecretEvent struct {
 	Kind           string `json:"kind"`
 	RequestID      string `json:"requestId"`
 	ConversationID string `json:"conversationId,omitempty"`
+	// ToolCallID is the model's tool call that asked, which is where the transcript shows the card.
+	ToolCallID string `json:"toolCallId,omitempty"`
 	// Action is "request" or "remove"; omitted means "request".
 	Action      string   `json:"action,omitempty"`
 	Name        string   `json:"name,omitempty"`
@@ -242,6 +244,7 @@ type Frame struct {
 	// A tool's secret request: the worker asks; the gateway answers with a command.
 	// Action is "request" or "remove"; omitted means "request". OneTime is only meaningful
 	// with a request.
+	ToolCallID   string        `json:"toolCallId,omitempty"`
 	Action       string        `json:"action,omitempty"`
 	OneTime      bool          `json:"oneTime,omitempty"`
 	Name         string        `json:"name,omitempty"`

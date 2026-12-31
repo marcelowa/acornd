@@ -58,7 +58,7 @@ export function Composer({
 					ref={inputRef}
 					className="composer-in"
 					rows={3}
-					placeholder="Ask for a change, or paste a path…"
+					placeholder="Message"
 					value={text}
 					dir="auto"
 					onChange={(event) => onText(event.target.value)}

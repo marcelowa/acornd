@@ -244,12 +244,14 @@ type State struct {
 	Update UpdateSummary `json:"update"`
 	// Pending are this workspace's durable secret requests, metadata only. The state is
 	// complete: a returning or second client hydrates its cards from here.
-	Pending   []PendingSecret         `json:"pending,omitempty"`
-	Agents    []protocol.AgentSummary `json:"agents"`
-	Skills    []protocol.SkillSummary `json:"skills"`
-	Defaults  []protocol.LayerTrace   `json:"defaults"`
-	Providers []protocol.ProviderInfo `json:"providers"`
-	Seq       int64                   `json:"seq"`
+	Pending []PendingSecret `json:"pending,omitempty"`
+	// AnsweredSecrets are closed requests and how they ended, so their cards stay one line.
+	AnsweredSecrets []AnsweredSecret        `json:"answeredSecrets,omitempty"`
+	Agents          []protocol.AgentSummary `json:"agents"`
+	Skills          []protocol.SkillSummary `json:"skills"`
+	Defaults        []protocol.LayerTrace   `json:"defaults"`
+	Providers       []protocol.ProviderInfo `json:"providers"`
+	Seq             int64                   `json:"seq"`
 }
 
 // workerConn is what control needs from a harness process: the commands it sends, the frames it is
@@ -357,6 +359,7 @@ type Control struct {
 	pendingMu            sync.Mutex
 	pendingRequests      map[string]*pendingRequest
 	pendingContinuations map[string]*pendingContinuation
+	answeredSecrets      []AnsweredSecret
 	pendingLoadErr       error
 	// dispatching and dispatchAgain, under pendingMu, keep one continuation dispatcher at a time.
 	dispatching   bool
@@ -597,6 +600,7 @@ type stateParts struct {
 	fallback   Defaults
 	origins    DefaultOrigins
 	pending    []PendingSecret
+	answered   []AnsweredSecret
 }
 
 func (c *Control) stateParts(caller Caller, conversationID string) stateParts {
@@ -615,6 +619,7 @@ func (c *Control) stateParts(caller Caller, conversationID string) stateParts {
 		fallback:   fallback,
 		origins:    origins,
 		pending:    c.pendingSnapshot(),
+		answered:   c.answeredSnapshot(),
 	}
 }
 
@@ -670,11 +675,12 @@ func (c *Control) stateLocked(caller Caller, parts stateParts) State {
 			Thinking: c.install.Thinking,
 			Agent:    c.install.Agent,
 		},
-		WorkerUp:    c.workerUp,
-		WorkerError: c.workerError,
-		Sandbox:     c.sandbox,
-		Update:      c.updateSummary(),
-		Pending:     parts.pending,
+		WorkerUp:        c.workerUp,
+		WorkerError:     c.workerError,
+		Sandbox:         c.sandbox,
+		Update:          c.updateSummary(),
+		Pending:         parts.pending,
+		AnsweredSecrets: parts.answered,
 		Inherited: Inherited{
 			Model:    c.bindings[active].Provider == "",
 			Thinking: c.bindings[active].ThinkingLevel == "",

@@ -44,8 +44,12 @@ import {
 } from "./navigationState";
 import { runFinishedNotice, queuedSecretIds } from "./notifications";
 import {
+	type AnsweredSecret,
 	answerableSecret,
+	answeredFrom,
 	applySecretEvent,
+	mergeAnsweredSecrets,
+	parseAnsweredSecrets,
 	hydratePendingSecrets,
 	parsePendingSecrets,
 } from "./pendingSecrets";
@@ -181,6 +185,8 @@ export interface WorkspaceStateView {
 	updateSummary?: UpdateSummaryView | undefined;
 	/** The workspace's durable pending secret requests. */
 	pending: WireSecretEvent[];
+	/** Closed requests, so their cards stay one line. */
+	answeredSecrets: AnsweredSecret[];
 	/** The install's admin role, which is not a room role. */
 	admin: boolean;
 }
@@ -512,6 +518,7 @@ export function parseWorkspaceState(raw: unknown, fallbackName: string): Workspa
 		runElapsedMs,
 		updateSummary: parseUpdateSummary(record.update),
 		pending: parsePendingSecrets(record.pending),
+		answeredSecrets: parseAnsweredSecrets(record.answeredSecrets),
 		admin: booleanOf(record.admin) ?? true,
 	};
 }
@@ -1416,6 +1423,14 @@ export interface GatewayConsoleData {
 	commands: SlashCommand[];
 	/** The open conversation's requests the card can answer. */
 	secretRequests: WireSecretEvent[];
+	/** The open conversation's closed requests. */
+	answeredSecrets: AnsweredSecret[];
+	/** The card a person chose from the list, until the transcript has shown it. */
+	secretJump: string | undefined;
+	jumpToSecret(requestId: string): void;
+	clearSecretJump(): void;
+	/** Typed, unsaved secret values by request id. Never written anywhere. */
+	secretTyped: Map<string, string>;
 	/** Every pending request in the workspace, for the list and the badges. */
 	pendingSecrets: WireSecretEvent[];
 	/** Whether the caller is the install's admin, who alone may save a global secret. */
@@ -1544,7 +1559,11 @@ export function useGatewayConsoleData(
 	const [secretStore, setSecretStore] = useState<{
 		workspace: string;
 		items: WireSecretEvent[];
-	}>({ workspace: "", items: [] });
+		answered: AnsweredSecret[];
+	}>({ workspace: "", items: [], answered: [] });
+	const [secretJump, setSecretJump] = useState<string | undefined>(undefined);
+	const clearSecretJump = useCallback(() => setSecretJump(undefined), []);
+	const [secretTyped] = useState(() => new Map<string, string>());
 	const [secretAdmin, setSecretAdmin] = useState(true);
 	const pendingSecrets = useMemo(
 		() => (secretStore.workspace === workspaceName ? secretStore.items : []),
@@ -1642,15 +1661,25 @@ export function useGatewayConsoleData(
 				...secret,
 				conversationId: secret.conversationId ?? streamConversation,
 			};
-			setSecretStore((current) => ({
-				workspace: workspaceKey,
-				items: applySecretEvent(
-					current.workspace === workspaceKey ? current.items : [],
-					event,
-				),
-			}));
+			if (event.kind !== "request") secretTyped.delete(event.requestId);
+			setSecretStore((current) => {
+				const same = current.workspace === workspaceKey;
+				const items = same ? current.items : [];
+				const closed =
+					event.kind === "resolved" || event.kind === "cancelled"
+						? answeredFrom(
+								items.find((item) => item.requestId === event.requestId),
+								event.kind === "resolved" ? "saved" : "cancelled",
+							)
+						: [];
+				return {
+					workspace: workspaceKey,
+					items: applySecretEvent(items, event),
+					answered: mergeAnsweredSecrets(same ? current.answered : [], closed),
+				};
+			});
 		},
-		[],
+		[secretTyped],
 	);
 
 	const setComposerTextNow = useCallback((value: string): void => {
@@ -1893,6 +1922,10 @@ export function useGatewayConsoleData(
 					current.workspace === wsName ? current.items : [],
 					parsed.pending,
 				),
+				answered: mergeAnsweredSecrets(
+					current.workspace === wsName ? current.answered : [],
+					parsed.answeredSecrets,
+				),
 			}));
 			const activeRun = pendingRunRef.current;
 			if (activeRun !== null && activeRun.workspace === wsName) {
@@ -2121,7 +2154,8 @@ export function useGatewayConsoleData(
 		cancellingRef.current.clear();
 		setMarksByConversation({});
 		sentMarksRef.current.clear();
-		setSecretStore({ workspace: "", items: [] });
+		setSecretStore({ workspace: "", items: [], answered: [] });
+		secretTyped.clear();
 		setHasEarlier(false);
 		hasEarlierRef.current = false;
 		cursorRef.current = undefined;
@@ -2130,7 +2164,7 @@ export function useGatewayConsoleData(
 		setTranscriptError(null);
 		setConversationError(null);
 		setStreamState("idle");
-	}, [enabled, gatewayId, setAttachmentsNow]);
+	}, [enabled, gatewayId, setAttachmentsNow, secretTyped]);
 
 	useEffect(() => {
 		if (!enabled) return;
@@ -2947,6 +2981,14 @@ export function useGatewayConsoleData(
 		(id: string) => {
 			const ws = workspaceName;
 			const key = `${ws}\u0000${id}`;
+			setSecretJump(undefined);
+			// Choosing the open conversation again must keep what is on screen: its stream does
+			// not reconnect, so a cleared transcript would stay empty.
+			const current = selectionRef.current;
+			if (current?.workspace === ws && current.conversation === id) {
+				setConversationError(null);
+				return;
+			}
 			const requestId = ++conversationRequestRef.current;
 			keyRef.current = key;
 			selectionRef.current = { workspace: ws, conversation: id };
@@ -3486,12 +3528,23 @@ export function useGatewayConsoleData(
 		return conversation;
 	}, []);
 
-	const dropSecret = useCallback((requestId: string): void => {
-		setSecretStore((current) => ({
-			...current,
-			items: current.items.filter((item) => item.requestId !== requestId),
-		}));
-	}, []);
+	const dropSecret = useCallback(
+		(requestId: string, outcome: "saved" | "cancelled"): void => {
+			secretTyped.delete(requestId);
+			setSecretStore((current) => ({
+				...current,
+				items: current.items.filter((item) => item.requestId !== requestId),
+				answered: mergeAnsweredSecrets(
+					current.answered,
+					answeredFrom(
+						current.items.find((item) => item.requestId === requestId),
+						outcome,
+					),
+				),
+			}));
+		},
+		[secretTyped],
+	);
 
 	const answerSecret = useCallback(
 		async (requestId: string, input: SecretAnswerInput): Promise<void> => {
@@ -3501,7 +3554,7 @@ export function useGatewayConsoleData(
 				requestId,
 				input,
 			);
-			dropSecret(requestId);
+			dropSecret(requestId, "saved");
 		},
 		[secretTarget, dropSecret],
 	);
@@ -3513,7 +3566,7 @@ export function useGatewayConsoleData(
 				secretTarget(requestId),
 				requestId,
 			);
-			dropSecret(requestId);
+			dropSecret(requestId, "cancelled");
 		},
 		[secretTarget, dropSecret],
 	);
@@ -3524,6 +3577,15 @@ export function useGatewayConsoleData(
 				(item) => item.conversationId === selectedConversationId && answerableSecret(item),
 			),
 		[pendingSecrets, selectedConversationId],
+	);
+	const answeredSecrets = useMemo(
+		() =>
+			secretStore.workspace === workspaceName
+				? secretStore.answered.filter(
+						(item) => item.conversationId === selectedConversationId,
+					)
+				: [],
+		[secretStore, workspaceName, selectedConversationId],
 	);
 
 	const workspaceTitle = workspace?.title ?? workspaceName;
@@ -3640,6 +3702,11 @@ export function useGatewayConsoleData(
 		pins,
 		commands: slashCommands,
 		secretRequests,
+		answeredSecrets,
+		secretJump,
+		jumpToSecret: setSecretJump,
+		clearSecretJump,
+		secretTyped,
 		pendingSecrets,
 		secretAdmin,
 		substitutes,

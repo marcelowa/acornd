@@ -380,6 +380,12 @@ is already waiting on keeps one card.
 card's queued state. A stored-secret request now waits for a person and starts a new turn when it
 is answered.
 
+**Built after that:** the card moved from a dialog into the transcript, where the agent asked. The
+worker sends the tool call's id with the request; control stores it with the pending record and,
+once answered or cancelled, keeps the id, name and outcome (never the value) in the same file, the
+newest 200, so the card stays one line. A dialog was the alternative: it covered the conversation
+the person needed to read and blocked the message box.
+
 **Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
 the approved-remove flow.
 

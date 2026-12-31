@@ -267,6 +267,7 @@ const frameShapes = {
 		type: "required",
 		id: "required",
 		conversationId: "required",
+		toolCallId: "optional",
 		action: "optional",
 		oneTime: "optional",
 		name: "required",

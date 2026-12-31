@@ -529,16 +529,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 													</Button>
 												</div>
 											</div>
-											{method === "passkey" ? (
-												<div
-													className="dim"
-													style={{ fontSize: 12.5 }}
-													data-testid="gateway-passkey-note"
-												>
-													Opens this gateway in your browser to sign in
-													with a passkey. Password also works there.
-												</div>
-											) : method === "password" ? (
+											{method === "password" ? (
 												<>
 													<label className="gw-field">
 														<span className="field-label">Email</span>
@@ -756,7 +747,7 @@ export function Gateways({ touchTargets = false }: { touchTargets?: boolean | un
 										<>
 											<div className="frow">
 												<span className="field-label">Token</span>
-												<Tag tone="ok">stored in Keychain</Tag>
+												<Tag tone="ok">saved</Tag>
 												<Button
 													className="btn-sm"
 													onClick={toggleReplaceToken}

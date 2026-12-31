@@ -584,7 +584,7 @@ function SecretEditor({
 				? "Every workspace may use it. Keep it specific: a global value is available everywhere."
 				: `Only ${workspace} may use it.`;
 	const delivery = substitutes
-		? "The value stays on the host and is substituted only for the hosts and locations you choose. A secret with no hosts cannot be delivered on this engine."
+		? "A secret with no hosts cannot be delivered on this engine."
 		: "This engine puts the value in the sandbox environment, where a command can read it.";
 
 	return (
@@ -627,8 +627,7 @@ function SecretEditor({
 								data-testid="secret-name"
 							/>
 							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-								The environment variable a command uses. Uppercase letters, digits,
-								and underscores.
+								Uppercase letters, digits, and underscores.
 							</div>
 						</div>
 					</div>
@@ -659,7 +658,6 @@ function SecretEditor({
 					inputSize="sm"
 					dir="ltr"
 					value={value}
-					placeholder="the value is never shown again"
 					aria-label="Secret value"
 					onChange={(event) => setValue(event.target.value)}
 					disabled={busy}
@@ -781,9 +779,6 @@ function SecretEditor({
 										disabled={busy}
 										data-testid="secret-format"
 									/>
-									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-										Suggestion only; never enforced.
-									</div>
 								</div>
 							</div>
 						</>
@@ -816,10 +811,6 @@ function SecretEditor({
 								>
 									keep out
 								</button>
-							</div>
-							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-								Only matters on an engine that puts the value in the sandbox; a
-								proxy never puts the value in the sandbox.
 							</div>
 						</div>
 					</div>
