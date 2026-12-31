@@ -912,7 +912,7 @@ func TestTokenProofPassesSensitiveActionsWithoutStepUp(t *testing.T) {
 func TestWrongPasswordLimitAndGrowingPause(t *testing.T) {
 	c := newConsole(t)
 	c.claim(t, testPassword)
-	for attempt := 0; attempt < limitWrongPassword; attempt++ {
+	for attempt := range limitWrongPassword {
 		recorder := c.login(t, "marcelo@example.com", "wrong password value")
 		if recorder.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d = %d, want 401", attempt+1, recorder.Code)
@@ -933,7 +933,7 @@ func TestWrongPasswordLimitAndGrowingPause(t *testing.T) {
 	}
 	// A successful login clears the account's failure bucket, so the next round starts again at
 	// the base pause. A second round with no success in between grows.
-	for attempt := 0; attempt < limitWrongPassword; attempt++ {
+	for attempt := range limitWrongPassword {
 		if recorder := c.login(t, "marcelo@example.com", "wrong password value"); recorder.Code != http.StatusUnauthorized {
 			t.Fatalf("round two attempt %d = %d, want 401", attempt+1, recorder.Code)
 		}
@@ -955,7 +955,7 @@ func TestWrongPasswordLimitAndGrowingPause(t *testing.T) {
 	}
 	c.advance(time.Duration(secondSeconds)*time.Second + time.Second)
 	// Now two failure rounds without a success: the second pause doubles.
-	for attempt := 0; attempt < limitWrongPassword; attempt++ {
+	for attempt := range limitWrongPassword {
 		if recorder := c.login(t, "marcelo@example.com", "wrong password value"); recorder.Code != http.StatusUnauthorized {
 			t.Fatalf("round three attempt %d = %d, want 401", attempt+1, recorder.Code)
 		}
@@ -981,7 +981,7 @@ func TestLoginRequestAndAddressFailureLimits(t *testing.T) {
 	c := newConsole(t)
 	c.claim(t, testPassword)
 	// The per-address failed login limit: 20 wrong tokens then 429.
-	for attempt := 0; attempt < limitFailedLogin; attempt++ {
+	for attempt := range limitFailedLogin {
 		recorder := c.do(t, http.MethodPost, "/api/session/token", jsonBody(t, map[string]any{"secret": "wrong"}))
 		if recorder.Code != http.StatusUnauthorized {
 			t.Fatalf("failed token %d = %d, want 401", attempt+1, recorder.Code)
@@ -993,7 +993,7 @@ func TestLoginRequestAndAddressFailureLimits(t *testing.T) {
 	// A different client address has its own bucket, and draining the first address's feed
 	// eventually hits the 60-request login limit.
 	c.advance(15*time.Minute + time.Second)
-	for attempt := 0; attempt < limitLoginRequests; attempt++ {
+	for attempt := range limitLoginRequests {
 		recorder := c.do(t, http.MethodPost, "/api/session/token", jsonBody(t, map[string]any{"secret": c.token}))
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("login %d = %d %s", attempt+1, recorder.Code, recorder.Body.String())
@@ -1007,7 +1007,7 @@ func TestLoginRequestAndAddressFailureLimits(t *testing.T) {
 
 func TestSetupCodeAndRedemptionLimits(t *testing.T) {
 	c := newConsole(t)
-	for attempt := 0; attempt < limitWrongCode; attempt++ {
+	for attempt := range limitWrongCode {
 		recorder := c.do(t, http.MethodPost, "/api/setup/claim", jsonBody(t, map[string]any{
 			"code": "AAAA-AAAA", "email": "marcelo@example.com", "password": testPassword,
 		}))
@@ -1024,7 +1024,7 @@ func TestSetupCodeAndRedemptionLimits(t *testing.T) {
 	// After the pause, a fresh install's redemption requests are capped at 10 even with the right code.
 	c.advance(15*time.Minute + time.Second)
 	second := newConsole(t)
-	for attempt := 0; attempt < limitLinkRedemption; attempt++ {
+	for attempt := range limitLinkRedemption {
 		recorder := second.do(t, http.MethodPost, "/api/setup/claim", jsonBody(t, map[string]any{
 			"code": second.code, "email": "marcelo@example.com", "password": "short",
 		}))

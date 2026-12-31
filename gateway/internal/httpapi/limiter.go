@@ -83,10 +83,7 @@ func (l *limiter) allowRequest(key string, limit int, window time.Duration) (boo
 		b.count = 0
 	}
 	if b.count >= limit {
-		retry := b.windowStart.Add(window).Sub(now)
-		if retry < 0 {
-			retry = 0
-		}
+		retry := max(b.windowStart.Add(window).Sub(now), 0)
 		return false, retry
 	}
 	b.count++
@@ -148,10 +145,7 @@ func failurePause(strikes int, window time.Duration) time.Duration {
 	if strikes < 1 {
 		strikes = 1
 	}
-	shift := strikes - 1
-	if shift > 7 {
-		shift = 7
-	}
+	shift := min(strikes-1, 7)
 	pause := window * time.Duration(1<<shift)
 	if pause <= 0 || pause > maxFailurePause {
 		return maxFailurePause
@@ -212,10 +206,7 @@ func (s *Server) remoteAccessConfigured() bool {
 // refuseTooMany writes the 429 every temporary pause shares: Retry-After in whole seconds, never a
 // permanent refusal.
 func (s *Server) refuseTooMany(w http.ResponseWriter, wait time.Duration) {
-	seconds := int(math.Ceil(wait.Seconds()))
-	if seconds < 1 {
-		seconds = 1
-	}
+	seconds := max(int(math.Ceil(wait.Seconds())), 1)
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, "too many attempts: try again in "+strconv.Itoa(seconds)+" seconds", http.StatusTooManyRequests)

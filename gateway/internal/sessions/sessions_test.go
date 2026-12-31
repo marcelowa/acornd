@@ -653,13 +653,11 @@ func TestConcurrentCreatesStayWithinTheCap(t *testing.T) {
 	start := make(chan struct{})
 	errs := make(chan error, workers)
 	for range workers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			<-start
 			_, _, err := store.Create("ana@example.com", ClientWeb, "Browser")
 			errs <- err
-		}()
+		})
 	}
 	close(start)
 	wait.Wait()

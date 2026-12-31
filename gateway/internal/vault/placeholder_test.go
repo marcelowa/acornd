@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-func textPointer(value string) *string { return &value }
-
 func TestOldVersionOneFileLoadsWithDefaultPlaceholder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
 	old := `{
@@ -79,8 +77,8 @@ func TestPlaceholderAndFormatRoundTripAndPointerSemantics(t *testing.T) {
 	store, _ := openTemp(t)
 	created := mustUpsert(t, store, Upsert{
 		Name: "ACCOUNT", Description: "d", Scope: Global, Value: "real-value",
-		Placeholder: textPointer("123456789"),
-		Format:      textPointer("  9-digit ID number  "),
+		Placeholder: new("123456789"),
+		Format:      new("  9-digit ID number  "),
 	})
 	if created.Placeholder != "123456789" || created.Format != "9-digit ID number" {
 		t.Fatalf("created metadata = %+v", created)
@@ -102,14 +100,14 @@ func TestPlaceholderAndFormatRoundTripAndPointerSemantics(t *testing.T) {
 	}
 	// An explicit empty format clears only the hint.
 	clearedFormat := mustUpsert(t, store, Upsert{
-		Name: "ACCOUNT", Scope: Global, Format: textPointer(""),
+		Name: "ACCOUNT", Scope: Global, Format: new(""),
 	})
 	if clearedFormat.Placeholder != "123456789" || clearedFormat.Format != "" {
 		t.Errorf("format clear = %+v", clearedFormat)
 	}
 	// An explicit empty placeholder clears to the default literal.
 	clearedPlaceholder := mustUpsert(t, store, Upsert{
-		Name: "ACCOUNT", Scope: Global, Placeholder: textPointer(""),
+		Name: "ACCOUNT", Scope: Global, Placeholder: new(""),
 	})
 	if clearedPlaceholder.Placeholder != "$MSB_ACCOUNT" || clearedPlaceholder.Format != "" {
 		t.Errorf("placeholder clear = %+v", clearedPlaceholder)
@@ -150,7 +148,7 @@ func TestPlaceholderValidation(t *testing.T) {
 			local, _ := openTemp(t)
 			_, err := local.Upsert(Upsert{
 				Name: "TOKEN", Description: "d", Scope: Global, Value: "v",
-				Placeholder: textPointer(placeholder),
+				Placeholder: new(placeholder),
 			})
 			if err != nil {
 				t.Errorf("placeholder %q should be accepted: %v", placeholder, err)
@@ -167,7 +165,7 @@ func TestPlaceholderValidation(t *testing.T) {
 			local, _ := openTemp(t)
 			_, err := local.Upsert(Upsert{
 				Name: "TOKEN", Description: "d", Scope: Global, Value: "v",
-				Placeholder: textPointer(placeholder),
+				Placeholder: new(placeholder),
 			})
 			if err == nil {
 				t.Fatalf("placeholder %q should be refused", placeholder)
@@ -184,16 +182,16 @@ func TestFormatHintValidationAndNonEnforcement(t *testing.T) {
 	atLimit := strings.Repeat("f", maxFormatBytes)
 	meta := mustUpsert(t, store, Upsert{
 		Name: "TOKEN", Description: "d", Scope: Global, Value: "v",
-		Placeholder: textPointer("1"), // format says nine digits; hints are never enforced
-		Format:      textPointer(atLimit),
+		Placeholder: new("1"), // format says nine digits; hints are never enforced
+		Format:      new(atLimit),
 	})
 	if meta.Placeholder != "1" || meta.Format != atLimit {
 		t.Errorf("format at limit = %+v", meta)
 	}
 	cases := []*string{
-		textPointer(strings.Repeat("f", maxFormatBytes+1)),
-		textPointer("a\x00b"), textPointer("a\nb"), textPointer("a\rb"),
-		textPointer(string([]byte{0xff})),
+		new(strings.Repeat("f", maxFormatBytes+1)),
+		new("a\x00b"), new("a\nb"), new("a\rb"),
+		new(string([]byte{0xff})),
 	}
 	for _, format := range cases {
 		if _, err := store.Upsert(Upsert{
@@ -204,7 +202,7 @@ func TestFormatHintValidationAndNonEnforcement(t *testing.T) {
 	}
 	// Format-only update changes metadata, never the value or placeholder.
 	updated := mustUpsert(t, store, Upsert{
-		Name: "TOKEN", Scope: Global, Format: textPointer("  another hint  "),
+		Name: "TOKEN", Scope: Global, Format: new("  another hint  "),
 	})
 	if updated.Format != "another hint" || updated.Placeholder != "1" {
 		t.Errorf("format update = %+v", updated)
@@ -222,9 +220,9 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 	t.Run("duplicate", func(t *testing.T) {
 		store, _ := openTemp(t)
 		mustUpsert(t, store, Upsert{Name: "FIRST", Description: "d", Scope: Global, Value: "v1",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		_, err := store.Upsert(Upsert{Name: "SECOND", Description: "d", Scope: Global, Value: "v2",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		if err == nil || !strings.Contains(err.Error(), "FIRST") || !strings.Contains(err.Error(), "SECOND") {
 			t.Fatalf("duplicate should name both secrets, got %v", err)
 		}
@@ -233,9 +231,9 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		for _, pair := range [][2]string{{"12345", "234"}, {"234", "12345"}} {
 			store, _ := openTemp(t)
 			mustUpsert(t, store, Upsert{Name: "FIRST", Description: "d", Scope: Global, Value: "v1",
-				Placeholder: textPointer(pair[0])})
+				Placeholder: new(pair[0])})
 			_, err := store.Upsert(Upsert{Name: "SECOND", Description: "d", Scope: Global, Value: "v2",
-				Placeholder: textPointer(pair[1])})
+				Placeholder: new(pair[1])})
 			if err == nil || !strings.Contains(err.Error(), "FIRST") || !strings.Contains(err.Error(), "SECOND") {
 				t.Errorf("%v should conflict and name both, got %v", pair, err)
 			}
@@ -245,9 +243,9 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		store, _ := openTemp(t)
 		one, two := t.TempDir(), t.TempDir()
 		mustUpsert(t, store, Upsert{Name: "FIRST", Description: "d", Scope: Workspace, Workspace: one, Value: "v1",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		if _, err := store.Upsert(Upsert{Name: "SECOND", Description: "d", Scope: Workspace, Workspace: two, Value: "v2",
-			Placeholder: textPointer("123456789")}); err != nil {
+			Placeholder: new("123456789")}); err != nil {
 			t.Fatalf("different workspaces may share a placeholder: %v", err)
 		}
 	})
@@ -255,9 +253,9 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		store, _ := openTemp(t)
 		workspace := t.TempDir()
 		mustUpsert(t, store, Upsert{Name: "FIRST", Description: "d", Scope: Workspace, Workspace: workspace, Value: "v1",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		if _, err := store.Upsert(Upsert{Name: "SECOND", Description: "d", Scope: Workspace, Workspace: workspace, Value: "v2",
-			Placeholder: textPointer("123456789")}); err == nil {
+			Placeholder: new("123456789")}); err == nil {
 			t.Fatal("same workspace duplicate should be refused")
 		}
 	})
@@ -272,16 +270,16 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		store, _ := openTemp(t)
 		workspace := t.TempDir()
 		mustUpsert(t, store, Upsert{Name: "OWN", Description: "d", Scope: Workspace, Workspace: workspace, Value: "v1",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		if _, err := store.Upsert(Upsert{Name: "GLOBAL", Description: "d", Scope: Global, Value: "v2",
-			Placeholder: textPointer("123456789")}); err == nil {
+			Placeholder: new("123456789")}); err == nil {
 			t.Fatal("global secret conflicting in a workspace should be refused")
 		}
 		// Updating the global secret to conflict is refused too, and leaves the old file value.
 		mustUpsert(t, store, Upsert{Name: "GLOBAL", Description: "d", Scope: Global, Value: "v3",
-			Placeholder: textPointer("999999999")})
+			Placeholder: new("999999999")})
 		if _, err := store.Upsert(Upsert{Name: "GLOBAL", Description: "d", Scope: Global,
-			Placeholder: textPointer("123456789")}); err == nil {
+			Placeholder: new("123456789")}); err == nil {
 			t.Fatal("global update conflicting in a workspace should be refused")
 		}
 		resolved, err := store.Resolve(workspace)
@@ -302,9 +300,9 @@ func TestPlaceholderConflictsAreRefusedInAnEffectiveSet(t *testing.T) {
 		store, _ := openTemp(t)
 		workspace := t.TempDir()
 		mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "v1",
-			Placeholder: textPointer("123456789")})
+			Placeholder: new("123456789")})
 		if _, err := store.Upsert(Upsert{Name: "TOKEN", Description: "d", Scope: Workspace, Workspace: workspace,
-			Value: "v2", Placeholder: textPointer("987654321")}); err != nil {
+			Value: "v2", Placeholder: new("987654321")}); err != nil {
 			t.Fatalf("overriding workspace entry should be valid: %v", err)
 		}
 		resolved, err := store.Resolve(workspace)
@@ -321,7 +319,7 @@ func TestPlaceholderCannotAppearInAnyEffectiveValue(t *testing.T) {
 	store, _ := openTemp(t)
 	if _, err := store.Upsert(Upsert{
 		Name: "TOKEN", Description: "d", Scope: Global, Value: "my-secret-123456789-value",
-		Placeholder: textPointer("123456789"),
+		Placeholder: new("123456789"),
 	}); err == nil {
 		t.Fatal("placeholder contained in its own value should be refused")
 	} else if strings.Contains(err.Error(), "my-secret-123456789-value") {
@@ -330,10 +328,10 @@ func TestPlaceholderCannotAppearInAnyEffectiveValue(t *testing.T) {
 
 	store, _ = openTemp(t)
 	mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "clean",
-		Placeholder: textPointer("123456789")})
+		Placeholder: new("123456789")})
 	if _, err := store.Upsert(Upsert{
 		Name: "OTHER", Description: "d", Scope: Global, Value: "contains-123456789-here",
-		Placeholder: textPointer("444444444"),
+		Placeholder: new("444444444"),
 	}); err == nil {
 		t.Fatal("placeholder contained in another secret's value should be refused")
 	} else if strings.Contains(err.Error(), "contains-123456789-here") {
@@ -344,7 +342,7 @@ func TestPlaceholderCannotAppearInAnyEffectiveValue(t *testing.T) {
 func TestRotateRefusesAValueContainingAnyEffectivePlaceholder(t *testing.T) {
 	store, _ := openTemp(t)
 	mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "old",
-		Placeholder: textPointer("123456789")})
+		Placeholder: new("123456789")})
 	if _, err := store.Rotate(Global, "", "TOKEN", "prefix-123456789-suffix"); err == nil {
 		t.Fatal("rotate introducing its own placeholder should be refused")
 	} else if strings.Contains(err.Error(), "prefix-123456789-suffix") {
@@ -361,7 +359,7 @@ func TestRotateRefusesAValueContainingAnyEffectivePlaceholder(t *testing.T) {
 	// A rotation into a workspace value that contains the workspace's placeholder is refused.
 	workspace := t.TempDir()
 	mustUpsert(t, store, Upsert{Name: "OWN", Description: "d", Scope: Workspace, Workspace: workspace,
-		Value: "clean", Placeholder: textPointer("777777777")})
+		Value: "clean", Placeholder: new("777777777")})
 	if _, err := store.Rotate(Workspace, workspace, "OWN", "xx777777777yy"); err == nil {
 		t.Fatal("workspace rotate introducing placeholder should be refused")
 	}
@@ -370,11 +368,11 @@ func TestRotateRefusesAValueContainingAnyEffectivePlaceholder(t *testing.T) {
 func TestErrorsNeverContainSecretValues(t *testing.T) {
 	store, _ := openTemp(t)
 	mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "value-one-secret",
-		Placeholder: textPointer("111111111")})
+		Placeholder: new("111111111")})
 	cases := []Upsert{
-		{Name: "OTHER", Description: "d", Scope: Global, Value: "value-two-secret", Placeholder: textPointer("111111111")},
-		{Name: "OTHER", Description: "d", Scope: Global, Value: "xx111111111yy", Placeholder: textPointer("222222222")},
-		{Name: "OTHER", Description: "d", Scope: Global, Value: "value-three-secret", Placeholder: textPointer("bad place")},
+		{Name: "OTHER", Description: "d", Scope: Global, Value: "value-two-secret", Placeholder: new("111111111")},
+		{Name: "OTHER", Description: "d", Scope: Global, Value: "xx111111111yy", Placeholder: new("222222222")},
+		{Name: "OTHER", Description: "d", Scope: Global, Value: "value-three-secret", Placeholder: new("bad place")},
 	}
 	for _, in := range cases {
 		_, err := store.Upsert(in)
@@ -392,13 +390,13 @@ func TestErrorsNeverContainSecretValues(t *testing.T) {
 func TestPreviewEntriesValidatesWithoutWriting(t *testing.T) {
 	store, path := openTemp(t)
 	mustUpsert(t, store, Upsert{Name: "TOKEN", Description: "d", Scope: Global, Value: "v",
-		Placeholder: textPointer("123456789")})
+		Placeholder: new("123456789")})
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.PreviewEntries(Upsert{
-		Name: "OTHER", Description: "d", Scope: Global, Value: "v2", Placeholder: textPointer("987654321"),
+		Name: "OTHER", Description: "d", Scope: Global, Value: "v2", Placeholder: new("987654321"),
 	}); err != nil {
 		t.Fatalf("valid preview: %v", err)
 	}
@@ -410,7 +408,7 @@ func TestPreviewEntriesValidatesWithoutWriting(t *testing.T) {
 		t.Error("preview wrote the store")
 	}
 	if _, err := store.PreviewEntries(Upsert{
-		Name: "OTHER", Description: "d", Scope: Global, Value: "v2", Placeholder: textPointer("123456789"),
+		Name: "OTHER", Description: "d", Scope: Global, Value: "v2", Placeholder: new("123456789"),
 	}); err == nil {
 		t.Error("invalid preview should be refused")
 	}
@@ -496,11 +494,11 @@ func TestWorkspaceListsAreSortedAndResolveIsSortedByName(t *testing.T) {
 func TestConflictingGlobalPlaceholdersAreReportedInNameOrder(t *testing.T) {
 	store, _ := openTemp(t)
 	mustUpsert(t, store, Upsert{Name: "ALPHA", Description: "d", Scope: Global, Value: "clean",
-		Placeholder: textPointer("111")})
+		Placeholder: new("111")})
 	mustUpsert(t, store, Upsert{Name: "BETA", Description: "d", Scope: Global, Value: "clean",
-		Placeholder: textPointer("222")})
+		Placeholder: new("222")})
 	_, err := store.Upsert(Upsert{Name: "ZETA", Description: "d", Scope: Global, Value: "clean",
-		Placeholder: textPointer("111222")})
+		Placeholder: new("111222")})
 	if err == nil || !strings.Contains(err.Error(), "ALPHA and ZETA") {
 		t.Fatalf("conflict should name ALPHA and ZETA in sorted order, got %v", err)
 	}
@@ -510,11 +508,11 @@ func TestGlobalConflictIsCheckedInEveryWorkspaceItReaches(t *testing.T) {
 	store, _ := openTemp(t)
 	reached, override := t.TempDir(), t.TempDir()
 	mustUpsert(t, store, Upsert{Name: "OWN", Description: "d", Scope: Workspace, Workspace: reached,
-		Value: "clean", Placeholder: textPointer("123456789")})
+		Value: "clean", Placeholder: new("123456789")})
 	mustUpsert(t, store, Upsert{Name: "GLOBAL", Description: "d", Scope: Workspace, Workspace: override,
-		Value: "clean", Placeholder: textPointer("987654321")})
+		Value: "clean", Placeholder: new("987654321")})
 	_, err := store.Upsert(Upsert{Name: "GLOBAL", Description: "d", Scope: Global,
-		Value: "clean", Placeholder: textPointer("123456789")})
+		Value: "clean", Placeholder: new("123456789")})
 	if err == nil || !strings.Contains(err.Error(), "OWN") || !strings.Contains(err.Error(), "GLOBAL") {
 		t.Fatalf("a global conflict in a workspace that does not override it should be refused, got %v", err)
 	}

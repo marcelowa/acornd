@@ -579,15 +579,13 @@ func TestDesktopHandoffConcurrentRedeemHasOneWinner(t *testing.T) {
 	var wg sync.WaitGroup
 	codes := make(chan int, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:7777/api/desktop/handoff/redeem", strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/json")
 			recorder := httptest.NewRecorder()
 			c.handler.ServeHTTP(recorder, request)
 			codes <- recorder.Code
-		}()
+		})
 	}
 	wg.Wait()
 	close(codes)

@@ -15,15 +15,12 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
-func stringPointer(value string) *string { return &value }
-func boolPointer(value bool) *bool       { return &value }
-
 func TestResolveSecretsCarriesSubstitutionPlaceholderAndFormat(t *testing.T) {
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "s3cret-value",
 		Hosts: &hosts, Substitution: &vault.Substitution{Query: true, Body: true},
-		Placeholder: stringPointer("123456789"), Format: stringPointer("9-digit ID number"),
+		Placeholder: new("123456789"), Format: new("9-digit ID number"),
 	})
 	control := controlWithVault(t, store)
 
@@ -163,13 +160,13 @@ func TestPendingPlaceholderChangeKeepsOldGrantUntilRestart(t *testing.T) {
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"),
+		Placeholder: new("111111111"),
 	})
 	control := controlWithVault(t, store)
 	t.Cleanup(control.Close)
 	oldResolved := control.resolveSecrets(sandbox.DeliverySubstitute)
 	control.setActiveSubstitutes(oldResolved.delivered)
-	control.recordSecretsWithKind(oldResolved.state, "", boolPointer(false), "")
+	control.recordSecretsWithKind(oldResolved.state, "", new(false), "")
 	if _, err := control.startSecretsProxy(sandbox.DeliverySubstitute, oldResolved.delivered); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +203,7 @@ func TestPendingPlaceholderChangeKeepsOldGrantUntilRestart(t *testing.T) {
 	// A format-only change touches no placeholder, so it needs no restart.
 	meta, err := store.Upsert(vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global,
-		Format: stringPointer("9-digit ID number"),
+		Format: new("9-digit ID number"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +221,7 @@ func TestPendingPlaceholderChangeKeepsOldGrantUntilRestart(t *testing.T) {
 
 	// A placeholder change is owed a worker restart; the proxy keeps serving the old literal.
 	if _, err := store.Upsert(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+		Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +243,7 @@ func TestPendingPlaceholderChangeKeepsOldGrantUntilRestart(t *testing.T) {
 
 	// Only after the worker starts with the new literal does the grant switch.
 	control.setActiveSubstitutes(changed.delivered)
-	control.recordSecretsWithKind(changed.state, "", boolPointer(false), "")
+	control.recordSecretsWithKind(changed.state, "", new(false), "")
 	active = control.activeSubstitutes()
 	if active["TOKEN"] != "222222222" {
 		t.Errorf("active placeholder after restart = %q", active["TOKEN"])
@@ -266,7 +263,7 @@ func TestFormatOnlyEngineChangeSkipsDriverAndDoesNotRestart(t *testing.T) {
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"), Format: stringPointer("old hint"),
+		Placeholder: new("111111111"), Format: new("old hint"),
 	})
 	control := controlWithVault(t, store)
 	control.opts.Sandbox = manager
@@ -275,7 +272,7 @@ func TestFormatOnlyEngineChangeSkipsDriverAndDoesNotRestart(t *testing.T) {
 	control.setActiveSubstitutes(oldResolved.delivered)
 
 	if _, err := store.Upsert(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Format: stringPointer("new hint"),
+		Name: "TOKEN", Scope: vault.Global, Format: new("new hint"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +299,7 @@ func TestEnvironmentEngineMetadataChangeDoesNotRestart(t *testing.T) {
 	}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v",
-		Format: stringPointer("old hint"), Placeholder: stringPointer("111111111"),
+		Format: new("old hint"), Placeholder: new("111111111"),
 	})
 	control := controlWithVault(t, store)
 	control.opts.Sandbox = manager
@@ -310,8 +307,8 @@ func TestEnvironmentEngineMetadataChangeDoesNotRestart(t *testing.T) {
 	control.setActiveEnv(oldResolved.delivered)
 
 	if _, err := store.Upsert(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Format: stringPointer("new hint"),
-		Placeholder: stringPointer("222222222"), Substitution: &vault.Substitution{Query: true},
+		Name: "TOKEN", Scope: vault.Global, Format: new("new hint"),
+		Placeholder: new("222222222"), Substitution: &vault.Substitution{Query: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +379,7 @@ func TestMicrosandboxPlaceholderChangePreflightRefusal(t *testing.T) {
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "s3cret-value-xyz",
-		Hosts: &hosts, Placeholder: stringPointer("111111111"),
+		Hosts: &hosts, Placeholder: new("111111111"),
 	})
 	driver := &fakeMicroDriver{
 		workspace: t.TempDir(), config: "old-config",
@@ -397,11 +394,11 @@ func TestMicrosandboxPlaceholderChangePreflightRefusal(t *testing.T) {
 	control.opts.Sandbox = manager
 	oldResolved := control.resolveSecrets(sandbox.DeliverySubstitute)
 	control.setActiveSubstitutes(oldResolved.delivered)
-	control.recordSecretsWithKind(oldResolved.state, "", boolPointer(false), "")
+	control.recordSecretsWithKind(oldResolved.state, "", new(false), "")
 	beforeGrants := grantsForActive(oldResolved.delivered, control.activeSubstitutes())
 
 	entries, err := store.PreviewEntries(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+		Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -410,8 +407,7 @@ func TestMicrosandboxPlaceholderChangePreflightRefusal(t *testing.T) {
 	if err == nil {
 		t.Fatal("unsupported placeholder change should be refused")
 	}
-	var refused SecretRefusedError
-	if !errors.As(err, &refused) {
+	if _, ok := errors.AsType[SecretRefusedError](err); !ok {
 		t.Fatalf("refusal type = %T %v, want SecretRefusedError", err, err)
 	}
 	if !strings.Contains(err.Error(), "cannot apply the placeholder change") {
@@ -453,13 +449,13 @@ func TestMicrosandboxWithoutPreflightSeamRefusesPlaceholderChange(t *testing.T) 
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"),
+		Placeholder: new("111111111"),
 	})
 	control := controlWithVault(t, store)
 	control.opts.Workspace.Path = driver.workspace
 	control.opts.Sandbox = manager
 	entries, err := store.PreviewEntries(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+		Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +482,7 @@ func TestSupportedMicrosandboxPlaceholderPathReportsSandboxRestartOrLive(t *test
 			hosts := []string{"api.example.com"}
 			store := vaultWith(t, vault.Upsert{
 				Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
-				Placeholder: stringPointer("111111111"),
+				Placeholder: new("111111111"),
 			})
 			control := controlWithVault(t, store)
 			control.opts.Workspace.Path = driver.workspace
@@ -496,7 +492,7 @@ func TestSupportedMicrosandboxPlaceholderPathReportsSandboxRestartOrLive(t *test
 			control.setAppliedSecrets(oldResolved.delivered)
 
 			entries, err := store.PreviewEntries(vault.Upsert{
-				Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+				Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -508,7 +504,7 @@ func TestSupportedMicrosandboxPlaceholderPathReportsSandboxRestartOrLive(t *test
 				t.Errorf("preflight calls = %d", driver.preflightCalls)
 			}
 			if _, err := store.Upsert(vault.Upsert{
-				Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+				Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -543,7 +539,7 @@ func TestHandleSecretRequestDefaultsAndExistingLookup(t *testing.T) {
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "stored desc", Value: "v",
 		Hosts: &hosts, Substitution: &vault.Substitution{Query: true, Body: true},
-		Placeholder: stringPointer("123456789"), Format: stringPointer("9-digit hint"),
+		Placeholder: new("123456789"), Format: new("9-digit hint"),
 	})
 	worker := newFakeWorker()
 	control := controlWithWorker(t, worker)
@@ -645,7 +641,7 @@ func TestAnswerSecretListAndResolveOutcomeMetadata(t *testing.T) {
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "s3cret-value",
 		Hosts: &hosts, Substitution: &vault.Substitution{Headers: true, Query: true},
-		Placeholder: stringPointer("123456789"), Format: stringPointer("hint"),
+		Placeholder: new("123456789"), Format: new("hint"),
 	})
 	worker := newFakeWorker()
 	control := controlWithWorker(t, worker)
@@ -725,7 +721,7 @@ func TestTwoWorkspacesGlobalPlaceholderChangeStaysIndependent(t *testing.T) {
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"),
+		Placeholder: new("111111111"),
 	})
 	first := controlWithVault(t, store)
 	second := controlWithVault(t, store)
@@ -735,11 +731,11 @@ func TestTwoWorkspacesGlobalPlaceholderChangeStaysIndependent(t *testing.T) {
 	oldSecond := second.resolveSecrets(sandbox.DeliverySubstitute)
 	first.setActiveSubstitutes(oldFirst.delivered)
 	second.setActiveSubstitutes(oldSecond.delivered)
-	first.recordSecretsWithKind(oldFirst.state, "", boolPointer(false), "")
-	second.recordSecretsWithKind(oldSecond.state, "", boolPointer(false), "")
+	first.recordSecretsWithKind(oldFirst.state, "", new(false), "")
+	second.recordSecretsWithKind(oldSecond.state, "", new(false), "")
 
 	if _, err := store.Upsert(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer("222222222"),
+		Name: "TOKEN", Scope: vault.Global, Placeholder: new("222222222"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +752,7 @@ func TestTwoWorkspacesGlobalPlaceholderChangeStaysIndependent(t *testing.T) {
 	}
 	// Restarting workspace one updates only its active placeholder and grants.
 	first.setActiveSubstitutes(newFirst.delivered)
-	first.recordSecretsWithKind(newFirst.state, "", boolPointer(false), "")
+	first.recordSecretsWithKind(newFirst.state, "", new(false), "")
 	if active := first.activeSubstitutes(); active["TOKEN"] != "222222222" {
 		t.Errorf("first active after restart = %+v", active)
 	}

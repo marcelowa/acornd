@@ -21,8 +21,6 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
-func stringPointer(value string) *string { return &value }
-
 func TestAnswerPointerSemanticsAndAllOffRefusal(t *testing.T) {
 	prompt := control.SecretPrompt{
 		Name: "TOKEN", Hosts: []string{"api.example.com"},
@@ -39,16 +37,16 @@ func TestAnswerPointerSemanticsAndAllOffRefusal(t *testing.T) {
 	if got := answerPlaceholder(prompt, secretAnswerBody{}); got == nil || *got != "123456789" {
 		t.Errorf("omitted placeholder fallback = %v", got)
 	}
-	if got := answerPlaceholder(prompt, secretAnswerBody{Placeholder: stringPointer("")}); got == nil || *got != "" {
+	if got := answerPlaceholder(prompt, secretAnswerBody{Placeholder: new("")}); got == nil || *got != "" {
 		t.Errorf("explicit empty placeholder should clear, got %v", got)
 	}
-	if got := answerPlaceholder(prompt, secretAnswerBody{Placeholder: stringPointer("987654321")}); got == nil || *got != "987654321" {
+	if got := answerPlaceholder(prompt, secretAnswerBody{Placeholder: new("987654321")}); got == nil || *got != "987654321" {
 		t.Errorf("supplied placeholder = %v", got)
 	}
 	if got := answerFormat(prompt, secretAnswerBody{}); got == nil || *got != "old hint" {
 		t.Errorf("omitted format fallback = %v", got)
 	}
-	if got := answerFormat(prompt, secretAnswerBody{Format: stringPointer("")}); got == nil || *got != "" {
+	if got := answerFormat(prompt, secretAnswerBody{Format: new("")}); got == nil || *got != "" {
 		t.Errorf("explicit empty format should clear, got %v", got)
 	}
 	noPrompt := control.SecretPrompt{Name: "TOKEN"}
@@ -270,7 +268,7 @@ func TestHTTPRefusesUnsupportedMicrosandboxPlaceholderChange(t *testing.T) {
 	if _, err := store.Upsert(vault.Upsert{
 		Name: "TOKEN", Scope: vault.Workspace, Workspace: workspacePath,
 		Description: "d", Value: "old-secret-value", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"),
+		Placeholder: new("111111111"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +424,7 @@ func newSecretAnswerFlow(t *testing.T) secretAnswerFlow {
 	if _, err := store.Upsert(vault.Upsert{
 		Name: "TOKEN", Scope: vault.Workspace, Workspace: workspacePath,
 		Description: "stored desc", Value: "stored-secret", Hosts: &hosts,
-		Placeholder: stringPointer("111111111"), Format: stringPointer("old hint"),
+		Placeholder: new("111111111"), Format: new("old hint"),
 	}); err != nil {
 		t.Fatal(err)
 	}

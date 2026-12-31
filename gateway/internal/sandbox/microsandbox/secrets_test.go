@@ -426,9 +426,8 @@ func TestPreflightPlaceholderChangeRefusesUnsupportedChangesWithoutSideEffects(t
 			if !sandbox.IsSecretRefusal(err) {
 				t.Fatalf("want a typed refusal, got %T %v", err, err)
 			}
-			var refusal sandbox.SecretRefusalError
-			if !errors.As(err, &refusal) {
-				t.Fatalf("errors.As did not find SecretRefusalError: %T", err)
+			if _, ok := errors.AsType[sandbox.SecretRefusalError](err); !ok {
+				t.Fatalf("errors.AsType did not find SecretRefusalError: %T", err)
 			}
 			if err.Error() != sandbox.SecretPlaceholderRefusal {
 				t.Errorf("refusal = %q, want %q", err.Error(), sandbox.SecretPlaceholderRefusal)
@@ -815,9 +814,8 @@ func TestSecretsChangedRefusesPlaceholderChangeWithoutTouchingAnything(t *testin
 			if !sandbox.IsSecretRefusal(err) {
 				t.Fatalf("want a typed refusal, got %T %v", err, err)
 			}
-			var refusal sandbox.SecretRefusalError
-			if !errors.As(err, &refusal) {
-				t.Fatalf("errors.As did not find SecretRefusalError: %T", err)
+			if _, ok := errors.AsType[sandbox.SecretRefusalError](err); !ok {
+				t.Fatalf("errors.AsType did not find SecretRefusalError: %T", err)
 			}
 			if err.Error() != sandbox.SecretPlaceholderRefusal {
 				t.Errorf("refusal = %q, want %q", err.Error(), sandbox.SecretPlaceholderRefusal)
