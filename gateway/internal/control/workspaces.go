@@ -862,6 +862,7 @@ func (w *Workspaces) open(ctx context.Context, name string, workspace Workspace)
 		StoragePath:    layout.Session(state),
 		SettingsPath:   layout.Settings(state),
 		DraftsPath:     layout.Drafts(state),
+		PendingPath:    layout.Pending(state),
 		Sandbox:        w.opts.Sandbox,
 		Sandboxes:      w.opts.Sandboxes,
 		SandboxProblem: w.opts.SandboxProblem,

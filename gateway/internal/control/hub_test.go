@@ -159,7 +159,7 @@ func TestHubCountsWatchersPerConversation(t *testing.T) {
 	if none.Initial != nil {
 		t.Error("a conversation with no view yet handed out an initial one")
 	}
-	if !hub.watching("a") || hub.watching("c") || !hub.attached() {
+	if !testHubWatching(hub, "a") || testHubWatching(hub, "c") || !hub.attached() {
 		t.Error("watching or attached disagree with the subscriptions")
 	}
 	if got := hub.watched(); !slices.Contains(got, "a") || !slices.Contains(got, "b") || len(got) != 2 {
@@ -300,21 +300,25 @@ func TestHubCountsWatchersPerMode(t *testing.T) {
 	if !watched || key.conversation != "a" || !key.pages || empty {
 		t.Fatalf("first paged release = %+v watched=%v empty=%v, want a paged watcher left", key, watched, empty)
 	}
-	if !hub.watching("a") || !hub.attached() {
+	if !testHubWatching(hub, "a") || !hub.attached() {
 		t.Error("the conversation should still be watched by legacy and the other paged client")
 	}
 	key, watched, empty = hub.release(secondPaged.ID)
 	if !watched || key.conversation != "a" || !key.pages || !empty {
 		t.Fatalf("last paged release = %+v watched=%v empty=%v, want paged empty", key, watched, empty)
 	}
-	if !hub.watching("a") {
+	if !testHubWatching(hub, "a") {
 		t.Error("releasing paged watchers detached the legacy watcher too")
 	}
 	key, watched, empty = hub.release(legacy.ID)
 	if !watched || key.conversation != "a" || key.pages || !empty {
 		t.Fatalf("legacy release = %+v watched=%v empty=%v, want legacy empty", key, watched, empty)
 	}
-	if hub.watching("a") || hub.attached() {
+	if testHubWatching(hub, "a") || hub.attached() {
 		t.Error("after both modes left, the conversation is still watched")
 	}
+}
+
+func testHubWatching(hub *updateHub, conversationID string) bool {
+	return slices.Contains(hub.watched(), conversationID)
 }

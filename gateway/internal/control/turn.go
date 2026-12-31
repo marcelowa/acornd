@@ -364,6 +364,7 @@ func (c *Control) onFrame(frame protocol.Frame) {
 				return
 			}
 			c.applyPendingSecretRestart(ctx)
+			c.dispatchPendingContinuations(ctx)
 			c.publish(protocol.Frame{Type: "state"})
 		}()
 	}

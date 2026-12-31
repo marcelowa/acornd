@@ -292,6 +292,18 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 			SecretsRestart: true, SecretsProblem: "locked",
 		},
 		Update: UpdateSummary{Current: "1.0.0", Latest: "1.1.0", Available: true, Failed: "x", RestartRequired: true},
+		Pending: []PendingSecret{{
+			RequestID: "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a10", ConversationID: "7", Action: "request",
+			Queued: true, Name: "GITHUB_TOKEN", Description: "for gh", Hosts: []string{"github.com"},
+			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
+			Placeholder:  "ph_123", Format: "9-digit ID number", Existing: true,
+		}, {
+			RequestID: "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a11", ConversationID: "7", Action: "request",
+			Queued: true, OneTime: true, Name: "ONE_TIME_CODE", Description: "one use",
+			Hosts:        []string{"api.example.com"},
+			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: false},
+			Placeholder:  "ph_456", Format: "6 digits",
+		}},
 		Agents: []protocol.AgentSummary{{
 			Name: "general", Description: "d", Source: "built-in", Layer: "global",
 			Resolved: protocol.ResolvedAgent{Name: "general", Skills: []string{}, Layers: []protocol.LayerTrace{}},

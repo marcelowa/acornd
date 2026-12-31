@@ -261,6 +261,46 @@
 		"failed": "x",
 		"restartRequired": true
 	},
+	"pending": [
+		{
+			"requestId": "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a10",
+			"conversationId": "7",
+			"action": "request",
+			"queued": true,
+			"name": "GITHUB_TOKEN",
+			"description": "for gh",
+			"hosts": [
+				"github.com"
+			],
+			"substitution": {
+				"headers": true,
+				"query": false,
+				"body": true
+			},
+			"placeholder": "ph_123",
+			"format": "9-digit ID number",
+			"existing": true
+		},
+		{
+			"requestId": "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a11",
+			"conversationId": "7",
+			"action": "request",
+			"queued": true,
+			"oneTime": true,
+			"name": "ONE_TIME_CODE",
+			"description": "one use",
+			"hosts": [
+				"api.example.com"
+			],
+			"substitution": {
+				"headers": true,
+				"query": false,
+				"body": false
+			},
+			"placeholder": "ph_456",
+			"format": "6 digits"
+		}
+	],
 	"agents": [
 		{
 			"name": "general",

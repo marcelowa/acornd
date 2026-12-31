@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 )
 
@@ -114,11 +116,17 @@ func (f *fakeWorker) asked() []protocol.Command {
 // controlWithWorker is a control whose harness is the fake, with no sandbox and no worker process.
 func controlWithWorker(t *testing.T, worker *fakeWorker) *Control {
 	t.Helper()
+	dataDir := t.TempDir()
+	state := layout.State(dataDir, "w")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	control := New(Options{
 		Workspace:    Workspace{Name: "w", Path: t.TempDir()},
-		DataDir:      t.TempDir(),
+		DataDir:      dataDir,
 		SettingsPath: t.TempDir() + "/settings.json",
 		Credentials:  t.TempDir() + "/credentials.json",
+		PendingPath:  layout.Pending(state),
 	})
 	control.worker = worker
 	control.workerUp = true
