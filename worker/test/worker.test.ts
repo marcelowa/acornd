@@ -85,6 +85,22 @@ async function start(beforeWrite: (frame: Frame) => void = () => undefined): Pro
 					],
 					reply: "EMPTY SECRET REFUSED",
 				},
+				{
+					match: "need a queued secret",
+					tools: [{ name: "secret", args: { action: "request", name: "QUEUE_TOKEN" } }],
+					// The tool terminates the round on a queued answer; this reply must never be reached.
+					reply: "QUEUED SECRET SHOULD NOT REPLY",
+				},
+				{
+					match: "need a one-time secret",
+					tools: [
+						{
+							name: "secret",
+							args: { action: "request", name: "ONE_TIME_TOKEN", one_time: true },
+						},
+					],
+					reply: "ONE TIME SECRET SHOULD NOT REPLY",
+				},
 			],
 		}),
 	);
@@ -630,6 +646,57 @@ describe("createWorker", () => {
 		expect(text).not.toContain("Saved to this workspace");
 		expect(text).not.toContain("will restart");
 		expect(text).not.toContain("recreate");
+	});
+
+	test("a queued answer stops the tool with no live outcome, and the run ends without a reply", async () => {
+		const own = await start();
+		const conversationId = await opened(own);
+		const asked = own.wait((frame) => frame.type === "secret_request");
+		await own.call({ type: "prompt", conversationId, text: "need a queued secret" });
+		const request = await asked;
+		if (request.type !== "secret_request") throw new Error("not a secret request");
+		expect(request.name).toBe("QUEUE_TOKEN");
+		expect(request.action).toBeUndefined();
+		expect(request.oneTime).toBeUndefined();
+		await own.call({
+			type: "secret_answer",
+			secretRequestId: request.id,
+			queued: true,
+		});
+		const text = await transcript(own, conversationId, "Queued QUEUE_TOKEN for the user.");
+		expect(text).toContain(
+			"Queued QUEUE_TOKEN for the user. Stop here; I will continue automatically when it is answered.",
+		);
+		expect(text).not.toContain("Saved");
+		expect(text).not.toContain("QUEUED SECRET SHOULD NOT REPLY");
+	});
+
+	test("a queued one-time request carries oneTime on the frame and its queued answer names it without a placeholder", async () => {
+		const own = await start();
+		const conversationId = await opened(own);
+		const asked = own.wait((frame) => frame.type === "secret_request");
+		await own.call({ type: "prompt", conversationId, text: "need a one-time secret" });
+		const request = await asked;
+		if (request.type !== "secret_request") throw new Error("not a secret request");
+		expect(request.name).toBe("ONE_TIME_TOKEN");
+		expect(request.oneTime).toBe(true);
+		await own.call({
+			type: "secret_answer",
+			secretRequestId: request.id,
+			queued: true,
+			oneTime: true,
+		});
+		const text = await transcript(
+			own,
+			conversationId,
+			"Queued the one-time request for ONE_TIME_TOKEN",
+		);
+		expect(text).toContain(
+			"Queued the one-time request for ONE_TIME_TOKEN for the user. Stop here; I will continue automatically when it is answered.",
+		);
+		expect(text).not.toContain("Saved");
+		expect(text).not.toContain("restart");
+		expect(text).not.toContain("ONE TIME SECRET SHOULD NOT REPLY");
 	});
 
 	test("an all-off substitution is refused as a tool result without emitting a request frame", async () => {

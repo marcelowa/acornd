@@ -340,6 +340,10 @@ export async function createWorker(options: WorkerOptions, deps: WorkerDeps): Pr
 		secret_answer: (command) =>
 			secrets.answer(command.secretRequestId, {
 				cancelled: command.cancelled === true,
+				// A queued acknowledgement: the live outcome has not happened yet, and arrives later
+				// as a fresh prompt to the conversation, not on this answer.
+				queued: command.queued === true,
+				oneTime: command.oneTime === true,
 				scope: command.secretScope,
 				restartRequired: command.restartRequired === true,
 				// The wire is a trust boundary: a restart kind this worker does not know is

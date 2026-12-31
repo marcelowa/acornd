@@ -19,6 +19,14 @@ interface PendingList {
 
 export interface SecretAnswer {
 	cancelled: boolean;
+	/**
+	 * The request was persisted to the durable pending queue; nothing else on this answer is
+	 * live yet (no scope, no restart, no one-time placeholder). The real outcome arrives later,
+	 * in a new prompt to this conversation, once the user answers.
+	 */
+	queued?: boolean | undefined;
+	/** This queued acknowledgement is for a one-time request. Only meaningful with `queued`. */
+	oneTime?: boolean | undefined;
 	scope?: "global" | "workspace" | undefined;
 	restartRequired?: boolean | undefined;
 	restartKind?: "worker" | "sandbox" | undefined;
@@ -67,8 +75,19 @@ export function formatList(answer: SecretListAnswer): string {
 	return lines.join("\n");
 }
 
-/** The `secret request` tool's answer. Exported so its wording is tested without a worker. */
-export function answerText(answer: SecretAnswer): string {
+/** The queued acknowledgement's own wording, split out so `answerText` stays simple. */
+function queuedText(answer: SecretAnswer, name: string): string {
+	const what = answer.oneTime === true ? `the one-time request for ${name}` : name;
+	return `Queued ${what} for the user. Stop here; I will continue automatically when it is answered.`;
+}
+
+/**
+ * The `secret request` tool's answer. Exported so its wording is tested without a worker.
+ * `name` is the request's own name: a queued acknowledgement carries no name of its own, since
+ * it is the tool that already knows what it asked for.
+ */
+export function answerText(answer: SecretAnswer, name: string): string {
+	if (answer.queued === true) return queuedText(answer, name);
 	if (answer.cancelled) {
 		const reason = answer.reason ? `: ${answer.reason}` : "";
 		const end = answer.reason?.endsWith(".") ? "" : ".";
@@ -126,6 +145,8 @@ interface SecretRequest {
 	substitution?: Substitution | undefined;
 	placeholder: string;
 	format: string;
+	/** A one-time value: never stored, single-use, delivered later as a literal placeholder. */
+	oneTime: boolean;
 }
 
 /** The requests in flight, writing their frames through `write`. */
@@ -161,6 +182,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				type: "secret_request",
 				id: requestId,
 				conversationId,
+				...(request.oneTime ? { oneTime: true } : {}),
 				name: request.name,
 				description: request.description,
 				hosts: [...request.hosts],
@@ -188,9 +210,15 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				defineTool({
 					name: "secret",
 					description:
-						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it in a card. Never ask the user to paste a secret as text.",
+						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it on a card; the request is queued until the user answers, so this call returns once it is queued and the turn ends, continuing automatically in a later message when they do. Set one_time to ask for a value that is never stored: used once, only available on a workspace that already has a running secrets proxy, and given as a literal placeholder in that later message, never here. Never ask the user to paste a secret as text.",
 					parameters: obj({
 						action: oneOf(["list", "request"]),
+						one_time: opt(
+							bool({
+								description:
+									"Ask for a one-time value instead of a stored secret. Only meaningful with action request; defaults to false.",
+							}),
+						),
 						name: opt(
 							str({
 								description:
@@ -286,6 +314,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 								],
 							};
 						}
+						const oneTime = args.one_time === true;
 						const answer = await askForSecret(conversationId, {
 							name: args.name,
 							description: args.description ?? "",
@@ -293,9 +322,13 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 							substitution,
 							placeholder: args.placeholder ?? "",
 							format: (args.format ?? "").trim(),
+							oneTime,
 						});
 						return {
-							output: [{ type: "text" as const, text: answerText(answer) }],
+							output: [
+								{ type: "text" as const, text: answerText(answer, args.name) },
+							],
+							...(answer.queued === true ? { control: { terminate: true } } : {}),
 						};
 					},
 				}),
