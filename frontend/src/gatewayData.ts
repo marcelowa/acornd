@@ -42,7 +42,7 @@ import {
 	rememberSession,
 	rememberWorkspaceForGateway,
 } from "./navigationState";
-import { runFinishedNotice } from "./notifications";
+import { runFinishedNotice, queuedSecretIds } from "./notifications";
 import {
 	answerableSecret,
 	applySecretEvent,
@@ -1564,7 +1564,13 @@ export function useGatewayConsoleData(
 	const runWatchRef = useRef(
 		new Map<
 			string,
-			{ running: boolean; runsFailed: number | undefined; startedAt: number | undefined }
+			{
+				running: boolean;
+				runsFailed: number | undefined;
+				startedAt: number | undefined;
+				/** The queued requests already waiting when the run started. */
+				secrets: ReadonlySet<string>;
+			}
 		>(),
 	);
 	const workspaceNameRef = useRef(workspaceName);
@@ -2832,11 +2838,13 @@ export function useGatewayConsoleData(
 		for (const conversation of conversations) {
 			const key = prefix + conversation.id;
 			const previous = watch.get(key);
+			const secrets = queuedSecretIds(pendingSecrets, conversation.id);
 			if (previous === undefined) {
 				watch.set(key, {
 					running: conversation.running,
 					runsFailed: conversation.runsFailed,
 					startedAt: conversation.running ? (startOf(conversation) ?? now) : undefined,
+					secrets,
 				});
 				continue;
 			}
@@ -2845,13 +2853,15 @@ export function useGatewayConsoleData(
 					running: true,
 					runsFailed: conversation.runsFailed,
 					startedAt: startOf(conversation) ?? now,
+					secrets,
 				});
 				continue;
 			}
 			if (previous.running && !conversation.running) {
 				const isSelected = conversation.id === selectedConversationId;
+				// A queued request has its own "Needs a secret" notification.
 				const hasSecretRequest = pendingSecrets.some(
-					(item) => item.conversationId === conversation.id,
+					(item) => item.conversationId === conversation.id && item.queued !== true,
 				);
 				const notice = runFinishedNotice({
 					workspace: workspaceName,
@@ -2868,7 +2878,10 @@ export function useGatewayConsoleData(
 					running: false,
 					runsFailed: conversation.runsFailed,
 					startedAt: undefined,
+					secrets,
 				});
+				// A run that ended by queuing a request is not announced a second time.
+				if ([...secrets].some((id) => !previous.secrets.has(id))) continue;
 				void desktopBridge()
 					.notifyRunFinished(notice)
 					.catch(() => undefined);
