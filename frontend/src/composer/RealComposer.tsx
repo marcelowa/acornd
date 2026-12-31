@@ -196,11 +196,7 @@ export function RealComposer({
 			: contextWindow !== undefined && contextWindow > 0
 				? `${Math.round((contextUsed / contextWindow) * 100)}%`
 				: contextText;
-	const noteText = pins.subagent
-		? "set by its creator"
-		: staleModel || staleAgent
-			? "not available here"
-			: "";
+	const noteText = !pins.subagent && (staleModel || staleAgent) ? "not available here" : "";
 	const draftLine =
 		(text !== "" || attachments.length > 0) && draftStamp !== undefined
 			? `draft · ${formatDraftStamp(draftStamp)}`
@@ -324,9 +320,7 @@ export function RealComposer({
 					ref={inputRef}
 					className="composer-in"
 					rows={3}
-					placeholder={
-						harnessDown ? "The harness is down" : "Ask for a change, or paste a path…"
-					}
+					placeholder={harnessDown ? "The harness is down" : "Message"}
 					value={text}
 					dir="auto"
 					onChange={(event) => onText(event.target.value)}

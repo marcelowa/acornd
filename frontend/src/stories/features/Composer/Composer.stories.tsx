@@ -490,7 +490,7 @@ export const BlockedNoModel: Story = {
 };
 
 export const Subagent: Story = {
-	name: "Subagent: Set by its creator, pickers disabled",
+	name: "Subagent: Pickers disabled",
 	parameters: fixtureParameters(
 		composerFixture({
 			mutateState: (state) => {
@@ -500,10 +500,6 @@ export const Subagent: Story = {
 	),
 	play: async () => {
 		await waitForConsole();
-		await waitForCondition(
-			() => noteText("set by its creator"),
-			"subagent note did not appear",
-		);
 		await waitForCondition(() => {
 			const chip =
 				document.querySelector('[data-testid="model-chip"]') ??

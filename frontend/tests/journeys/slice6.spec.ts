@@ -726,7 +726,6 @@ test("disables pickers for a subagent session", async ({ page }) => {
 	await expect(page.getByTestId("model-chip")).toBeDisabled();
 	await expect(page.getByTestId("effort-chip")).toBeDisabled();
 	await expect(page.getByTestId("agent-chip")).toBeDisabled();
-	await expect(page.locator(".composer-note")).toContainText("set by its creator");
 });
 
 test("keeps text on draft save errors and send failures", async ({ page }) => {
