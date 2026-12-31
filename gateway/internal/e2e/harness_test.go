@@ -58,6 +58,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	// A copy of this binary run by the watchdog tests needs no gateway built.
+	if os.Getenv(abandonEnv) != "" {
+		os.Exit(m.Run())
+	}
 	// The testing flags are parsed here because testing.Short is read below and panics before
 	// Parse; m.Run parses them again, which is the documented TestMain shape.
 	flag.Parse()
@@ -265,6 +269,8 @@ type system struct {
 	// exec gives the child one pipe for both. A survivor that still owns this inode after the
 	// whole process group has been killed is what was keeping Wait from seeing EOF.
 	pipeInode string
+	// release disarms this gateway's watchdog; nil for a fixture that started none.
+	release func()
 }
 
 // start boots the gateway against a scratch installation and stops it when the test ends.
@@ -457,10 +463,11 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 	// child the gateway starts without redirecting its own stdout/stderr away from what it
 	// inherited keeps a dup of the pipe's write end open after this pid is gone, and Wait
 	// blocks until every holder of that end has exited, not only the one SIGKILL named.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	release, err := startInOwnGroup(cmd, stopGrace)
+	if err != nil {
 		t.Fatalf("start gateway: %v", err)
 	}
+	s.release = release
 	s.cmd = cmd
 	s.pipeInode = pipeInode(cmd.Process.Pid, 1)
 	t.Cleanup(s.stop)
@@ -531,6 +538,14 @@ func (s *system) stop() {
 	}
 }
 
+// disarm stands the watchdog down once Wait has returned. A stop that failed leaves it armed, so
+// the group is killed once more when the test binary exits.
+func (s *system) disarm() {
+	if s.release != nil {
+		s.release()
+	}
+}
+
 // stopWithin is stop's mechanics with its two waits as arguments, so a test can shrink them to
 // milliseconds instead of spending the real grace period. It asks first, then kills the whole
 // process group the gateway leads (started with Setpgid: true) rather than only the one pid this
@@ -546,6 +561,7 @@ func (s *system) stopWithin(grace, killWait time.Duration) (ok bool, diagnosis s
 	}()
 	select {
 	case <-done:
+		s.disarm()
 		return true, ""
 	case <-time.After(grace):
 	}
@@ -562,6 +578,7 @@ func (s *system) stopWithin(grace, killWait time.Duration) (ok bool, diagnosis s
 	}
 	select {
 	case <-done:
+		s.disarm()
 		return true, ""
 	case <-time.After(killWait):
 		return false, fmt.Sprintf(
