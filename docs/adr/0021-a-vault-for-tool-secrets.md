@@ -407,7 +407,8 @@ registry workspace using microsandbox has the placeholders of the secrets its sa
 holds set through a small bun script (`worker/src/secret-placeholders.ts`) using the pinned Node
 SDK. Because that SDK needs cgo, the gateway does not link it. The script comes from the managed
 worker folder, the one `ACORND_WORKER` names, or the one under the install folder, never from the
-current directory. It receives only names and placeholder literals on stdin, never values, and
+current directory; a gateway started with `--worker` and no folder under the install needs
+`ACORND_WORKER`. It receives only names and placeholder literals on stdin, never values, and
 calls `modify` with `policy: "next_start"`. A running sandbox is stopped while its live config
 still holds an old literal. A sandbox that fails is logged and does not stop the gateway or the
 vault write: opening its workspace reconciles it with the vault again, and reports the problem

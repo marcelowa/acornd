@@ -1,6 +1,7 @@
 package microsandbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -363,6 +364,9 @@ func (m *Microsandbox) updatePlaceholdersWithScript(ctx context.Context, name st
 	if err != nil {
 		return err
 	}
+	// A script that hangs must not hold up a workspace, or the gateway opening one at boot.
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(m.placeholderTimeout, time.Minute))
+	defer cancel()
 	command := exec.CommandContext(ctx, bun, script)
 	command.Dir = filepath.Dir(filepath.Dir(script))
 	command.Env = mergeEnv(os.Environ(), m.Env())

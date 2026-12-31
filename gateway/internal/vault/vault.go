@@ -107,7 +107,7 @@ const DefaultPlaceholderPrefix = "$ACORND_"
 
 // placeholderMigration marks a vault whose default placeholders belong to the $ACORND_ prefix.
 // It is a field beside version rather than a version bump: an older gateway reads the explicit
-// placeholders and ignores this field, so a rollback keeps working.
+// placeholders and ignores this field. ADR 0021 says where a rollback is not clean.
 const placeholderMigration = "ACORND"
 
 // EffectivePlaceholder is the literal a guest holds for a secret: the stored literal when one was

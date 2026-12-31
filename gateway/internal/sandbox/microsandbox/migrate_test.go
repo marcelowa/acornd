@@ -2,10 +2,12 @@ package microsandbox
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
@@ -70,5 +72,55 @@ func TestPlaceholderScriptIsNotTakenFromTheCurrentDirectory(t *testing.T) {
 	}
 	if _, found, ok := driver.WithWorkerDir(filepath.Join(planted, "worker")).placeholderBridge(); !ok || found != script {
 		t.Fatalf("a named worker folder: %q %v", found, ok)
+	}
+}
+
+type failingStop struct {
+	*supportedEngine
+	fail bool
+}
+
+func (f *failingStop) Run(ctx context.Context, args ...string) (string, error) {
+	if f.fail && args[0] == "stop" {
+		return "", errors.New("stop refused")
+	}
+	return f.supportedEngine.Run(ctx, args...)
+}
+
+func (f *failingStop) RunEnv(ctx context.Context, env []string, args ...string) (string, error) {
+	if f.fail && args[0] == "stop" {
+		return "", errors.New("stop refused")
+	}
+	return f.supportedEngine.RunEnv(ctx, env, args...)
+}
+
+// Opening a workspace calls SecretsChanged: after a migration that failed at the stop, it must
+// still report that a restart is owed.
+func TestAFailedStopIsStillOwedWhenTheWorkspaceOpens(t *testing.T) {
+	supported, driver := migrationEngine(t, "$MSB_TOKEN", "$MSB_TOKEN")
+	driver.WithRunner(&failingStop{supportedEngine: supported, fail: true})
+	secrets := migrationSecrets()[:1]
+	if err := driver.MigrateDefaultPlaceholders(context.Background(), "sb", secrets); err == nil {
+		t.Fatal("a failed stop must be reported")
+	}
+	change, err := driver.SecretsChanged(context.Background(), "sb", secrets)
+	if err != nil || !change.RestartRequired {
+		t.Fatalf("change=%+v err=%v", change, err)
+	}
+}
+
+func TestAHungPlaceholderScriptIsCutOff(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "hang.sh")
+	if err := os.WriteFile(script, []byte("exec sleep 30\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	driver := NewMicrosandbox(t.TempDir()).WithPlaceholderScript("/bin/sh", script)
+	driver.placeholderTimeout = 100 * time.Millisecond
+	started := time.Now()
+	if err := driver.updatePlaceholdersWithScript(context.Background(), "sb", migrationSecrets()); err == nil {
+		t.Fatal("a hung script must fail")
+	}
+	if time.Since(started) > 10*time.Second {
+		t.Fatalf("took %s", time.Since(started))
 	}
 }

@@ -1,6 +1,7 @@
 package microsandbox
 
 import (
+	"time"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,8 @@ type Microsandbox struct {
 	placeholderScript string
 	// workerDir is the worker folder the gateway runs; empty means the one under the install.
 	workerDir string
+	// placeholderTimeout bounds one run of the script; zero means the default.
+	placeholderTimeout time.Duration
 }
 
 // Version is the engine release acornd runs. Nesting is a switch here rather than an engine
