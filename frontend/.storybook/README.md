@@ -131,6 +131,8 @@ another explanation. The state's existing labels and tags usually already say it
 - Bad: "The value stays on the host and is substituted only for these hosts and locations." —
   explains how delivery works; the `allowed hosts` and `substitute in` labels already say what
   the person is choosing.
+- Bad: "the value is never shown again" — reassurance about privacy and storage; the person
+  types the value the same way with or without it.
 - Good: "Query and body values can appear in upstream logs, browser history, or caches." — a
   consequence the person needs before they pick a location for the value.
 - Good: "Commands will lose access to this secret." — the consequence of the removal the person
