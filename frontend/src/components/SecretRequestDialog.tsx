@@ -1,14 +1,49 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SecretAnswerInput } from "../bridge";
 import type { WireSecretEvent } from "../wire";
-import { Button } from "./primitives";
+import { Button, Tag } from "./primitives";
 import { SecretInput } from "./SecretInput";
 
 export interface SecretRequestDialogProps {
 	request?: WireSecretEvent | undefined;
 	substitutes?: boolean;
+	/** Only the install's admin may save a secret for every workspace. */
+	admin?: boolean;
+	/** Where this card stands when a conversation has more than one request waiting. */
+	position?: { index: number; count: number; onNext: () => void } | undefined;
 	onAnswer: (requestId: string, input: SecretAnswerInput) => Promise<void>;
 	onCancel: (requestId: string) => Promise<void>;
+}
+
+/**
+ * The open conversation's waiting requests, one card at a time. The card stays on the request
+ * being typed into until it is answered, cancelled or passed over with Next.
+ */
+export function SecretRequestQueue({
+	requests,
+	...card
+}: Omit<SecretRequestDialogProps, "request" | "position"> & {
+	requests: readonly WireSecretEvent[];
+}) {
+	const [shown, setShown] = useState<string | undefined>(undefined);
+	const index = Math.max(
+		0,
+		requests.findIndex((item) => item.requestId === shown),
+	);
+	const request = requests[index];
+	useEffect(() => {
+		setShown(request?.requestId);
+	}, [request?.requestId]);
+	const onNext = (): void => {
+		setShown(requests[(index + 1) % requests.length]?.requestId);
+	};
+	return (
+		<SecretRequestDialog
+			{...card}
+			request={request}
+			position={requests.length > 1 ? { index, count: requests.length, onNext } : undefined}
+		/>
+	);
 }
 
 /**
@@ -19,6 +54,8 @@ export interface SecretRequestDialogProps {
 export function SecretRequestDialog({
 	request,
 	substitutes = false,
+	admin = true,
+	position,
 	onAnswer,
 	onCancel,
 }: SecretRequestDialogProps) {
@@ -28,6 +65,8 @@ export function SecretRequestDialog({
 			key={request.requestId}
 			request={request}
 			substitutes={substitutes}
+			admin={admin}
+			position={position}
 			onAnswer={onAnswer}
 			onCancel={onCancel}
 		/>
@@ -37,11 +76,15 @@ export function SecretRequestDialog({
 function SecretRequestCard({
 	request,
 	substitutes,
+	admin,
+	position,
 	onAnswer,
 	onCancel,
 }: {
 	request: WireSecretEvent;
 	substitutes: boolean;
+	admin: boolean;
+	position: SecretRequestDialogProps["position"];
 	onAnswer: SecretRequestDialogProps["onAnswer"];
 	onCancel: SecretRequestDialogProps["onCancel"];
 }) {
@@ -130,7 +173,20 @@ function SecretRequestCard({
 				aria-label={`Set ${request.name ?? "a secret"}`}
 				data-testid="secret-request-dialog"
 			>
-				<h2 className="compact-head">Set {request.name ?? "a secret"}</h2>
+				<h2 className="compact-head secret-head">
+					<span className="secret-head-title">Set {request.name ?? "a secret"}</span>
+					{request.queued === true ? <Tag>queued</Tag> : null}
+					{position === undefined ? null : (
+						<>
+							<span className="secret-head-count">
+								{position.index + 1} of {position.count}
+							</span>
+							<Button type="button" className="btn-sm" onClick={position.onNext}>
+								Next
+							</Button>
+						</>
+					)}
+				</h2>
 				<div className="compact-body">
 					<p className="secret-note">
 						The agent needs this to run a command. The value goes straight to the vault;
@@ -300,14 +356,16 @@ function SecretRequestCard({
 								>
 									This workspace
 								</button>
-								<button
-									type="button"
-									className={`btn btn-sm${scope === "global" ? " on" : ""}`}
-									aria-pressed={scope === "global"}
-									onClick={() => setScope("global")}
-								>
-									Every workspace
-								</button>
+								{admin ? (
+									<button
+										type="button"
+										className={`btn btn-sm${scope === "global" ? " on" : ""}`}
+										aria-pressed={scope === "global"}
+										onClick={() => setScope("global")}
+									>
+										Every workspace
+									</button>
+								) : null}
 							</div>
 							{scope === "global" ? (
 								<p className="secret-note">

@@ -6494,3 +6494,47 @@ html.preview-fixture .think-copy {
 	white-space: nowrap;
 	border: 0;
 }
+
+/* Pending secret requests (issue #155): the card's head, the workspace list and its rows. */
+.secret-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.secret-head-title {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.secret-head-count {
+	font-weight: 400;
+	color: var(--fg-dim);
+}
+.pending-secret-toggle {
+	cursor: pointer;
+	align-self: flex-start;
+	margin-top: 8px;
+}
+.pending-secret-list {
+	max-height: 40vh;
+	overflow-y: auto;
+}
+.pending-secret-rows {
+	margin-bottom: 0;
+}
+.pending-secret-row {
+	width: 100%;
+	background: transparent;
+	font-family: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.pending-secret-row:hover {
+	background: var(--raised);
+}
+.compact .pending-secret-row .qt {
+	white-space: normal;
+}
+.compact .pending-secret-row {
+	min-height: 44px;
+}

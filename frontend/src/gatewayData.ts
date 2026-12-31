@@ -43,6 +43,12 @@ import {
 	rememberWorkspaceForGateway,
 } from "./navigationState";
 import { runFinishedNotice } from "./notifications";
+import {
+	answerableSecret,
+	applySecretEvent,
+	hydratePendingSecrets,
+	parsePendingSecrets,
+} from "./pendingSecrets";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
@@ -173,6 +179,10 @@ export interface WorkspaceStateView {
 	runStartedAt?: number | undefined;
 	runElapsedMs?: number | undefined;
 	updateSummary?: UpdateSummaryView | undefined;
+	/** The workspace's durable pending secret requests. */
+	pending: WireSecretEvent[];
+	/** The install's admin role, which is not a room role. */
+	admin: boolean;
 }
 
 export interface WorkspaceStatusInfo {
@@ -501,6 +511,8 @@ export function parseWorkspaceState(raw: unknown, fallbackName: string): Workspa
 		runStartedAt,
 		runElapsedMs,
 		updateSummary: parseUpdateSummary(record.update),
+		pending: parsePendingSecrets(record.pending),
+		admin: booleanOf(record.admin) ?? true,
 	};
 }
 
@@ -1402,7 +1414,12 @@ export interface GatewayConsoleData {
 	composerChips: ComposerChips;
 	pins: ComposerPins;
 	commands: SlashCommand[];
-	secretRequest: WireSecretEvent | undefined;
+	/** The open conversation's requests the card can answer. */
+	secretRequests: WireSecretEvent[];
+	/** Every pending request in the workspace, for the list and the badges. */
+	pendingSecrets: WireSecretEvent[];
+	/** Whether the caller is the install's admin, who alone may save a global secret. */
+	secretAdmin: boolean;
 	substitutes: boolean;
 	contextUsed: number | undefined;
 	contextWindow: number | undefined;
@@ -1524,7 +1541,15 @@ export function useGatewayConsoleData(
 		Record<string, Record<string, QueuedMode>>
 	>({});
 	const [slashCommands, setSlashCommands] = useState<SlashCommand[]>([]);
-	const [secretRequest, setSecretRequest] = useState<WireSecretEvent | undefined>(undefined);
+	const [secretStore, setSecretStore] = useState<{
+		workspace: string;
+		items: WireSecretEvent[];
+	}>({ workspace: "", items: [] });
+	const [secretAdmin, setSecretAdmin] = useState(true);
+	const pendingSecrets = useMemo(
+		() => (secretStore.workspace === workspaceName ? secretStore.items : []),
+		[secretStore, workspaceName],
+	);
 	const workspaceRequestRef = useRef(0);
 	const conversationRequestRef = useRef(0);
 	const loadingRef = useRef<string | null>(null);
@@ -1598,8 +1623,29 @@ export function useGatewayConsoleData(
 	const cancellingRef = useRef(new Set<string>());
 	const runningRef = useRef(false);
 	const sentMarksRef = useRef(new Map<string, QueuedMode>());
-	const secretRequestRef = useRef<WireSecretEvent | undefined>(undefined);
-	secretRequestRef.current = secretRequest;
+	const pendingSecretsRef = useRef(pendingSecrets);
+	pendingSecretsRef.current = pendingSecrets;
+	const notifiedSecretsRef = useRef(new Set<string>());
+
+	/** A secret event that names no conversation belongs to the stream that carried it. */
+	const receiveSecret = useCallback(
+		(workspaceKey: string, streamConversation: string, raw: unknown): void => {
+			const secret = parseSecretEvent(raw);
+			if (secret === undefined) return;
+			const event = {
+				...secret,
+				conversationId: secret.conversationId ?? streamConversation,
+			};
+			setSecretStore((current) => ({
+				workspace: workspaceKey,
+				items: applySecretEvent(
+					current.workspace === workspaceKey ? current.items : [],
+					event,
+				),
+			}));
+		},
+		[],
+	);
 
 	const setComposerTextNow = useCallback((value: string): void => {
 		composerTextRef.current = value;
@@ -1834,6 +1880,14 @@ export function useGatewayConsoleData(
 			setWorkspace(parsed.workspace);
 			setWorkspaces((previous) => mergeResolvedWorkspaces(previous, parsed.workspaces));
 			setConversations(parsed.conversations);
+			setSecretAdmin(parsed.admin);
+			setSecretStore((current) => ({
+				workspace: wsName,
+				items: hydratePendingSecrets(
+					current.workspace === wsName ? current.items : [],
+					parsed.pending,
+				),
+			}));
 			const activeRun = pendingRunRef.current;
 			if (activeRun !== null && activeRun.workspace === wsName) {
 				const conversation = parsed.conversations.find(
@@ -2061,7 +2115,7 @@ export function useGatewayConsoleData(
 		cancellingRef.current.clear();
 		setMarksByConversation({});
 		sentMarksRef.current.clear();
-		setSecretRequest(undefined);
+		setSecretStore({ workspace: "", items: [] });
 		setHasEarlier(false);
 		hasEarlierRef.current = false;
 		cursorRef.current = undefined;
@@ -2318,14 +2372,7 @@ export function useGatewayConsoleData(
 			if (cancelled || token !== generation || keyRef.current !== key) return;
 			switch (event.kind) {
 				case "secret": {
-					const secret = parseSecretEvent(event.data);
-					if (secret === undefined) break;
-					if (secret.kind === "request") setSecretRequest(secret);
-					else {
-						setSecretRequest((current) =>
-							current?.requestId === secret.requestId ? undefined : current,
-						);
-					}
+					receiveSecret(streamWorkspace, streamConversation, event.data);
 					break;
 				}
 				case "state": {
@@ -2347,15 +2394,7 @@ export function useGatewayConsoleData(
 				}
 				case "frame": {
 					if (isRecord(event.data) && event.data.type === "secret") {
-						const secret = parseSecretEvent(event.data);
-						if (secret !== undefined) {
-							if (secret.kind === "request") setSecretRequest(secret);
-							else {
-								setSecretRequest((current) =>
-									current?.requestId === secret.requestId ? undefined : current,
-								);
-							}
-						}
+						receiveSecret(streamWorkspace, streamConversation, event.data);
 						break;
 					}
 					const frame = parseFrameData(event.data);
@@ -2485,7 +2524,14 @@ export function useGatewayConsoleData(
 			manualDetachRef.current = null;
 			disposeCurrent();
 		};
-	}, [enabled, gatewayId, workspaceName, selectedConversationId, applyParsedState]);
+	}, [
+		enabled,
+		gatewayId,
+		workspaceName,
+		selectedConversationId,
+		applyParsedState,
+		receiveSecret,
+	]);
 
 	const refreshWorkspaceState = useCallback(
 		async (wsName: string, expectedKey?: string): Promise<boolean> => {
@@ -2804,13 +2850,9 @@ export function useGatewayConsoleData(
 			}
 			if (previous.running && !conversation.running) {
 				const isSelected = conversation.id === selectedConversationId;
-				const request = secretRequest;
-				const hasSecretRequest =
-					request !== undefined &&
-					request.kind === "request" &&
-					(request.conversationId === undefined ||
-						request.conversationId === conversation.id ||
-						isSelected);
+				const hasSecretRequest = pendingSecrets.some(
+					(item) => item.conversationId === conversation.id,
+				);
 				const notice = runFinishedNotice({
 					workspace: workspaceName,
 					conversation: conversation.id,
@@ -2838,7 +2880,7 @@ export function useGatewayConsoleData(
 	}, [
 		conversations,
 		entries,
-		secretRequest,
+		pendingSecrets,
 		selectedConversationId,
 		gatewayId,
 		workspaceName,
@@ -3422,36 +3464,73 @@ export function useGatewayConsoleData(
 		setConversationError(null);
 	}, []);
 
-	const answerSecret = useCallback(
-		async (requestId: string, input: SecretAnswerInput): Promise<void> => {
-			const request = secretRequestRef.current;
-			const ws = workspaceNameRef.current;
-			const conversation =
-				request?.requestId === requestId && request.conversationId !== undefined
-					? request.conversationId
-					: selectedConversationIdRef.current;
-			if (conversation === undefined || conversation === "") {
-				throw new Error("no conversation is open");
-			}
-			await desktopBridge().answerSecretRequest(ws, conversation, requestId, input);
-			setSecretRequest((current) => (current?.requestId === requestId ? undefined : current));
-		},
-		[],
-	);
-
-	const cancelSecret = useCallback(async (requestId: string): Promise<void> => {
-		const request = secretRequestRef.current;
-		const ws = workspaceNameRef.current;
-		const conversation =
-			request?.requestId === requestId && request.conversationId !== undefined
-				? request.conversationId
-				: selectedConversationIdRef.current;
+	const secretTarget = useCallback((requestId: string): string => {
+		const request = pendingSecretsRef.current.find((item) => item.requestId === requestId);
+		const conversation = request?.conversationId ?? selectedConversationIdRef.current;
 		if (conversation === undefined || conversation === "") {
 			throw new Error("no conversation is open");
 		}
-		await desktopBridge().cancelSecretRequest(ws, conversation, requestId);
-		setSecretRequest((current) => (current?.requestId === requestId ? undefined : current));
+		return conversation;
 	}, []);
+
+	const dropSecret = useCallback((requestId: string): void => {
+		setSecretStore((current) => ({
+			...current,
+			items: current.items.filter((item) => item.requestId !== requestId),
+		}));
+	}, []);
+
+	const answerSecret = useCallback(
+		async (requestId: string, input: SecretAnswerInput): Promise<void> => {
+			await desktopBridge().answerSecretRequest(
+				workspaceNameRef.current,
+				secretTarget(requestId),
+				requestId,
+				input,
+			);
+			dropSecret(requestId);
+		},
+		[secretTarget, dropSecret],
+	);
+
+	const cancelSecret = useCallback(
+		async (requestId: string): Promise<void> => {
+			await desktopBridge().cancelSecretRequest(
+				workspaceNameRef.current,
+				secretTarget(requestId),
+				requestId,
+			);
+			dropSecret(requestId);
+		},
+		[secretTarget, dropSecret],
+	);
+
+	const secretRequests = useMemo(
+		() =>
+			pendingSecrets.filter(
+				(item) => item.conversationId === selectedConversationId && answerableSecret(item),
+			),
+		[pendingSecrets, selectedConversationId],
+	);
+
+	const workspaceTitle = workspace?.title ?? workspaceName;
+	useEffect(() => {
+		if (desktopBridge().kind !== "tauri") return;
+		for (const item of pendingSecrets) {
+			if (item.queued !== true || item.conversationId === undefined) continue;
+			const key = `${gatewayId ?? ""}\u0000${workspaceName}\u0000${item.requestId}`;
+			if (notifiedSecretsRef.current.has(key)) continue;
+			notifiedSecretsRef.current.add(key);
+			const title = conversations.find((entry) => entry.id === item.conversationId)?.title;
+			void desktopBridge()
+				.notifySecretNeeded({
+					workspace: workspaceName,
+					conversation: item.conversationId,
+					sessionTitle: title === undefined || title === "" ? workspaceTitle : title,
+				})
+				.catch(() => undefined);
+		}
+	}, [pendingSecrets, conversations, gatewayId, workspaceName, workspaceTitle]);
 
 	const effectiveLoading =
 		loadingWorkspace || (enabled && workspace === undefined && workspaceError === null);
@@ -3547,7 +3626,9 @@ export function useGatewayConsoleData(
 		composerChips,
 		pins,
 		commands: slashCommands,
-		secretRequest,
+		secretRequests,
+		pendingSecrets,
+		secretAdmin,
 		substitutes,
 		contextUsed,
 		contextWindow,

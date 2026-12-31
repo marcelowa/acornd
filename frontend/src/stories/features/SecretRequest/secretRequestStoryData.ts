@@ -63,3 +63,28 @@ export function secretFixture(options: SecretFixtureOptions = {}): FakeGatewayOp
 export async function openSecretRequest(): Promise<void> {
 	await waitForTestId("secret-request-dialog");
 }
+
+/** The wire fixture's queued stored-secret row of State.pending. */
+const QUEUED_ROW = recordOf((recordOf(wireFixtures.state).pending as unknown[])[0]);
+const ONE_TIME_ROW = recordOf((recordOf(wireFixtures.state).pending as unknown[])[1]);
+
+export function queuedRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return { ...cloneRecord(QUEUED_ROW), ...overrides };
+}
+
+export function oneTimeRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return { ...cloneRecord(ONE_TIME_ROW), ...overrides };
+}
+
+/** The console fixture with a second session and the given requests in State.pending. */
+export function pendingFixture(pending: Record<string, unknown>[]): FakeGatewayOptions {
+	const base = consoleFixture();
+	const state = cloneRecord(base.workspaceStates?.home);
+	const conversations = Array.isArray(state.conversations) ? state.conversations : [];
+	state.conversations = [
+		...conversations,
+		{ ...cloneRecord(conversations[0]), id: "8", title: "Budget page: images", running: false },
+	];
+	state.pending = pending;
+	return { ...base, workspaceStates: { ...base.workspaceStates, home: state } };
+}

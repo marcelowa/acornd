@@ -12,7 +12,12 @@ import {
 	waitUntil,
 	waitUntilGone,
 } from "../../../storybook/play";
-import { openSecretRequest, secretFixture } from "./secretRequestStoryData";
+import {
+	openSecretRequest,
+	pendingFixture,
+	queuedRow,
+	secretFixture,
+} from "./secretRequestStoryData";
 
 const SECRET_REFUSAL =
 	"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
@@ -147,5 +152,36 @@ export const SecretRequestCancelled: Story = {
 		await openSecretRequest();
 		await clickDialogButton("secret-request-dialog", "Not now");
 		await waitUntilGone("secret-request-dialog");
+	},
+};
+
+export const SecretRequestQueued: Story = {
+	name: "Secret request: Queued — queued tag on Set GITHUB_TOKEN",
+	parameters: {
+		storybook: {
+			fixture: pendingFixture([queuedRow()]),
+			workspace: "home",
+		},
+	},
+	play: async () => {
+		await openSecretRequest();
+		await waitForDialogText("secret-request-dialog", "queued");
+	},
+};
+
+export const SecretRequestQueuedSeveral: Story = {
+	name: "Secret request: Queued — 1 of 2 with Next",
+	parameters: {
+		storybook: {
+			fixture: pendingFixture([
+				queuedRow(),
+				queuedRow({ requestId: "second", name: "NPM_TOKEN", existing: false }),
+			]),
+			workspace: "home",
+		},
+	},
+	play: async () => {
+		await openSecretRequest();
+		await waitForDialogText("secret-request-dialog", "1 of 2");
 	},
 };

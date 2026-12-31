@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { HostCapabilities } from "../bridge";
 import type { NavigationHost } from "../routes";
 import type { ConsoleController } from "../consoleController";
+import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
 import { Dot } from "../components/primitives";
 import { CloseIcon, KebabIcon, SettingsIcon } from "../components/icons";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
@@ -148,6 +149,17 @@ export function CompactSessions({
 						Hidden {realMode ? hiddenCount : 0}
 					</button>
 				</div>
+				{realMode ? (
+					<PendingSecrets
+						compact
+						pending={real.pendingSecrets}
+						conversations={real.conversations}
+						onSelect={(conversationId) => {
+							void commands.run("session.select", { conversationId });
+							void navigation.back();
+						}}
+					/>
+				) : null}
 			</div>
 			<div className="mscroll plain compact-sessions-scroll">
 				{workspaceError !== null ? (
@@ -281,6 +293,12 @@ export function CompactSessions({
 													<span className="sub">
 														<Dot tone={tone} />
 														{age}
+														{realMode ? (
+															<PendingSecretBadge
+																pending={real.pendingSecrets}
+																conversationId={id}
+															/>
+														) : null}
 													</span>
 												</span>
 												<span className="rt">{cost}</span>
