@@ -30,6 +30,8 @@ func TestTheConversationAsksForASecretWithoutShowingItsValue(t *testing.T) {
 				"hosts":       []string{"api.example.com"},
 			},
 		}},
+	}, scriptRule{
+		Match: "Automatic continuation",
 		Reply: "The token is ready.",
 	}))
 	c := s.client()
@@ -47,6 +49,11 @@ func TestTheConversationAsksForASecretWithoutShowingItsValue(t *testing.T) {
 		t.Errorf("a request with no placeholder should carry the default and no format, got %q / %q", event.Placeholder, event.Format)
 	}
 
+	c.waitForQueued("personal", root, "CARD_TOKEN")
+	if pending := c.pendingSecrets("personal"); len(pending) != 1 || pending[0].RequestID != requestID {
+		t.Fatalf("the state should carry the queued request, got %+v", pending)
+	}
+
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, requestID)
 	status, body := c.do(http.MethodPost, path, map[string]any{
 		"value":       value,
@@ -59,6 +66,12 @@ func TestTheConversationAsksForASecretWithoutShowingItsValue(t *testing.T) {
 	}
 
 	view := c.waitForText("personal", root, "The token is ready.")
+	if !strings.Contains(view.all(), "Automatic continuation: the secret CARD_TOKEN is now available") {
+		t.Errorf("the answer should start a new turn that names the secret:\n%s", view.all())
+	}
+	if pending := c.pendingSecrets("personal"); len(pending) != 0 {
+		t.Errorf("an answered request should no longer be pending: %+v", pending)
+	}
 	if strings.Contains(view.all(), value) {
 		t.Fatalf("the value reached the transcript:\n%s", view.all())
 	}
@@ -136,7 +149,7 @@ func TestTheConversationListsSecretsWithoutValues(t *testing.T) {
 }
 
 // The card refuses a substitute secret with no allowed host: storing it would be a secret
-// that can never be used. The tool stays waiting, and cancelling closes it.
+// that can never be used. The request stays queued, and cancelling closes it without a new turn.
 func TestACardRefusesASecretWithoutHosts(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
@@ -150,11 +163,11 @@ func TestACardRefusesASecretWithoutHosts(t *testing.T) {
 				"description": "a token with nowhere to go",
 			},
 		}},
-		Reply: "the hostless card finished",
 	}))
 	c := s.client()
 	root := c.waitForConversation("personal")
 	event := c.awaitSecretEvent("personal", root, "ask for a hostless token")
+	c.waitForQueued("personal", root, "NOHOST_TOKEN")
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, event.RequestID)
 	status, body := c.do(http.MethodPost, path, map[string]any{
 		"value":       "hostless-value",
@@ -165,11 +178,21 @@ func TestACardRefusesASecretWithoutHosts(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "allowed host") {
 		t.Fatalf("a substitute secret with no hosts should be refused, got %d %s", status, body)
 	}
+	if pending := c.pendingSecrets("personal"); len(pending) != 1 {
+		t.Fatalf("a refused answer should leave the request pending, got %+v", pending)
+	}
 	status, body = c.do(http.MethodPost, path, map[string]any{"cancelled": true})
 	if status != http.StatusOK {
 		t.Fatalf("cancel the hostless card: %d %s", status, body)
 	}
-	view := c.waitForText("personal", root, "the hostless card finished")
+	if pending := c.pendingSecrets("personal"); len(pending) != 0 {
+		t.Errorf("a cancelled request should be gone: %+v", pending)
+	}
+	c.waitIdle("personal", root, 30*time.Second)
+	view := c.view("personal", root)
+	if strings.Contains(view.all(), "Automatic continuation") {
+		t.Errorf("cancelling should not start a turn:\n%s", view.all())
+	}
 	if strings.Contains(view.all(), "hostless-value") {
 		t.Fatalf("the rejected value reached the transcript:\n%s", view.all())
 	}
@@ -224,7 +247,10 @@ func TestTheConversationCarriesTheSecretRequestShapeAndKeepsStoredValues(t *test
 					"format":       "9-digit ID number",
 				},
 			}},
-			Reply: "the shaped card finished",
+		},
+		scriptRule{
+			Match: "Automatic continuation",
+			Reply: "the shaped card continued",
 		},
 		scriptRule{
 			Match: "list the shaped token",
@@ -237,7 +263,6 @@ func TestTheConversationCarriesTheSecretRequestShapeAndKeepsStoredValues(t *test
 				Name: "secret",
 				Args: map[string]any{"action": "request", "name": "SHAPED_TOKEN"},
 			}},
-			Reply: "the shaped card adjusted",
 		},
 	))
 	c := s.client()
@@ -247,9 +272,11 @@ func TestTheConversationCarriesTheSecretRequestShapeAndKeepsStoredValues(t *test
 	assertShapedRequestEvent(t, event)
 
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, event.RequestID)
+	c.waitForQueued("personal", root, "SHAPED_TOKEN")
 	answerShapedCard(t, c, path, value)
-	finished := c.waitForText("personal", root, "the shaped card finished")
+	finished := c.waitForText("personal", root, "the shaped card continued")
 	assertShapedCardFinished(t, finished, value)
+	c.waitIdle("personal", root, 60*time.Second)
 
 	c.prompt("personal", root, "list the shaped token")
 	listed := c.waitForText("personal", root, "the shaped token was listed")
@@ -260,10 +287,13 @@ func TestTheConversationCarriesTheSecretRequestShapeAndKeepsStoredValues(t *test
 	existing := c.awaitSecretEvent("personal", root, "ask again for the shaped token")
 	assertExistingShapedRequest(t, existing)
 
+	c.waitForQueued("personal", root, "SHAPED_TOKEN")
 	existingPath := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, existing.RequestID)
 	answerExistingShapedCard(t, c, existingPath, value)
 	assertShapedValueKept(t, vaultPath, value)
-	adjusted := c.waitForText("personal", root, "the shaped card adjusted")
+	adjusted := c.waitView("personal", root, func(v view) bool {
+		return strings.Count(v.all(), "the shaped card continued") >= 2
+	}, 60*time.Second)
 	if strings.Contains(adjusted.all(), value) {
 		t.Fatalf("the existing card's value reached the transcript:\n%s", adjusted.all())
 	}
@@ -380,14 +410,8 @@ func assertShapedCardFinished(t *testing.T, finished view, value string) {
 	if strings.Contains(finished.all(), value) {
 		t.Fatalf("the card value reached the transcript:\n%s", finished.all())
 	}
-	toolResult := finished.lastToolResult()
-	for _, want := range []string{"substitutes in body", "placeholder 555000111", "format customer number"} {
-		if !strings.Contains(toolResult, want) {
-			t.Errorf("the tool answer should report %q:\n%s", want, toolResult)
-		}
-	}
-	if strings.Contains(toolResult, "substitutes in headers") {
-		t.Errorf("the tool answer should report the final body-only locations:\n%s", toolResult)
+	if !strings.Contains(finished.all(), "Automatic continuation: the secret SHAPED_TOKEN is now available") {
+		t.Errorf("the continuation should name the secret:\n%s", finished.all())
 	}
 }
 
@@ -500,6 +524,26 @@ func assertNoValueInStateOrLogs(t *testing.T, s *system, c *client, value string
 	}
 }
 
+// waitForQueued waits for the secret tool to say it queued the request, which ends its run.
+func (c *client) waitForQueued(workspace, conversation, name string) {
+	c.t.Helper()
+	want := "Queued " + name + " for the user."
+	c.waitView(workspace, conversation, func(v view) bool {
+		return strings.Contains(v.lastToolResult(), want)
+	}, 30*time.Second)
+	c.waitIdle(workspace, conversation, 30*time.Second)
+}
+
+// pendingSecrets is the queue the state snapshot hands a client that connects later.
+func (c *client) pendingSecrets(workspace string) []secretEvent {
+	c.t.Helper()
+	var out struct {
+		Pending []secretEvent `json:"pending"`
+	}
+	c.get("/api/workspaces/"+workspace+"/state", &out)
+	return out.Pending
+}
+
 // secretEvent is the subset of the wire's secret event these e2e tests assert. It is local so
 // the test package keeps its import boundary (arch.AllowedInTests) without a new edge.
 type secretEvent struct {
@@ -526,7 +570,7 @@ type secretSubstitution struct {
 }
 
 // awaitSecretEvent opens a stream, prompts, and returns the card request event the stream
-// carries. It is the test's card: the control only shows the request while someone is watching.
+// carries. It is the test's card.
 func (c *client) awaitSecretEvent(workspace, conversation, prompt string) secretEvent {
 	c.t.Helper()
 	requests := make(chan secretEvent, 1)
@@ -546,7 +590,7 @@ func (c *client) awaitSecretEvent(workspace, conversation, prompt string) secret
 }
 
 // waitForSecretRequest opens a stream and reads until a secret request arrives. It is the
-// test's card: the control only shows the request while someone is watching.
+// test's card.
 func (c *client) waitForSecretRequest(workspace, conversation string) string {
 	c.t.Helper()
 	return c.waitForSecretEvent(workspace, conversation).RequestID

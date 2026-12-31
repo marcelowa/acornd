@@ -365,3 +365,17 @@ What still stands: a door is a proof and never an address (loopback included); `
 on state-changing requests; one install admin and members, one room owner and guests; personal
 workspaces and the admin's separation from other people's rooms; the model allowlist; speaker
 attribution; and `people.json` as the only list of who may come in.
+
+## Amendment (2026-12-31): a pending secret request answers to the same global rule
+
+§5's table already says only the admin may add or change a global-scope secret. Issue #155 lets a
+secret request wait, persisted, for someone other than the agent's own tool call to answer it —
+and answering one that targets the global scope is the same write the table already gates, so it
+needs the same proof. The card-answer route checked only whether the caller was in the room,
+whatever scope the answer asked for. It now requires the admin whenever an answer's scope is
+`global`.
+[ADR 0034](0034-install-roles-and-room-roles.md) §4 names the room-level half: any guest may
+answer or cancel a workspace-scope request, because that is the room's business and not the
+install's.
+
+**Built:** the route enforces it (`TestOnlyTheAdminAnswersAQueuedRequestIntoTheGlobalVault`).

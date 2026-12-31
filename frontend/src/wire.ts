@@ -155,21 +155,39 @@ export interface WireSender {
 	conversationId: string;
 }
 
-/** A tool's secret request or its outcome. The value travels from the card to the gateway, never here. */
+/**
+ * A tool's secret request or its outcome. The value travels from the card to the gateway, never
+ * here. "used" is a conversation-scoped status with no name, published when a one-time grant is
+ * consumed or dropped. An event with no `action`/`oneTime`/`queued` means "request"/false/false.
+ */
 export interface WireSecretEvent {
-	kind: "request" | "resolved" | "cancelled";
+	kind: "request" | "resolved" | "cancelled" | "used";
 	requestId: string;
 	conversationId?: string | undefined;
+	/** "request" or "remove"; absent means "request". */
+	action?: "request" | "remove" | undefined;
 	name?: string | undefined;
 	description?: string | undefined;
 	hosts?: string[] | undefined;
+	/** The backing entry's scope, for a request or a remove. */
 	scope?: "global" | "workspace" | undefined;
+	/** Set on a remove that drops a workspace override and reveals a global entry. */
+	revealsGlobal?: boolean | undefined;
+	/** A durable pending request persisted before the tool was acknowledged. */
+	queued?: boolean | undefined;
+	/** A one-time request or outcome: never stored, single-use. */
+	oneTime?: boolean | undefined;
+	/** Set on a one-time "resolved" event: a live single-use grant now exists. */
+	active?: boolean | undefined;
+	/** Set on a remove's "resolved" event. */
+	removed?: boolean | undefined;
 	substitution?: { headers: boolean; query: boolean; body: boolean } | undefined;
 	placeholder?: string | undefined;
 	format?: string | undefined;
 	existing?: boolean | undefined;
 	restartRequired?: boolean | undefined;
-	restartKind?: "worker" | "sandbox" | undefined;
+	/** A one-time event never sets this. */
+	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
 	reason?: string | undefined;
 }
 
@@ -535,7 +553,8 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 			: outer;
 	if (record === undefined) return undefined;
 	const kind = record.kind;
-	if (kind !== "request" && kind !== "resolved" && kind !== "cancelled") return undefined;
+	if (kind !== "request" && kind !== "resolved" && kind !== "cancelled" && kind !== "used")
+		return undefined;
 	const requestId = typeof record.requestId === "string" ? record.requestId : "";
 	if (requestId === "") return undefined;
 	const text = (value: unknown): string | undefined =>
@@ -545,6 +564,8 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 		: undefined;
 	const scope =
 		record.scope === "workspace" || record.scope === "global" ? record.scope : undefined;
+	const action =
+		record.action === "request" || record.action === "remove" ? record.action : undefined;
 	const substitutionRecord = secretRecord(record.substitution);
 	const substitution =
 		substitutionRecord === undefined
@@ -555,7 +576,9 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 					body: substitutionRecord.body === true,
 				};
 	const restartKind =
-		record.restartKind === "worker" || record.restartKind === "sandbox"
+		record.restartKind === "worker" ||
+		record.restartKind === "sandbox" ||
+		record.restartKind === "worker-sandbox"
 			? record.restartKind
 			: undefined;
 	return {
@@ -564,12 +587,20 @@ export function parseSecretEvent(raw: unknown): WireSecretEvent | undefined {
 		...(text(record.conversationId) === undefined
 			? {}
 			: { conversationId: text(record.conversationId) }),
+		...(action === undefined ? {} : { action }),
 		...(text(record.name) === undefined ? {} : { name: text(record.name) }),
 		...(text(record.description) === undefined
 			? {}
 			: { description: text(record.description) }),
 		...(hosts === undefined || hosts.length === 0 ? {} : { hosts }),
 		...(scope === undefined ? {} : { scope }),
+		...(typeof record.revealsGlobal === "boolean"
+			? { revealsGlobal: record.revealsGlobal }
+			: {}),
+		...(typeof record.queued === "boolean" ? { queued: record.queued } : {}),
+		...(typeof record.oneTime === "boolean" ? { oneTime: record.oneTime } : {}),
+		...(typeof record.active === "boolean" ? { active: record.active } : {}),
+		...(typeof record.removed === "boolean" ? { removed: record.removed } : {}),
 		...(substitution === undefined ? {} : { substitution }),
 		...(text(record.placeholder) === undefined
 			? {}

@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
@@ -54,6 +55,9 @@ type Options struct {
 	// a file of its own: a draft changes with every keystroke, the settings rarely, and one
 	// file that holds both would rewrite the choices every time someone typed.
 	DraftsPath string
+	// PendingPath persists the durable secret requests and continuations this workspace owes.
+	// It is metadata only and sits in the workspace's state folder beside the drafts.
+	PendingPath string
 	// Registry lists the install's workspaces, so a client can switch between them.
 	Registry func() []Workspace
 	// WorkspacesDir is where new workspaces are created, so the interface can say so.
@@ -237,7 +241,10 @@ type State struct {
 	// Sandbox is where this workspace's commands and file reads actually happen.
 	Sandbox SandboxState `json:"sandbox"`
 	// Update is the self-update summary: the header dot without fetching.
-	Update    UpdateSummary           `json:"update"`
+	Update UpdateSummary `json:"update"`
+	// Pending are this workspace's durable secret requests, metadata only. The state is
+	// complete: a returning or second client hydrates its cards from here.
+	Pending   []PendingSecret         `json:"pending,omitempty"`
 	Agents    []protocol.AgentSummary `json:"agents"`
 	Skills    []protocol.SkillSummary `json:"skills"`
 	Defaults  []protocol.LayerTrace   `json:"defaults"`
@@ -338,10 +345,22 @@ type Control struct {
 	// caller with no landing of their own. One landing per workspace is what selecting used to mean,
 	// and it made one person's move move everybody (ADR 0034 §7).
 	landing map[string]string
-	// secretRequests are tools waiting for a person to set a secret. The worker asks; the
-	// card answers through the gateway, which owns the vault and the answer.
-	secretMu       sync.Mutex
-	secretRequests map[string]*pendingSecret
+	// Lock order: lifecycle (across a restart), then pendingWriteMu, then pendingMu.
+	// pendingWriteMu serializes pending transitions and their file writes; pendingMu only
+	// guards the in-memory maps and is never held across file I/O. mu is the snapshot lock and
+	// is never taken inside pendingMu or pendingWriteMu.
+	//
+	// pendingRequests are durable secret requests waiting for a person: stored set, approved
+	// remove, and queued one-time asks. pendingContinuations are answered-but-not-started
+	// automatic turns. Both are metadata only; a value never enters either map.
+	pendingWriteMu       sync.Mutex
+	pendingMu            sync.Mutex
+	pendingRequests      map[string]*pendingRequest
+	pendingContinuations map[string]*pendingContinuation
+	pendingLoadErr       error
+	// dispatching and dispatchAgain, under pendingMu, keep one continuation dispatcher at a time.
+	dispatching   bool
+	dispatchAgain bool
 	// restarting says stopWorker is about to be followed by a new worker. The old pointer
 	// stays in place until then so a concurrent call gets "not running" instead of a nil
 	// dereference, and its exit notification is not mistaken for a crash to supervise.
@@ -350,25 +369,25 @@ type Control struct {
 	// only starts when no run is active; a prompt accepted during one waits, and a restart
 	// waits for an admitted prompt's run. It is not the worker's lifetime lock.
 	lifecycle sync.Mutex
-	// continuations are conversations waiting for a deferred secret before the automatic
-	// continuation prompt. Kept until the sandbox restart succeeds.
-	continuationMu sync.Mutex
-	continuations  map[string][]string
+	// secretRestart marks a worker restart performed while applyPendingSecretRestart holds
+	// lifecycle. Recovery must not dispatch continuations from that path; the caller resumes
+	// them after releasing lifecycle.
+	secretRestart atomic.Bool
 }
 
 func New(opts Options) *Control {
 	c := &Control{
-		workerExited:   make(chan struct{}, 1),
-		opts:           opts,
-		bindings:       map[string]protocol.ModelBinding{},
-		resolved:       map[string]*protocol.ResolvedAgent{},
-		policies:       map[string]json.RawMessage{},
-		promptedAt:     map[string]int64{},
-		actionAt:       map[string]int64{},
-		drafts:         map[draftKey]Draft{},
-		landing:        map[string]string{},
-		secretRequests: map[string]*pendingSecret{},
-		continuations:  map[string][]string{},
+		workerExited:         make(chan struct{}, 1),
+		opts:                 opts,
+		bindings:             map[string]protocol.ModelBinding{},
+		resolved:             map[string]*protocol.ResolvedAgent{},
+		policies:             map[string]json.RawMessage{},
+		promptedAt:           map[string]int64{},
+		actionAt:             map[string]int64{},
+		drafts:               map[draftKey]Draft{},
+		landing:              map[string]string{},
+		pendingRequests:      map[string]*pendingRequest{},
+		pendingContinuations: map[string]*pendingContinuation{},
 	}
 	c.hub.prepare()
 	return c
@@ -384,6 +403,9 @@ func New(opts Options) *Control {
 func (c *Control) Open(ctx context.Context) {
 	// Values are kept, cancellation is not: the caller may be a request that is about to end.
 	c.lifetime, c.stop = context.WithCancel(context.WithoutCancel(ctx))
+	// Pending requests are read before the worker is asked for anything: a request that
+	// outlived a restart is in the first state a client sees.
+	c.loadPending()
 	// The drafts are this workspace's own words: read before the worker is asked for
 	// anything, so a state is complete from the first client that asks.
 	c.loadDrafts()
@@ -403,6 +425,10 @@ func (c *Control) Open(ctx context.Context) {
 		c.publish(protocol.Frame{Type: "state"})
 		return
 	}
+	// An answered request whose continuation was never started resumes as soon as the
+	// worker is up; one whose live one-time grant is gone fails closed inside its prompt.
+	c.dispatchPendingContinuations(c.lifetime)
+	c.publish(protocol.Frame{Type: "state"})
 	go c.watchConversations(c.lifetime)
 	go c.supervise(c.lifetime)
 }
@@ -570,6 +596,7 @@ type stateParts struct {
 	workspaces []WorkspaceState
 	fallback   Defaults
 	origins    DefaultOrigins
+	pending    []PendingSecret
 }
 
 func (c *Control) stateParts(caller Caller, conversationID string) stateParts {
@@ -587,6 +614,7 @@ func (c *Control) stateParts(caller Caller, conversationID string) stateParts {
 		workspaces: workspaces,
 		fallback:   fallback,
 		origins:    origins,
+		pending:    c.pendingSnapshot(),
 	}
 }
 
@@ -646,6 +674,7 @@ func (c *Control) stateLocked(caller Caller, parts stateParts) State {
 		WorkerError: c.workerError,
 		Sandbox:     c.sandbox,
 		Update:      c.updateSummary(),
+		Pending:     parts.pending,
 		Inherited: Inherited{
 			Model:    c.bindings[active].Provider == "",
 			Thinking: c.bindings[active].ThinkingLevel == "",

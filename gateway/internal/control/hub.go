@@ -311,18 +311,6 @@ func (h *updateHub) watched() []string {
 	return list
 }
 
-// watching reports whether a client is looking at this conversation.
-func (h *updateHub) watching(conversationID string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, watched := range h.subscriberConversation {
-		if watched == conversationID {
-			return true
-		}
-	}
-	return false
-}
-
 // attached reports whether any client is attached at all.
 func (h *updateHub) attached() bool {
 	h.mu.RLock()

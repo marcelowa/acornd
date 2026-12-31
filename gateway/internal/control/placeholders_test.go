@@ -667,24 +667,34 @@ func TestAnswerSecretListAndResolveOutcomeMetadata(t *testing.T) {
 	control.handleSecretRequest(protocol.Frame{
 		Type: "secret_request", ID: "r1", ConversationID: "7", Name: "TOKEN",
 	})
+	deadline := time.Now().Add(time.Second)
+	var queued protocol.Command
+	for time.Now().Before(deadline) && queued.Type == "" {
+		for _, command := range worker.asked() {
+			if command.Type == "secret_answer" && command.SecretRequestID == "r1" {
+				queued = command
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if queued.Type != "secret_answer" || !queued.Queued || queued.SecretAction != "request" {
+		t.Fatalf("queued answer = %+v", queued)
+	}
+	pending, ok := control.SecretPrompt("r1")
+	if !ok || !pending.Queued || pending.Action != "request" {
+		t.Fatalf("pending prompt = %+v, ok=%t", pending, ok)
+	}
 	meta := vault.Meta{
 		Name: "TOKEN", Description: "d", Scope: vault.Global, Hosts: hosts,
 		Substitution: vault.Substitution{Headers: true, Query: true, Body: false},
 		Placeholder:  "987654321", Format: "new hint",
 	}
-	if !control.ResolveSecretOutcome("r1", SecretResolution{
+	if !control.ResolveSecretOutcome(pending.RequestID, SecretResolution{
 		Scope: "workspace", RestartRequired: true, RestartKind: "worker", Meta: &meta,
 	}) {
 		t.Fatal("resolve should find pending request")
 	}
-	asked = worker.asked()
-	answer := asked[len(asked)-1]
-	if answer.Type != "secret_answer" || !answer.RestartRequired || answer.RestartKind != "worker" ||
-		answer.Substitution == nil || answer.Placeholder != "987654321" || answer.Format != "new hint" {
-		t.Errorf("answer command = %+v", answer)
-	}
 	var event *protocol.SecretEvent
-	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) && event == nil {
 		select {
 		case frame := <-sub.Frames:

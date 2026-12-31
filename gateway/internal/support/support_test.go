@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
@@ -323,5 +324,33 @@ func TestBundleForOneWorkspaceNeverNamesAnother(t *testing.T) {
 	}
 	if !strings.Contains(gatewayLog, "acornd listening") || !strings.Contains(gatewayLog, "ready: bun") {
 		t.Errorf("logs/acornd.log lost generic install lines: %q", gatewayLog)
+	}
+}
+
+// A pending secret request is metadata a person has not answered yet, which is private for the
+// same reason the vault is (ADR 0021): a support bundle is for diagnosing a workspace, not for
+// reading what it is still waiting to be told. The collector never opens a state folder at all,
+// so this is a regression guard, not a redaction.
+func TestBundleNeverCarriesPendingSecretRequests(t *testing.T) {
+	opts := fixture(t)
+	state := layout.State(opts.DataDir, opts.Workspace)
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const marker = "NAME-OF-A-PENDING-SECRET-REQUEST"
+	if err := os.WriteFile(layout.Pending(state), []byte(`{"version":1,"requests":[{"name":"`+marker+`"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := Collect(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range bundle.Files {
+		if strings.Contains(file.Name, "pending") {
+			t.Errorf("bundle has a pending file: %s", file.Name)
+		}
+		if strings.Contains(string(file.Data), marker) {
+			t.Errorf("%s carries a pending request's name", file.Name)
+		}
 	}
 }

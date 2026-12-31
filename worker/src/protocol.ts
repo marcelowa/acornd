@@ -122,11 +122,22 @@ export type Command =
 			secretRequestId: string;
 			cancelled?: boolean;
 			secretScope?: "global" | "workspace";
+			/** "request" or "remove"; absent means "request". */
+			secretAction?: "request" | "remove";
+			/** The request was persisted to the durable queue; stop here, no value in this answer. */
+			queued?: boolean;
+			/** A queued one-time acknowledgement; the literal placeholder arrives later, in a continuation. */
+			oneTime?: boolean;
+			/** The outcome of an approved remove answer. */
+			removed?: boolean;
 			restartRequired?: boolean;
-			restartKind?: "worker" | "sandbox";
+			/** A one-time answer never sets this: it neither stores a value nor restarts anything. */
+			restartKind?: "worker" | "sandbox" | "worker-sandbox";
 			substitution?: Substitution;
 			placeholder?: string;
 			format?: string;
+			/** A one-time continuation's allowed hosts; a stored answer has no use for it. */
+			hosts?: string[];
 			reason?: string;
 	  }
 	| {
@@ -280,6 +291,10 @@ export type Frame =
 			type: "secret_request";
 			id: string;
 			conversationId: string;
+			/** "request" or "remove"; absent means "request". */
+			action?: "request" | "remove";
+			/** Only meaningful with a request. */
+			oneTime?: boolean;
 			name: string;
 			description?: string;
 			hosts?: string[];

@@ -117,8 +117,25 @@ describe("the secret request card", () => {
 				format: "form ID",
 			}),
 		);
-		fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+		fireEvent.click(screen.getByRole("button", { name: "Cancel request" }));
 		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("s1"));
+	});
+
+	it("stays open on Escape and on a click outside", () => {
+		const onCancel = vi.fn(async () => undefined);
+		const { container } = render(
+			<SecretRequestDialog
+				request={request}
+				onAnswer={async () => undefined}
+				onCancel={onCancel}
+			/>,
+		);
+		fireEvent.keyDown(window, { key: "Escape" });
+		const backdrop = container.querySelector(".scrim");
+		expect(backdrop).not.toBeNull();
+		fireEvent.click(backdrop as Element);
+		expect(onCancel).not.toHaveBeenCalled();
+		expect(screen.getByTestId("secret-request-dialog")).toBeInTheDocument();
 	});
 
 	it("hides placeholder and format on an environment engine and sends no placeholder claim", async () => {
@@ -178,7 +195,7 @@ describe("the secret request card", () => {
 		);
 		expect(screen.getByTestId("secret-request-value")).toHaveAttribute(
 			"placeholder",
-			"leave blank to keep the stored value",
+			"blank keeps the stored value",
 		);
 		const save = screen.getByRole("button", { name: "Save secret" });
 		expect(save).toBeEnabled();

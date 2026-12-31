@@ -87,6 +87,13 @@ export type SupportBundleReceipt =
 
 export type RunFinishedOutcome = "finished" | "failed" | "action-required";
 
+/** What a "needs a secret" notification may say: never a secret's name, value or hosts. */
+export interface SecretNeededNotice {
+	workspace: string;
+	conversation: string;
+	sessionTitle: string;
+}
+
 export interface RunFinishedNotice {
 	workspace: string;
 	conversation: string;
@@ -273,7 +280,7 @@ export interface SecretAnswerInput {
 
 export interface SecretAnswerResult {
 	restartRequired?: boolean | undefined;
-	restartKind?: "worker" | "sandbox" | undefined;
+	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
 }
 
 export interface DraftAttachment {
@@ -687,6 +694,7 @@ export interface AppBridge {
 	onLifecycle(handler: (event: LifecycleEvent) => void): Promise<() => void>;
 	onBack(handler: () => void): Promise<() => void>;
 	notifyRunFinished(run: RunFinishedNotice): Promise<void>;
+	notifySecretNeeded(notice: SecretNeededNotice): Promise<void>;
 	openWindow(name: WindowName): Promise<void>;
 	currentWindowLabel(): Promise<string | null>;
 	onMenuEvent(handler: (name: string) => void): Promise<() => void>;

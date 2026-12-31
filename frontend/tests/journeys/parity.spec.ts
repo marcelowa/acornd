@@ -539,7 +539,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await openApp(page);
 	const cancelDialog = page.getByTestId("secret-request-dialog");
 	await expect(cancelDialog).toBeVisible();
-	await cancelDialog.getByRole("button", { name: "Not now" }).click();
+	await cancelDialog.getByRole("button", { name: "Cancel request" }).click();
 	await expect(cancelDialog).toHaveCount(0);
 	await expect
 		.poll(async () =>
@@ -594,7 +594,7 @@ test("answers an existing secret request with a blank value and keeps stored met
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByTestId("secret-request-value")).toHaveAttribute(
 		"placeholder",
-		"leave blank to keep the stored value",
+		"blank keeps the stored value",
 	);
 	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
 		"portal.example.org · body",

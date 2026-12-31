@@ -269,6 +269,31 @@ impl RunFinished {
     }
 }
 
+/// A conversation is waiting for a secret. It carries no secret name, value or host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretNeeded {
+    pub workspace: String,
+    pub conversation: String,
+    pub session_title: String,
+}
+
+impl SecretNeeded {
+    /// A fixed title, and the conversation's title (or the workspace) as the body.
+    pub fn notification(&self) -> LocalNotification {
+        let subject = self.session_title.trim();
+        let subject = if subject.is_empty() {
+            self.workspace.trim()
+        } else {
+            subject
+        };
+        LocalNotification {
+            title: "Needs a secret".to_string(),
+            body: subject.to_string(),
+        }
+    }
+}
+
 fn format_duration(seconds: u64) -> String {
     if seconds < 60 {
         return format!("{seconds}s");
@@ -286,6 +311,10 @@ pub trait Notifier: Send + Sync {
 
     fn notify_run_finished(&self, run: &RunFinished) -> Result<(), String> {
         self.notify(&run.notification())
+    }
+
+    fn notify_secret_needed(&self, needed: &SecretNeeded) -> Result<(), String> {
+        self.notify(&needed.notification())
     }
 }
 
@@ -487,6 +516,31 @@ mod tests {
         let notifier = MemoryNotifier::new();
         notifier.notify_run_finished(&run).expect("notify");
         assert_eq!(notifier.sent(), vec![run.notification()]);
+    }
+
+    #[test]
+    fn secret_needed_names_only_the_conversation_or_workspace() {
+        let needed = SecretNeeded {
+            workspace: "team room".to_string(),
+            conversation: "c7".to_string(),
+            session_title: "Deploy the gateway".to_string(),
+        };
+        assert_eq!(
+            needed.notification(),
+            LocalNotification {
+                title: "Needs a secret".to_string(),
+                body: "Deploy the gateway".to_string(),
+            }
+        );
+        let untitled = SecretNeeded {
+            session_title: "  ".to_string(),
+            ..needed.clone()
+        };
+        assert_eq!(untitled.notification().body, "team room");
+
+        let notifier = MemoryNotifier::new();
+        notifier.notify_secret_needed(&needed).expect("notify");
+        assert_eq!(notifier.sent(), vec![needed.notification()]);
     }
 
     #[test]

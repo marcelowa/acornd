@@ -932,9 +932,9 @@ func assetNamed(release Release, name string) Asset {
 }
 
 // Backup copies config, state DB, and workspace list into
-// <data-dir>/backups/<timestamp>/ and keeps the last 3. Secrets are never
-// backed up: credentials.json and secrets.json stay out, and old copies
-// are scrubbed. Update stops when backup fails.
+// <data-dir>/backups/<timestamp>/ and keeps the last 3. Secrets and pending secret requests
+// are never backed up: credentials.json, secrets.json, and every workspace's pending.json stay
+// out, and old copies are scrubbed. Update stops when backup fails.
 func (m *Manager) Backup() (string, error) {
 	clock := m.now
 	if clock == nil {
@@ -989,14 +989,31 @@ func (m *Manager) Backups() []string {
 	return names
 }
 
-// scrubSecrets removes the secret stores from kept backup sets: old
-// backups may hold them, new ones never do.
+// scrubSecrets removes the secret stores and pending secret requests from kept backup sets:
+// old backups may hold them, new ones never do.
 func (m *Manager) scrubSecrets() {
+	pendingBase := filepath.Base(layout.Pending(""))
 	for _, name := range m.Backups() {
 		set := filepath.Join(m.backupsDir(), name)
 		for _, secret := range []string{filepath.Join(set, "credentials.json"), layout.Secrets(set)} {
 			_ = os.Remove(secret)
 		}
+		scrubPending(filepath.Join(set, "state"), pendingBase)
+	}
+}
+
+// scrubPending removes every workspace's pending-request file under a backup's state tree: a
+// copy should never have made one, and a backup from before this rule did.
+func scrubPending(stateDir, pendingBase string) {
+	entries, err := os.ReadDir(stateDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		_ = os.Remove(filepath.Join(stateDir, entry.Name(), pendingBase))
 	}
 }
 
@@ -1044,12 +1061,17 @@ func copyDir(source, target string) error {
 }
 
 // copyEntry is one member: a folder is the same walk again, and a file is read and written whole.
-// These are configuration files, not a database, so a whole file is the right unit.
+// These are configuration files, not a database, so a whole file is the right unit. A workspace's
+// pending secret requests are excluded here, the same way credentials.json and secrets.json never
+// reach this tree in the first place.
 func copyEntry(source, target string, entry os.DirEntry) error {
 	from := filepath.Join(source, entry.Name())
 	to := filepath.Join(target, entry.Name())
 	if entry.IsDir() {
 		return copyDir(from, to)
+	}
+	if entry.Name() == filepath.Base(layout.Pending("")) {
+		return nil
 	}
 	payload, err := os.ReadFile(from)
 	if err != nil {

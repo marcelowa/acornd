@@ -73,14 +73,30 @@ type Command struct {
 	SecretRequestID string       `json:"secretRequestId,omitempty"`
 	Secrets         []SecretInfo `json:"secrets"`
 	SecretScope     string       `json:"secretScope,omitempty"`
-	RestartRequired bool         `json:"restartRequired,omitempty"`
-	// RestartKind is "worker" or "sandbox" when the answer needs a restart; a refusal is an
-	// HTTP 400 error, not a kind.
+	// SecretAction is "request" or "remove"; omitted means "request", so an older worker that
+	// never heard of remove still reads a plain answer the way it always did.
+	SecretAction string `json:"secretAction,omitempty"`
+	// Queued means the request was persisted to the durable pending queue and the tool
+	// should stop; the live value, if any, arrives later in a continuation prompt, never
+	// in this answer.
+	Queued bool `json:"queued,omitempty"`
+	// OneTime marks a queued one-time request's acknowledgement; the literal placeholder
+	// is never here, only in the later continuation.
+	OneTime bool `json:"oneTime,omitempty"`
+	// Removed is the outcome of an approved remove answer; it never implies a restart by
+	// itself, which still travels in RestartRequired/RestartKind.
+	Removed         bool `json:"removed,omitempty"`
+	RestartRequired bool `json:"restartRequired,omitempty"`
+	// RestartKind is "worker", "sandbox" or "worker-sandbox" when the answer needs a
+	// restart; a refusal is an HTTP 400 error, not a kind. A one-time answer never sets
+	// this: it neither stores a value nor restarts anything.
 	RestartKind  string        `json:"restartKind,omitempty"`
 	Substitution *Substitution `json:"substitution,omitempty"`
 	Placeholder  string        `json:"placeholder,omitempty"`
 	Format       string        `json:"format,omitempty"`
-	Reason       string        `json:"reason,omitempty"`
+	// Hosts rides a one-time continuation's allowed hosts; a stored answer has no use for it.
+	Hosts  []string `json:"hosts,omitempty"`
+	Reason string   `json:"reason,omitempty"`
 	// ReplyTo answers a frame that asked control for something. The envelope's ID is the
 	// worker pool's, so the frame's own id travels here.
 	ReplyTo string `json:"replyTo,omitempty"`
@@ -161,21 +177,46 @@ type SecretInfo struct {
 
 // SecretEvent is a secret request or its outcome on the stream. It is shown to the user as a
 // card; the value travels from the card to the gateway, never through this struct.
+//
+// Kind is "request", "resolved", "cancelled" or "used". "used" is a conversation-scoped
+// status with no name/value, published when a one-time grant is consumed or dropped. Old
+// events with no Action/OneTime/Queued mean "request"/false/false, so a client that has not
+// heard of the durable queue still reads a plain request the way it always did.
 type SecretEvent struct {
-	Kind            string        `json:"kind"`
-	RequestID       string        `json:"requestId"`
-	ConversationID  string        `json:"conversationId,omitempty"`
-	Name            string        `json:"name,omitempty"`
-	Description     string        `json:"description,omitempty"`
-	Hosts           []string      `json:"hosts,omitempty"`
-	Scope           string        `json:"scope,omitempty"`
+	Kind           string `json:"kind"`
+	RequestID      string `json:"requestId"`
+	ConversationID string `json:"conversationId,omitempty"`
+	// Action is "request" or "remove"; omitted means "request".
+	Action      string   `json:"action,omitempty"`
+	Name        string   `json:"name,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Hosts       []string `json:"hosts,omitempty"`
+	// Scope is the backing entry's scope for a request or a remove: the workspace entry's
+	// scope, or the global entry's scope when no workspace entry exists.
+	Scope string `json:"scope,omitempty"`
+	// RevealsGlobal is set on a remove when a workspace override is removed and a global
+	// entry with the same name applies afterward.
+	RevealsGlobal bool `json:"revealsGlobal,omitempty"`
+	// Queued marks a durable pending request persisted before the tool was acknowledged;
+	// it waits with no TTL until answered, cancelled, stopped, hidden or purged.
+	Queued bool `json:"queued,omitempty"`
+	// OneTime marks a request or its outcome as a one-time value: never stored, single-use,
+	// delivered by a later continuation rather than this event.
+	OneTime bool `json:"oneTime,omitempty"`
+	// Active is set on a one-time "resolved" event: a live single-use grant now exists.
+	// Never set together with RestartRequired/RestartKind.
+	Active bool `json:"active,omitempty"`
+	// Removed is set on a remove's "resolved" event; the entry's vault value is already
+	// gone, independent of whether a restart is also required.
+	Removed         bool          `json:"removed,omitempty"`
 	Substitution    *Substitution `json:"substitution,omitempty"`
 	Placeholder     string        `json:"placeholder,omitempty"`
 	Format          string        `json:"format,omitempty"`
 	Existing        bool          `json:"existing,omitempty"`
 	RestartRequired bool          `json:"restartRequired,omitempty"`
-	RestartKind     string        `json:"restartKind,omitempty"`
-	Reason          string        `json:"reason,omitempty"`
+	// RestartKind is "worker", "sandbox" or "worker-sandbox"; a one-time event never sets it.
+	RestartKind string `json:"restartKind,omitempty"`
+	Reason      string `json:"reason,omitempty"`
 }
 
 // Frame is an unprompted message from the worker to control.
@@ -199,6 +240,10 @@ type Frame struct {
 	AuthID string          `json:"authId,omitempty"`
 	Event  *AuthEvent      `json:"event,omitempty"`
 	// A tool's secret request: the worker asks; the gateway answers with a command.
+	// Action is "request" or "remove"; omitted means "request". OneTime is only meaningful
+	// with a request.
+	Action       string        `json:"action,omitempty"`
+	OneTime      bool          `json:"oneTime,omitempty"`
 	Name         string        `json:"name,omitempty"`
 	Description  string        `json:"description,omitempty"`
 	Hosts        []string      `json:"hosts,omitempty"`

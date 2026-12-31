@@ -1,7 +1,8 @@
 import { Fragment, useEffect, type CSSProperties } from "react";
 import type { HostCapabilities, InputCapabilities, LayoutMode } from "../bridge";
 import { Button, Dot } from "../components/primitives";
-import { SecretRequestDialog } from "../components/SecretRequestDialog";
+import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
+import { SecretRequestQueue } from "../components/SecretRequestDialog";
 import { RealComposer } from "../composer/RealComposer";
 import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
@@ -307,6 +308,15 @@ export function WideShell({
 									</div>
 								)}
 							</div>
+							{realMode ? (
+								<PendingSecrets
+									pending={real.pendingSecrets}
+									conversations={real.conversations}
+									onSelect={(conversationId) =>
+										void commands.run("session.select", { conversationId })
+									}
+								/>
+							) : null}
 						</div>
 
 						<div className="rail-list">
@@ -537,6 +547,14 @@ export function WideShell({
 																					conversation.updatedAt,
 																					now,
 																				)}
+																				<PendingSecretBadge
+																					pending={
+																						real.pendingSecrets
+																					}
+																					conversationId={
+																						conversation.id
+																					}
+																				/>
 																			</span>
 																			<span>
 																				{formatConversationCost(
@@ -1391,9 +1409,10 @@ export function WideShell({
 			) : null}
 
 			{realMode ? (
-				<SecretRequestDialog
-					request={real.secretRequest}
+				<SecretRequestQueue
+					requests={real.secretRequests}
 					substitutes={real.substitutes}
+					admin={real.secretAdmin}
 					onAnswer={real.answerSecret}
 					onCancel={real.cancelSecret}
 				/>

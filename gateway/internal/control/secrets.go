@@ -40,25 +40,12 @@ type SandboxSecret struct {
 	Format       string                `json:"format,omitempty"`
 }
 
-// pendingSecret is one tool's open request. The worker pointer is the process to answer: a
-// restart or a crash can make it stale, and the answer then goes nowhere.
-type pendingSecret struct {
-	requestID      string
-	conversationID string
-	worker         workerConn
-	name           string
-	description    string
-	hosts          []string
-	substitution   *protocol.Substitution
-	placeholder    string
-	format         string
-	existing       bool
-}
-
-// SecretPrompt is a pending request as the HTTP layer needs it. The value is never here.
+// SecretPrompt is a durable pending request as the HTTP layer needs it. The value is never
+// here.
 type SecretPrompt struct {
 	RequestID      string
 	ConversationID string
+	Action         string
 	Name           string
 	Description    string
 	Hosts          []string
@@ -66,6 +53,13 @@ type SecretPrompt struct {
 	Placeholder    string
 	Format         string
 	Existing       bool
+	OneTime        bool
+	Scope          string
+	RevealsGlobal  bool
+	Queued         bool
+	// ClaimToken links this answer to the claim ClaimSecretRequest took. It is an in-memory
+	// guard between concurrent answer attempts and is never written anywhere.
+	ClaimToken string
 }
 
 // secretRuntime is the non-serialized state a workspace keeps beside the vault: the active
@@ -638,7 +632,9 @@ func (c *Control) applyPendingSecretRestart(ctx context.Context) {
 		c.lifecycle.Unlock()
 		return
 	}
-	applied := c.applyRestart(ctx, manager)
+	// A worker restart reports success even when the sandbox behind it could not restart and
+	// the change is still owed. Resuming then would restart again, without end.
+	applied := c.applyRestart(ctx, manager) && !c.SecretsRestart()
 	c.lifecycle.Unlock()
 	if applied {
 		c.resumeAfterSecrets(ctx)
@@ -701,7 +697,10 @@ func (c *Control) restartSandboxForSecrets(ctx context.Context, manager *sandbox
 }
 
 func (c *Control) restartWorkerForSecrets(ctx context.Context) bool {
-	if err := c.RestartWorker(ctx); err != nil {
+	c.secretRestart.Store(true)
+	err := c.RestartWorker(ctx)
+	c.secretRestart.Store(false)
+	if err != nil {
 		workerpool.Log("restart worker for secrets: %v", err)
 		return false
 	}
@@ -729,50 +728,11 @@ func (c *Control) reapplySecrets(ctx context.Context, manager *sandbox.Manager, 
 	return true
 }
 
-// QueueSecretContinuation remembers that a conversation's turn ended because a secret
-// needs a sandbox restart. Once the restart lands, the control starts the next turn itself;
-// the user does not have to.
-func (c *Control) QueueSecretContinuation(conversationID, name string) {
-	if conversationID == "" || name == "" {
-		return
-	}
-	c.continuationMu.Lock()
-	defer c.continuationMu.Unlock()
-	if slices.Contains(c.continuations[conversationID], name) {
-		return
-	}
-	c.continuations[conversationID] = append(c.continuations[conversationID], name)
-}
-
-// resumeAfterSecrets starts the turn the deferred restart interrupted. It is called only
-// after no run is active and the sandbox/worker has the new set.
+// resumeAfterSecrets starts the automatic turns owed once no run is active and any owed
+// restart has landed. Durable continuations survive the process; the prompt text names
+// whether a secret is available, removed, or one-time and fail-closed.
 func (c *Control) resumeAfterSecrets(ctx context.Context) {
-	c.continuationMu.Lock()
-	pending := c.continuations
-	c.continuations = map[string][]string{}
-	c.continuationMu.Unlock()
-	for conversationID, names := range pending {
-		info, found := c.conversationInfo(conversationID)
-		if !found || info.Hidden {
-			continue
-		}
-		text := "Automatic continuation: the secret"
-		if len(names) == 1 {
-			text += " " + names[0] + " is"
-		} else {
-			text += "s " + strings.Join(names, ", ") + " are"
-		}
-		text += " now available to commands in the sandbox. Continue the task you were doing before you requested it. Use the environment variable"
-		if len(names) == 1 {
-			text += " " + names[0] + "."
-		} else {
-			text += "s " + strings.Join(names, ", ") + "."
-		}
-		// The continuation is the install's own words, not a person's: nobody is named, so nothing is prefixed.
-		if err := c.Prompt(ctx, Caller{Admin: true}, nil, conversationID, text, protocol.WhenBusyFollowUp, nil); err != nil {
-			workerpool.Log("automatic continuation for %s: %v", conversationID, err)
-		}
-	}
+	c.dispatchPendingContinuations(ctx)
 }
 
 // effectiveEntry looks up one secret in the workspace's effective set for request defaults.
@@ -884,61 +844,172 @@ func resolveRequestMetadata(c *Control, frame protocol.Frame, existing vault.Ent
 	return placeholder, format
 }
 
-// handleSecretRequest turns a tool's request into a card for the people watching. A turn
-// with nobody attached is answered at once: there is no one to ask, and a tool blocked
-// forever would only burn a run.
+// handleSecretRequest turns a tool's request into a durable pending record. The record is
+// written before the tool is told it is queued; invalid, hidden, subagent or unwritable
+// requests are refused immediately and never become a card.
 func (c *Control) handleSecretRequest(frame protocol.Frame) {
-	requestID := frame.ID
-	conversationID := frame.ConversationID
-	if requestID == "" || conversationID == "" {
+	if frame.ID == "" || frame.ConversationID == "" {
 		return
 	}
-	c.mu.RLock()
-	worker := c.worker
-	c.mu.RUnlock()
+	worker := c.currentWorkerConn()
 	if worker == nil {
 		return
 	}
+	action, refusal := secretActionOfFrame(frame.Action)
+	oneTime := frame.OneTime && action == "request"
+	if refusal == "" {
+		refusal = c.refuseSecretRequest(frame.ConversationID)
+	}
+	if refusal == "" && oneTime {
+		refusal = c.refuseOneTime()
+	}
+	var pending pendingRequest
+	if refusal == "" {
+		pending, refusal = c.persistPendingRequest(frame, action, oneTime)
+	}
+	if refusal != "" {
+		c.answerSecretCancelled(worker, frame.ID, action, oneTime, refusal)
+		return
+	}
+	c.answerSecretQueued(worker, frame.ID, action, oneTime)
+	c.publish(secretRequestFrame(pending))
+	c.publish(protocol.Frame{Type: "state"})
+}
+
+// refuseOneTime says why a one-time ask cannot be served. Nothing can deliver such a value yet,
+// and a card for it would end with the value stored.
+func (c *Control) refuseOneTime() string {
+	return "one-time secrets are not supported yet, so ask for a stored secret instead"
+}
+
+func (c *Control) currentWorkerConn() workerConn {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.worker
+}
+
+func (c *Control) persistPendingRequest(frame protocol.Frame, action string, oneTime bool) (pendingRequest, string) {
+	pending, refusal := c.pendingRequestForFrame(frame, action, oneTime)
+	if refusal != "" {
+		return pending, refusal
+	}
+	id, err := newPendingID()
+	if err != nil {
+		return pending, "could not create a secret request id"
+	}
+	pending.ID = id
+	pending.CreatedAt = pendingTimestamp()
+	pending.workerRequestID = frame.ID
+	pending, err = c.putPendingRequest(pending)
+	if err != nil {
+		return pending, "could not save the secret request: " + err.Error()
+	}
+	return pending, ""
+}
+
+func (c *Control) pendingRequestForFrame(frame protocol.Frame, action string, oneTime bool) (pendingRequest, string) {
 	request, refusal := c.resolveSecretRequest(frame)
 	if refusal != "" {
-		go c.answerSecret(worker, requestID, true, "", false, refusal)
-		return
+		return pendingRequest{}, refusal
 	}
-	if !c.watchingConversation(conversationID) {
-		go c.answerSecret(worker, requestID, true, "", false, "no client is watching this conversation")
-		return
+	scope := ""
+	revealsGlobal := false
+	if action == "remove" {
+		backingScope, reveals, found := c.removeBacking(frame.Name)
+		if !found {
+			return pendingRequest{}, "no secret named " + strings.TrimSpace(frame.Name) + " to remove"
+		}
+		scope = backingScope
+		revealsGlobal = reveals
 	}
-	c.secretMu.Lock()
-	c.secretRequests[requestID] = &pendingSecret{
-		requestID:      requestID,
-		conversationID: conversationID,
-		worker:         worker,
-		name:           request.name,
-		description:    request.description,
-		hosts:          append([]string(nil), request.hosts...),
-		substitution:   copyWireSubstitution(request.substitution),
-		placeholder:    request.placeholder,
-		format:         request.format,
-		existing:       request.existing,
+	return pendingRequest{
+		ConversationID: frame.ConversationID,
+		Action:         action,
+		Name:           request.name,
+		Description:    request.description,
+		Hosts:          append([]string(nil), request.hosts...),
+		Substitution:   copyWireSubstitution(request.substitution),
+		Placeholder:    request.placeholder,
+		Format:         request.format,
+		Existing:       request.existing,
+		OneTime:        oneTime,
+		Scope:          scope,
+		RevealsGlobal:  revealsGlobal,
+	}, ""
+}
+
+// removeBacking resolves which effective entry an approved remove targets without reading any
+// value: a workspace override says whether a global entry will show through afterward.
+func (c *Control) removeBacking(name string) (string, bool, bool) {
+	name = strings.TrimSpace(name)
+	if c.opts.Vault == nil || name == "" {
+		return "", false, false
 	}
-	c.secretMu.Unlock()
-	c.publish(protocol.Frame{
+	resolved, err := c.opts.Vault.ForWorkspace(c.opts.Workspace.Path)
+	if err != nil {
+		return "", false, false
+	}
+	for _, meta := range resolved.Workspace {
+		if meta.Name == name {
+			return string(vault.Workspace), meta.Overrides, true
+		}
+	}
+	for _, meta := range resolved.Global {
+		if meta.Name == name {
+			return string(vault.Global), false, true
+		}
+	}
+	return "", false, false
+}
+
+func secretActionOfFrame(action string) (string, string) {
+	switch action {
+	case "", "request":
+		return "request", ""
+	case "remove":
+		return "remove", ""
+	default:
+		return "request", "a secret request action must be request or remove"
+	}
+}
+
+func (c *Control) refuseSecretRequest(conversationID string) string {
+	if c.isSubagent(conversationID) {
+		return "secret requests are not available in subagent conversations"
+	}
+	if info, found := c.conversationInfo(conversationID); found && info.Hidden {
+		return "secret requests are not available in hidden conversations"
+	}
+	return ""
+}
+
+func secretRequestFrame(request pendingRequest) protocol.Frame {
+	action := actionOfRequest(request)
+	eventScope := "workspace"
+	if action == "remove" {
+		eventScope = request.Scope
+	}
+	return protocol.Frame{
 		Type:           "secret",
-		ConversationID: conversationID,
+		ConversationID: request.ConversationID,
 		Secret: &protocol.SecretEvent{
 			Kind:           "request",
-			RequestID:      requestID,
-			ConversationID: conversationID,
-			Name:           request.name,
-			Description:    request.description,
-			Hosts:          append([]string(nil), request.hosts...),
-			Scope:          "workspace",
-			Substitution:   copyWireSubstitution(request.substitution),
-			Placeholder:    request.placeholder,
-			Format:         request.format,
-			Existing:       request.existing,
+			RequestID:      request.ID,
+			ConversationID: request.ConversationID,
+			Action:         action,
+			Name:           request.Name,
+			Description:    request.Description,
+			Hosts:          append([]string(nil), request.Hosts...),
+			Scope:          eventScope,
+			RevealsGlobal:  request.RevealsGlobal,
+			Queued:         true,
+			OneTime:        request.OneTime,
+			Substitution:   copyWireSubstitution(request.Substitution),
+			Placeholder:    request.Placeholder,
+			Format:         request.Format,
+			Existing:       request.Existing,
 		},
-	})
+	}
 }
 
 // answerSecretList answers a tool that asked what the workspace has. It is a read: no card,
@@ -986,188 +1057,321 @@ func (c *Control) answerSecretList(frame protocol.Frame) {
 	}, nil)
 }
 
-// SecretPrompt returns an open request by id, for the answer endpoint.
+// SecretPrompt returns an open request by id, for the answer endpoint. A claimed request is
+// no longer offered to another answer; callers that need the claim use ClaimSecretRequest.
 func (c *Control) SecretPrompt(requestID string) (SecretPrompt, bool) {
-	c.secretMu.Lock()
-	defer c.secretMu.Unlock()
-	pending, ok := c.secretRequests[requestID]
-	if !ok {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	pending, ok := findPendingLocked(c.pendingRequests, requestID)
+	if !ok || pending.claimed {
 		return SecretPrompt{}, false
 	}
-	return SecretPrompt{
-		RequestID:      pending.requestID,
-		ConversationID: pending.conversationID,
-		Name:           pending.name,
-		Description:    pending.description,
-		Hosts:          append([]string(nil), pending.hosts...),
-		Substitution:   copyWireSubstitution(pending.substitution),
-		Placeholder:    pending.placeholder,
-		Format:         pending.format,
-		Existing:       pending.existing,
-	}, true
+	return promptOfPending(*pending), true
 }
 
-// SecretResolution is the outcome the edge records after writing the vault. Meta is the final
-// stored entry; control filters its metadata for an environment engine so no substitution
-// claim travels to the worker or the stream.
+// SecretResolution is the outcome the edge records after writing the vault or creating a
+// one-time grant. Meta is the final stored entry for a stored secret; the fields beside it
+// carry one-time or remove metadata without a value.
 type SecretResolution struct {
 	Cancelled       bool
+	Action          string
+	OneTime         bool
+	Active          bool
+	Removed         bool
+	RevealsGlobal   bool
 	Scope           string
 	RestartRequired bool
 	RestartKind     string
 	Reason          string
 	Meta            *vault.Meta
+	Placeholder     string
+	Hosts           []string
+	Substitution    *protocol.Substitution
+	Format          string
 }
 
-// ResolveSecretOutcome answers the tool and closes the card with the final metadata and
-// restart kind. The value was already written by the HTTP layer; this side carries only the
-// outcome.
-func (c *Control) ResolveSecretOutcome(requestID string, outcome SecretResolution) bool {
-	c.secretMu.Lock()
-	pending, ok := c.secretRequests[requestID]
-	delete(c.secretRequests, requestID)
-	c.secretMu.Unlock()
+// ResolveSecretClaim records the outcome for a request the caller already claimed through
+// ClaimSecretRequest: it atomically removes the pending request and appends its continuation
+// intent, publishes the outcome, and dispatches the continuation. The tool was already told
+// queued and is not called again. A caller without the claim token cannot commit another answer.
+func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResolution) bool {
+	request, ok := c.claimedPending(prompt.RequestID, prompt.ClaimToken)
 	if !ok {
 		return false
 	}
-	kind := outcome.RestartKind
-	if !outcome.RestartRequired {
-		kind = ""
-	} else if kind != "worker" && kind != "sandbox" {
-		kind = c.SecretsRestartKind()
-		if kind == "" {
-			kind = c.defaultRestartKind()
-		}
+	action := actionOfRequest(request)
+	if outcome.Action != "" {
+		action = outcome.Action
 	}
-	var sub *protocol.Substitution
-	placeholder := ""
-	format := ""
-	if outcome.Meta != nil {
-		if c.SecretDelivery() == sandbox.DeliverySubstitute {
-			sub = wireSubstitution(outcome.Meta.Substitution)
-			placeholder = outcome.Meta.Placeholder
-			format = outcome.Meta.Format
-		}
-	} else if !outcome.Cancelled {
-		sub = copyWireSubstitution(pending.substitution)
-		placeholder = pending.placeholder
-		format = pending.format
-	}
-	c.answerSecretWith(pending.worker, requestID, outcome.Cancelled, outcome.Scope, outcome.RestartRequired, kind, sub, placeholder, format, outcome.Reason)
-	eventKind := "resolved"
+	oneTime := request.OneTime && action == "request"
 	if outcome.Cancelled {
-		eventKind = "cancelled"
+		err := c.commitPendingResolution(request.ID, nil)
+		if err != nil {
+			c.ReleaseSecretRequest(request.ID)
+			workerpool.Log("cancel secret request: %v", err)
+			return false
+		}
+		c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: cancelledEvent(request, action, oneTime, outcome)})
+		c.publish(protocol.Frame{Type: "state"})
+		return true
 	}
-	c.publish(protocol.Frame{
-		Type:           "secret",
-		ConversationID: pending.conversationID,
-		Secret: &protocol.SecretEvent{
-			Kind:            eventKind,
-			RequestID:       requestID,
-			ConversationID:  pending.conversationID,
-			Name:            pending.name,
-			Scope:           outcome.Scope,
-			Substitution:    sub,
-			Placeholder:     placeholder,
-			Format:          format,
-			Existing:        pending.existing,
-			RestartRequired: outcome.RestartRequired,
-			RestartKind:     kind,
-			Reason:          outcome.Reason,
-		},
-	})
+	continuation := c.continuationFor(request, action, oneTime, outcome)
+	err := c.commitPendingResolution(request.ID, continuation)
+	if err != nil {
+		c.ReleaseSecretRequest(request.ID)
+		workerpool.Log("resolve secret request: %v", err)
+		return false
+	}
+	restartKind := c.restartKindFor(outcome.RestartKind, outcome.RestartRequired)
+	c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: resolvedEvent(request, action, oneTime, outcome, continuation, restartKind)})
+	c.publish(protocol.Frame{Type: "state"})
+	// Both kinds: the tool has ended its run, so no later run end would apply an owed restart.
+	if continuation != nil {
+		c.dispatchPendingContinuations(context.Background())
+	}
 	return true
 }
 
-// ResolveSecret is the compatibility form without a final vault meta: it carries the pending
-// request's own metadata on a resolved event.
-func (c *Control) ResolveSecret(requestID string, cancelled bool, scope string, restart bool, reason string) bool {
-	kind := ""
-	if restart {
-		kind = c.SecretsRestartKind()
-		if kind == "" {
-			kind = c.defaultRestartKind()
-		}
+func cancelledEvent(request pendingRequest, action string, oneTime bool, outcome SecretResolution) *protocol.SecretEvent {
+	scope := request.Scope
+	if outcome.Scope != "" {
+		scope = outcome.Scope
 	}
-	return c.ResolveSecretOutcome(requestID, SecretResolution{
-		Cancelled: cancelled, Scope: scope, RestartRequired: restart, RestartKind: kind, Reason: reason,
-	})
+	return &protocol.SecretEvent{
+		Kind:           "cancelled",
+		RequestID:      request.ID,
+		ConversationID: request.ConversationID,
+		Action:         action,
+		Name:           request.Name,
+		Hosts:          append([]string(nil), request.Hosts...),
+		Scope:          scope,
+		RevealsGlobal:  request.RevealsGlobal || outcome.RevealsGlobal,
+		Queued:         true,
+		OneTime:        oneTime,
+		Substitution:   copyWireSubstitution(request.Substitution),
+		Placeholder:    request.Placeholder,
+		Format:         request.Format,
+		Existing:       request.Existing,
+		Reason:         outcome.Reason,
+	}
 }
 
-// cancelSecrets closes every open request for a conversation, or for the whole workspace
-// when the conversation is empty. A run that ended, a worker that died, and an update that
-// stopped the process all leave no one to answer.
+func (c *Control) restartKindFor(kind string, required bool) string {
+	if !required {
+		return ""
+	}
+	switch kind {
+	case "worker", "sandbox", "worker-sandbox":
+		return kind
+	}
+	kind = c.SecretsRestartKind()
+	if kind == "" {
+		kind = c.defaultRestartKind()
+	}
+	return kind
+}
+
+func (c *Control) continuationFor(request pendingRequest, action string, oneTime bool, outcome SecretResolution) *pendingContinuation {
+	if oneTime {
+		return oneTimeContinuation(request, outcome)
+	}
+	if action == "remove" {
+		return removeContinuation(request, outcome)
+	}
+	return setContinuation(request, outcome, c.SecretDelivery() == sandbox.DeliverySubstitute)
+}
+
+func newContinuation(request pendingRequest, action, kind string) *pendingContinuation {
+	return &pendingContinuation{
+		ID:               request.ID,
+		ConversationID:   request.ConversationID,
+		Action:           action,
+		ContinuationKind: kind,
+		Name:             request.Name,
+		Scope:            request.Scope,
+		CreatedAt:        pendingTimestamp(),
+	}
+}
+
+func continuationKindFor(restart bool) string {
+	if restart {
+		return "restart"
+	}
+	return "queue"
+}
+
+func oneTimeContinuation(request pendingRequest, outcome SecretResolution) *pendingContinuation {
+	continuation := newContinuation(request, "request", "queue")
+	continuation.OneTime = true
+	continuation.Placeholder = request.Placeholder
+	continuation.Format = request.Format
+	continuation.Hosts = append([]string(nil), request.Hosts...)
+	continuation.Substitution = copyWireSubstitution(request.Substitution)
+	applyOneTimeMeta(continuation, outcome)
+	continuation.active = outcome.Active
+	return continuation
+}
+
+func applyOneTimeMeta(continuation *pendingContinuation, outcome SecretResolution) {
+	if outcome.Placeholder != "" {
+		continuation.Placeholder = outcome.Placeholder
+	}
+	if outcome.Format != "" {
+		continuation.Format = outcome.Format
+	}
+	if len(outcome.Hosts) > 0 {
+		continuation.Hosts = append([]string(nil), outcome.Hosts...)
+	}
+	if outcome.Substitution != nil {
+		continuation.Substitution = copyWireSubstitution(outcome.Substitution)
+	}
+	if outcome.Meta == nil {
+		return
+	}
+	if outcome.Meta.Placeholder != "" {
+		continuation.Placeholder = outcome.Meta.Placeholder
+	}
+	if outcome.Meta.Format != "" {
+		continuation.Format = outcome.Meta.Format
+	}
+	if len(outcome.Meta.Hosts) > 0 {
+		continuation.Hosts = append([]string(nil), outcome.Meta.Hosts...)
+	}
+	continuation.Substitution = &protocol.Substitution{
+		Headers: outcome.Meta.Substitution.Headers,
+		Query:   outcome.Meta.Substitution.Query,
+		Body:    outcome.Meta.Substitution.Body,
+	}
+}
+
+func removeContinuation(request pendingRequest, outcome SecretResolution) *pendingContinuation {
+	continuation := newContinuation(request, "remove", continuationKindFor(outcome.RestartRequired))
+	if outcome.Scope != "" {
+		continuation.Scope = outcome.Scope
+	}
+	continuation.RevealsGlobal = request.RevealsGlobal || outcome.RevealsGlobal
+	return continuation
+}
+
+func setContinuation(request pendingRequest, outcome SecretResolution, substitute bool) *pendingContinuation {
+	continuation := newContinuation(request, "request", continuationKindFor(outcome.RestartRequired))
+	continuation.Placeholder = request.Placeholder
+	continuation.Format = request.Format
+	continuation.Hosts = append([]string(nil), request.Hosts...)
+	continuation.Substitution = copyWireSubstitution(request.Substitution)
+	if outcome.Scope != "" {
+		continuation.Scope = outcome.Scope
+	}
+	if outcome.Substitution != nil {
+		continuation.Substitution = copyWireSubstitution(outcome.Substitution)
+	}
+	if outcome.Placeholder != "" {
+		continuation.Placeholder = outcome.Placeholder
+	}
+	if outcome.Format != "" {
+		continuation.Format = outcome.Format
+	}
+	if len(outcome.Hosts) > 0 {
+		continuation.Hosts = append([]string(nil), outcome.Hosts...)
+	}
+	if outcome.Meta != nil {
+		applyMetaToContinuation(continuation, outcome.Meta, outcome.Scope, substitute)
+	}
+	return continuation
+}
+
+func applyMetaToContinuation(continuation *pendingContinuation, meta *vault.Meta, explicitScope string, substitute bool) {
+	if explicitScope == "" {
+		continuation.Scope = string(meta.Scope)
+	}
+	continuation.Hosts = append([]string(nil), meta.Hosts...)
+	if !substitute {
+		continuation.Substitution = nil
+		continuation.Placeholder = ""
+		continuation.Format = ""
+		return
+	}
+	continuation.Substitution = &protocol.Substitution{
+		Headers: meta.Substitution.Headers,
+		Query:   meta.Substitution.Query,
+		Body:    meta.Substitution.Body,
+	}
+	continuation.Placeholder = meta.Placeholder
+	continuation.Format = meta.Format
+}
+
+func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome SecretResolution, continuation *pendingContinuation, restartKind string) *protocol.SecretEvent {
+	event := &protocol.SecretEvent{
+		Kind:           "resolved",
+		RequestID:      request.ID,
+		ConversationID: request.ConversationID,
+		Action:         action,
+		Name:           request.Name,
+		Description:    request.Description,
+		Hosts:          append([]string(nil), request.Hosts...),
+		Existing:       request.Existing,
+		Reason:         outcome.Reason,
+	}
+	if oneTime {
+		event.OneTime = true
+		event.Active = outcome.Active
+		event.Hosts = append([]string(nil), continuation.Hosts...)
+		event.Substitution = copyWireSubstitution(continuation.Substitution)
+		event.Placeholder = continuation.Placeholder
+		event.Format = continuation.Format
+		return event
+	}
+	event.Scope = continuation.Scope
+	event.RevealsGlobal = continuation.RevealsGlobal
+	event.RestartRequired = outcome.RestartRequired
+	event.RestartKind = restartKind
+	if action == "remove" {
+		event.Removed = true
+	} else {
+		event.Substitution = copyWireSubstitution(continuation.Substitution)
+		event.Placeholder = continuation.Placeholder
+		event.Format = continuation.Format
+		if len(continuation.Hosts) > 0 {
+			event.Hosts = append([]string(nil), continuation.Hosts...)
+		}
+	}
+	return event
+}
+
+// cancelSecrets cancels pending requests for one conversation when its run is stopped,
+// including any continuation the conversation had waiting.
 func (c *Control) cancelSecrets(conversationID string) {
-	c.secretMu.Lock()
-	ids := []string{}
-	for id, pending := range c.secretRequests {
-		if conversationID == "" || pending.conversationID == conversationID {
-			ids = append(ids, id)
-		}
-	}
-	c.secretMu.Unlock()
-	for _, id := range ids {
-		c.ResolveSecret(id, true, "", false, "the run ended before the secret was set")
-	}
+	c.cancelPendingForConversation(conversationID, "the run was stopped before the secret was set")
 }
 
-// dropSecrets closes the cards without waiting for a worker that is gone or going. The tool
-// died with the process; there is nobody to answer.
-func (c *Control) dropSecrets(conversationID string) {
-	c.secretMu.Lock()
-	removed := []*pendingSecret{}
-	for id, pending := range c.secretRequests {
-		if conversationID == "" || pending.conversationID == conversationID {
-			removed = append(removed, pending)
-			delete(c.secretRequests, id)
-		}
-	}
-	c.secretMu.Unlock()
-	for _, pending := range removed {
-		c.publish(protocol.Frame{
-			Type:           "secret",
-			ConversationID: pending.conversationID,
-			Secret: &protocol.SecretEvent{
-				Kind:           "cancelled",
-				RequestID:      pending.requestID,
-				ConversationID: pending.conversationID,
-				Name:           pending.name,
-				Reason:         "the harness restarted before the secret was set",
-			},
-		})
-	}
-}
-
-func (c *Control) answerSecret(worker workerConn, requestID string, cancelled bool, scope string, restart bool, reason string) {
-	kind := ""
-	if restart {
-		kind = c.SecretsRestartKind()
-		if kind == "" {
-			kind = c.defaultRestartKind()
-		}
-	}
-	var sub *protocol.Substitution
-	c.answerSecretWith(worker, requestID, cancelled, scope, restart, kind, sub, "", "", reason)
-}
-
-func (c *Control) answerSecretWith(worker workerConn, requestID string, cancelled bool, scope string, restart bool, kind string, sub *protocol.Substitution, placeholder, format, reason string) {
+func (c *Control) sendSecretAnswer(worker workerConn, command protocol.Command) {
 	if worker == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = worker.CallInto(ctx, protocol.Command{
+	_ = worker.CallInto(ctx, command, nil)
+}
+
+func (c *Control) answerSecretQueued(worker workerConn, requestID, action string, oneTime bool) {
+	go c.sendSecretAnswer(worker, protocol.Command{
 		Type:            "secret_answer",
 		SecretRequestID: requestID,
-		Cancelled:       cancelled,
-		SecretScope:     scope,
-		RestartRequired: restart,
-		RestartKind:     kind,
-		Substitution:    copyWireSubstitution(sub),
-		Placeholder:     placeholder,
-		Format:          format,
+		SecretAction:    action,
+		Queued:          true,
+		OneTime:         oneTime,
+	})
+}
+
+func (c *Control) answerSecretCancelled(worker workerConn, requestID, action string, oneTime bool, reason string) {
+	go c.sendSecretAnswer(worker, protocol.Command{
+		Type:            "secret_answer",
+		SecretRequestID: requestID,
+		SecretAction:    action,
+		OneTime:         oneTime,
+		Cancelled:       true,
 		Reason:          reason,
-	}, nil)
+	})
 }
 
 // SecretsRestart reports whether the last applied change waits for the next sandbox start.

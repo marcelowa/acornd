@@ -1,5 +1,5 @@
 import type { RunFinishedNotice, RunFinishedOutcome } from "./bridgeContract";
-import type { EntryView } from "./wire";
+import type { EntryView, WireSecretEvent } from "./wire";
 
 export interface RunFinishedInput {
 	workspace: string;
@@ -11,6 +11,18 @@ export interface RunFinishedInput {
 	hasSecretRequest: boolean;
 	startedAt?: number | undefined;
 	now?: number | undefined;
+}
+
+/** The queued secret requests waiting in one session, by id. */
+export function queuedSecretIds(
+	pending: readonly WireSecretEvent[],
+	conversation: string,
+): ReadonlySet<string> {
+	return new Set(
+		pending
+			.filter((item) => item.queued === true && item.conversationId === conversation)
+			.map((item) => item.requestId),
+	);
 }
 
 export function runFinishedOutcome(input: {

@@ -63,7 +63,11 @@ func TestHostEngineDeliversSecretsIntoTheWorkerEnvironment(t *testing.T) {
 						"hosts":       []string{"api.example.com"},
 					},
 				}},
-				Reply: "the host card finished",
+			},
+			scriptRule{
+				Match: "keep busy",
+				Tools: []scriptTool{{Name: "bash", Args: map[string]any{"command": "sleep 6"}}},
+				Reply: "done being busy",
 			},
 			scriptRule{
 				Match: "list the host secrets",
@@ -217,6 +221,10 @@ func hostCardAnswer(t *testing.T, c *client, root string) {
 	if event.Placeholder != "" || event.Format != "" {
 		t.Errorf("the environment card should not carry a placeholder or format: %+v", event)
 	}
+	c.waitForQueued("personal", root, "HOST_CARD_TOKEN")
+	// Answered while another run is busy, the worker restart has to wait and the answer says so.
+	c.prompt("personal", root, "keep busy")
+	c.waitRunning("personal", root, 30*time.Second)
 	path := fmt.Sprintf("/api/workspaces/personal/conversations/%s/secrets/%s", root, event.RequestID)
 	status, body := c.do(http.MethodPost, path, map[string]any{
 		"value":       "host-card-value",
@@ -238,15 +246,12 @@ func hostCardAnswer(t *testing.T, c *client, root string) {
 	if !cardAnswer.RestartRequired || cardAnswer.RestartKind != "worker" {
 		t.Errorf("host card restart = %t %q, want true worker", cardAnswer.RestartRequired, cardAnswer.RestartKind)
 	}
-	finished := c.waitForText("personal", root, "the host card finished")
+	if !c.state("personal").Sandbox.SecretsRestart {
+		t.Error("the state should say a restart is owed while the run is busy")
+	}
+	finished := c.waitForText("personal", root, "done being busy")
 	if strings.Contains(finished.all(), "host-card-value") {
 		t.Fatalf("the host card value reached the transcript:\n%s", finished.all())
-	}
-	if !strings.Contains(finished.all(), "will continue automatically") || !strings.Contains(finished.all(), "worker will restart") {
-		t.Errorf("the tool should report the worker restart and continuation:\n%s", finished.all())
-	}
-	if strings.Contains(finished.all(), "sandbox will restart") || strings.Contains(finished.all(), "recreate") {
-		t.Errorf("the host card must not claim a sandbox restart or recreation:\n%s", finished.all())
 	}
 }
 

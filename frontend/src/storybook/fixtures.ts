@@ -49,6 +49,8 @@ function stateWithWorkspaceStatus(
 export function consoleFixture(options: ConsoleFixtureOptions = {}): FakeGatewayOptions {
 	const state = cloneFixture(wireFixtures.state) as Record<string, unknown>;
 	if (!options.hidden) normalizeVisible(state);
+	// A pending request opens the secret card; the stories that want one set it themselves.
+	delete state.pending;
 	if (options.empty === true) {
 		state.conversations = [];
 		delete state.conversation;

@@ -126,6 +126,7 @@ func (c *Control) startWorker(ctx context.Context) error {
 		Env:     workerEnv(manager, delivered),
 	})
 	worker.OnFrame(c.onFrame)
+	c.forgetWorkerRequestIDs()
 	if err := worker.Start(ctx); err != nil {
 		return fmt.Errorf("start worker: %w", err)
 	}
@@ -400,7 +401,6 @@ func (c *Control) workerFailed(worker workerConn, err error) {
 	c.workerUp = false
 	c.workerError = reason
 	c.mu.Unlock()
-	c.dropSecrets("")
 	workerpool.Log("worker died: %s", reason)
 	c.publish(protocol.Frame{Type: "state"})
 	// The supervisor restarts: work is committed before it is shown, so a fresh process
@@ -434,6 +434,9 @@ func (c *Control) recoverWithWorker(ctx context.Context) error {
 	}
 	if err := c.adoptConversation(ctx, active); err != nil {
 		return err
+	}
+	if !c.secretRestart.Load() {
+		c.dispatchPendingContinuations(context.WithoutCancel(ctx))
 	}
 	c.publish(protocol.Frame{Type: "state"})
 	return nil
@@ -510,12 +513,6 @@ func (c *Control) WorkerUp() bool {
 	return c.workerUp
 }
 
-// watchingConversation reports whether a client is looking at this conversation. A card in
-// another conversation's tab does not answer the tool that asked here.
-func (c *Control) watchingConversation(conversationID string) bool {
-	return c.hub.watching(conversationID)
-}
-
 // Watching reports whether a client is attached to any of this workspace's conversations.
 func (c *Control) Watching() bool {
 	return c.hub.attached()
@@ -546,7 +543,6 @@ func (c *Control) stopWorker() {
 	c.workerUp = false
 	c.mu.Unlock()
 	if worker != nil {
-		c.dropSecrets("")
 		worker.Close()
 	}
 }

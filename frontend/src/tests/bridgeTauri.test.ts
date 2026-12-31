@@ -461,6 +461,42 @@ describe("Tauri mobile bundle, uploads, notifications and back", () => {
 		]);
 	});
 
+	it("sends the secret-needed notice with the conversation title and nothing else", async () => {
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "plugin:notification|is_permission_granted") return true;
+			return undefined;
+		});
+		const bridge = createTauriBridge();
+		await bridge.notifySecretNeeded({
+			workspace: "personal",
+			conversation: "c1",
+			sessionTitle: "Refactor the SSE hub",
+		});
+		expect(tauriMocks.invoke.mock.calls).toEqual([
+			["plugin:notification|is_permission_granted", undefined],
+			[
+				"notify_secret_needed",
+				{
+					workspace: "personal",
+					conversation: "c1",
+					sessionTitle: "Refactor the SSE hub",
+				},
+			],
+		]);
+
+		tauriMocks.invoke.mockReset();
+		tauriMocks.invoke.mockImplementation(async (command: string) => {
+			if (command === "plugin:notification|is_permission_granted") return false;
+			throw new Error("should not notify");
+		});
+		await bridge.notifySecretNeeded({
+			workspace: "personal",
+			conversation: "c1",
+			sessionTitle: "Refactor the SSE hub",
+		});
+		expect(tauriMocks.invoke.mock.calls).toHaveLength(1);
+	});
+
 	it("listens for native back events", async () => {
 		const unlisteners: Array<ReturnType<typeof vi.fn>> = [];
 		const callbacks: Array<() => void> = [];

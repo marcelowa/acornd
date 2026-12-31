@@ -241,8 +241,12 @@
 		"secretRequestId": "s1",
 		"secrets": null,
 		"secretScope": "workspace",
+		"secretAction": "remove",
+		"queued": true,
+		"oneTime": true,
+		"removed": true,
 		"restartRequired": true,
-		"restartKind": "worker",
+		"restartKind": "worker-sandbox",
 		"substitution": {
 			"headers": true,
 			"query": true,
@@ -250,6 +254,9 @@
 		},
 		"placeholder": "123456789",
 		"format": "9-digit ID number",
+		"hosts": [
+			"github.com"
+		],
 		"reason": "declined"
 	},
 	"secret_list_answer": {

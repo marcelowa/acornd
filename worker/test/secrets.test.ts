@@ -230,24 +230,53 @@ describe("the list answer", () => {
 });
 
 describe("the request answer text", () => {
+	test("a queued acknowledgement names the request and tells the model to stop, nothing else", () => {
+		const text = answerText({ cancelled: false, queued: true }, "API_TOKEN");
+		expect(text).toBe(
+			"Queued API_TOKEN for the user. Stop here; I will continue automatically when it is answered.",
+		);
+		expect(text).not.toContain("Saved");
+		expect(text).not.toContain("restart");
+		expect(text).not.toContain("one-time");
+	});
+
+	test("a queued one-time acknowledgement says so and carries no placeholder", () => {
+		const text = answerText(
+			{ cancelled: false, queued: true, oneTime: true, placeholder: "$MSB_API_TOKEN" },
+			"API_TOKEN",
+		);
+		expect(text).toBe(
+			"Queued the one-time request for API_TOKEN for the user. Stop here; I will continue automatically when it is answered.",
+		);
+		expect(text).not.toContain("$MSB_API_TOKEN");
+		expect(text).not.toContain("Saved");
+		expect(text).not.toContain("restart");
+	});
+
 	test("reports saved locations, placeholder, format and the running sandbox", () => {
 		expect(
-			answerText({
-				cancelled: false,
-				scope: "workspace",
-				substitution: { headers: true, query: true, body: false },
-				placeholder: "123456789",
-				format: "9-digit ID number",
-			}),
+			answerText(
+				{
+					cancelled: false,
+					scope: "workspace",
+					substitution: { headers: true, query: true, body: false },
+					placeholder: "123456789",
+					format: "9-digit ID number",
+				},
+				"TOKEN",
+			),
 		).toBe(
 			"Saved to this workspace (substitutes in headers, query; placeholder 123456789; format 9-digit ID number). The running sandbox has it.",
 		);
 		expect(
-			answerText({
-				cancelled: false,
-				scope: "global",
-				substitution: { headers: false, query: false, body: true },
-			}),
+			answerText(
+				{
+					cancelled: false,
+					scope: "global",
+					substitution: { headers: false, query: false, body: true },
+				},
+				"TOKEN",
+			),
 		).toBe("Saved globally (substitutes in body). The running sandbox has it.");
 	});
 
@@ -256,14 +285,17 @@ describe("the request answer text", () => {
 			["worker", "Stop here; the worker will restart and I will continue automatically."],
 			["sandbox", "Stop here; the sandbox will restart and I will continue automatically."],
 		] as const) {
-			const text = answerText({
-				cancelled: false,
-				scope: "workspace",
-				substitution: { headers: true, query: false, body: false },
-				placeholder: "123456789",
-				restartRequired: true,
-				restartKind: kind,
-			});
+			const text = answerText(
+				{
+					cancelled: false,
+					scope: "workspace",
+					substitution: { headers: true, query: false, body: false },
+					placeholder: "123456789",
+					restartRequired: true,
+					restartKind: kind,
+				},
+				"TOKEN",
+			);
 			expect(text).toContain(sentence);
 			expect(text).not.toContain("recreate");
 			expect(text).not.toContain("The running sandbox has it.");
@@ -271,34 +303,43 @@ describe("the request answer text", () => {
 	});
 
 	test("omits substitution wording for an environment engine", () => {
-		expect(answerText({ cancelled: false, scope: "workspace" })).toBe(
+		expect(answerText({ cancelled: false, scope: "workspace" }, "TOKEN")).toBe(
 			"Saved to this workspace.",
 		);
 		expect(
-			answerText({
-				cancelled: false,
-				scope: "workspace",
-				format: "9-digit ID number",
-				placeholder: "$MSB_ENV",
-			}),
+			answerText(
+				{
+					cancelled: false,
+					scope: "workspace",
+					format: "9-digit ID number",
+					placeholder: "$MSB_ENV",
+				},
+				"TOKEN",
+			),
 		).toBe("Saved to this workspace.");
 		expect(
-			answerText({
-				cancelled: false,
-				scope: "workspace",
-				restartRequired: true,
-				restartKind: "worker",
-			}),
+			answerText(
+				{
+					cancelled: false,
+					scope: "workspace",
+					restartRequired: true,
+					restartKind: "worker",
+				},
+				"TOKEN",
+			),
 		).toBe(
 			"Saved to this workspace. Stop here; the worker will restart and I will continue automatically.",
 		);
 	});
 
 	test("a cancelled or refused request has no success or restart wording", () => {
-		const text = answerText({
-			cancelled: true,
-			reason: "This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.",
-		});
+		const text = answerText(
+			{
+				cancelled: true,
+				reason: "This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.",
+			},
+			"TOKEN",
+		);
 		expect(text).toBe(
 			"Not set: This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.",
 		);

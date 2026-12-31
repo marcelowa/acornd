@@ -1212,6 +1212,7 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			};
 		},
 		async notifyRunFinished(): Promise<void> {},
+		async notifySecretNeeded(): Promise<void> {},
 		async openWindow(name: WindowName): Promise<void> {
 			let target: RouteTarget;
 			switch (name) {
@@ -1662,7 +1663,9 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			);
 			if (!isRecord(raw) || typeof raw.restartRequired !== "boolean") return {};
 			const restartKind =
-				raw.restartKind === "worker" || raw.restartKind === "sandbox"
+				raw.restartKind === "worker" ||
+				raw.restartKind === "sandbox" ||
+				raw.restartKind === "worker-sandbox"
 					? raw.restartKind
 					: undefined;
 			return {

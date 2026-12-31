@@ -6,7 +6,7 @@ import type { HostCapabilities, InputCapabilities, LayoutMode } from "../bridge"
 import type { NavigationHost, RouteTarget } from "../routes";
 import type { ConsoleController } from "../consoleController";
 import { Button, Dot } from "../components/primitives";
-import { SecretRequestDialog } from "../components/SecretRequestDialog";
+import { SecretRequestQueue } from "../components/SecretRequestDialog";
 import { RealComposer } from "../composer/RealComposer";
 import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
@@ -640,9 +640,10 @@ function GlobalSheets({ controller }: { controller: ConsoleController }) {
 			{renameSheet}
 			{inspectorSheet}
 			{realMode ? (
-				<SecretRequestDialog
-					request={real.secretRequest}
+				<SecretRequestQueue
+					requests={real.secretRequests}
 					substitutes={real.substitutes}
+					admin={real.secretAdmin}
 					onAnswer={real.answerSecret}
 					onCancel={real.cancelSecret}
 				/>

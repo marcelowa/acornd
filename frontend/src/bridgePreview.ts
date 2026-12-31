@@ -1,4 +1,4 @@
-import fixture from "../../desktop/testdata/view.json";
+import fixture from "../../desktop/testdata/view.json" with { type: "json" };
 import type {
 	AccountPasskey,
 	AccountPasskeysAnswer,
@@ -1291,6 +1291,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			};
 		},
 		async notifyRunFinished(_run: RunFinishedNotice): Promise<void> {},
+		async notifySecretNeeded(): Promise<void> {},
 		setLayout(mode: LayoutMode): void {
 			if (layout === mode) return;
 			layout = mode;

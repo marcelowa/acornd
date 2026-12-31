@@ -176,11 +176,16 @@ const commandShapes: { [K in Command["type"]]: Keys<CommandOf<K>> } = {
 		secretRequestId: "required",
 		cancelled: "optional",
 		secretScope: "optional",
+		secretAction: "optional",
+		queued: "optional",
+		oneTime: "optional",
+		removed: "optional",
 		restartRequired: "optional",
 		restartKind: "optional",
 		substitution: "optional",
 		placeholder: "optional",
 		format: "optional",
+		hosts: "optional",
 		reason: "optional",
 	},
 	secret_list_answer: {
@@ -262,6 +267,8 @@ const frameShapes = {
 		type: "required",
 		id: "required",
 		conversationId: "required",
+		action: "optional",
+		oneTime: "optional",
 		name: "required",
 		description: "optional",
 		hosts: "optional",
@@ -337,8 +344,14 @@ describe("frames Go reads and forwards", () => {
 		const covered = new Set([
 			...Object.keys(frameShapes).filter((name) => name !== "auth"),
 			...Object.keys(authShapes).map((kind) => `auth_${kind}`),
-			// The interface's own frame: the worker never sends or reads it.
+			// The interface's own frame, in every durable-queue/one-time/remove shape: the
+			// worker never sends or reads any of these.
 			"secret_event",
+			"secret_event_queued",
+			"secret_event_one_time_resolved",
+			"secret_event_used",
+			"secret_event_remove_resolved",
+			"secret_event_cancelled",
 		]);
 		expect(Object.keys(frames).filter((name) => !covered.has(name))).toEqual([]);
 	});

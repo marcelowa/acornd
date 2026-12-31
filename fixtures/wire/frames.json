@@ -126,6 +126,77 @@
 			"reason": "declined"
 		}
 	},
+	"secret_event_cancelled": {
+		"type": "secret",
+		"conversationId": "7",
+		"secret": {
+			"kind": "cancelled",
+			"requestId": "s4",
+			"conversationId": "7",
+			"reason": "the user cancelled"
+		}
+	},
+	"secret_event_one_time_resolved": {
+		"type": "secret",
+		"conversationId": "7",
+		"secret": {
+			"kind": "resolved",
+			"requestId": "s2",
+			"conversationId": "7",
+			"name": "TOKEN",
+			"hosts": [
+				"github.com"
+			],
+			"oneTime": true,
+			"active": true,
+			"substitution": {
+				"headers": true,
+				"query": false,
+				"body": true
+			},
+			"placeholder": "ph_123",
+			"format": "9-digit ID number"
+		}
+	},
+	"secret_event_queued": {
+		"type": "secret",
+		"conversationId": "7",
+		"secret": {
+			"kind": "request",
+			"requestId": "s2",
+			"conversationId": "7",
+			"name": "TOKEN",
+			"description": "for gh",
+			"scope": "workspace",
+			"queued": true
+		}
+	},
+	"secret_event_remove_resolved": {
+		"type": "secret",
+		"conversationId": "7",
+		"secret": {
+			"kind": "resolved",
+			"requestId": "s3",
+			"conversationId": "7",
+			"action": "remove",
+			"name": "TOKEN",
+			"scope": "workspace",
+			"revealsGlobal": true,
+			"removed": true,
+			"restartRequired": true,
+			"restartKind": "worker-sandbox"
+		}
+	},
+	"secret_event_used": {
+		"type": "secret",
+		"conversationId": "7",
+		"secret": {
+			"kind": "used",
+			"requestId": "s2",
+			"conversationId": "7",
+			"oneTime": true
+		}
+	},
 	"secret_list": {
 		"type": "secret_list",
 		"id": "f2",
@@ -135,6 +206,8 @@
 		"type": "secret_request",
 		"id": "f1",
 		"conversationId": "7",
+		"action": "remove",
+		"oneTime": true,
 		"name": "TOKEN",
 		"description": "for gh",
 		"hosts": [

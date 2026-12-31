@@ -12,7 +12,12 @@ import {
 	waitUntil,
 	waitUntilGone,
 } from "../../../storybook/play";
-import { openSecretRequest, secretFixture } from "./secretRequestStoryData";
+import {
+	openSecretRequest,
+	pendingFixture,
+	queuedRow,
+	secretFixture,
+} from "./secretRequestStoryData";
 
 const SECRET_REFUSAL =
 	"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
@@ -42,7 +47,7 @@ export const SecretRequestCard: Story = {
 		await waitFor(() => {
 			const input = findTestId("secret-request-value");
 			return input instanceof HTMLInputElement &&
-				input.placeholder === "leave blank to keep the stored value"
+				input.placeholder === "blank keeps the stored value"
 				? input
 				: null;
 		}, "the existing secret placeholder did not appear");
@@ -136,7 +141,7 @@ export const SecretRequestSaveError: Story = {
 };
 
 export const SecretRequestCancelled: Story = {
-	name: "Secret request: Cancelled — Not now closes the card",
+	name: "Secret request: Cancelled — Cancel request closes the card",
 	parameters: {
 		storybook: {
 			fixture: secretFixture(),
@@ -145,7 +150,38 @@ export const SecretRequestCancelled: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-dialog", "Not now");
+		await clickDialogButton("secret-request-dialog", "Cancel request");
 		await waitUntilGone("secret-request-dialog");
+	},
+};
+
+export const SecretRequestQueued: Story = {
+	name: "Secret request: Queued — queued tag on Set GITHUB_TOKEN",
+	parameters: {
+		storybook: {
+			fixture: pendingFixture([queuedRow()]),
+			workspace: "home",
+		},
+	},
+	play: async () => {
+		await openSecretRequest();
+		await waitForDialogText("secret-request-dialog", "queued");
+	},
+};
+
+export const SecretRequestQueuedSeveral: Story = {
+	name: "Secret request: Queued — 1 of 2 with Next",
+	parameters: {
+		storybook: {
+			fixture: pendingFixture([
+				queuedRow(),
+				queuedRow({ requestId: "second", name: "NPM_TOKEN", existing: false }),
+			]),
+			workspace: "home",
+		},
+	},
+	play: async () => {
+		await openSecretRequest();
+		await waitForDialogText("secret-request-dialog", "1 of 2");
 	},
 };

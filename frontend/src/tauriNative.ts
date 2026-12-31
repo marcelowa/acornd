@@ -1,4 +1,9 @@
-import type { LifecycleEvent, RunFinishedNotice, SupportBundleReceipt } from "./bridgeContract";
+import type {
+	LifecycleEvent,
+	RunFinishedNotice,
+	SecretNeededNotice,
+	SupportBundleReceipt,
+} from "./bridgeContract";
 import { contentDispositionFilename, failureMessage } from "./bridgeWeb";
 import { normalizeLifecycleEvent } from "./capabilities";
 import { parseHttpUrl } from "./lib/httpUrl";
@@ -70,6 +75,19 @@ export async function notifyNativeRunFinished(run: RunFinishedNotice): Promise<v
 	}
 	try {
 		await tauriInvoke<unknown>("notify_run_finished", args);
+	} catch {
+		// A refused or failed local notification must not break the console.
+	}
+}
+
+export async function notifyNativeSecretNeeded(notice: SecretNeededNotice): Promise<void> {
+	if (!(await notificationPermission())) return;
+	try {
+		await tauriInvoke<unknown>("notify_secret_needed", {
+			workspace: notice.workspace,
+			conversation: notice.conversation,
+			sessionTitle: notice.sessionTitle,
+		});
 	} catch {
 		// A refused or failed local notification must not break the console.
 	}

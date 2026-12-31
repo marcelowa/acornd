@@ -280,6 +280,14 @@ interface InputCapabilities {
   designed. P7 stays skipped/blocked until the owner unblocks it and decides ownership. If push
   resumes later, the choice is self-hosted owner APNs/FCM credentials or an acornd-operated
   relay; a self-hosted gateway cannot safely ship app vendor secrets.
+- **A secret request's local notification needs none of that (issue #155).** It uses the *local*
+  path above — while the app runs, never closed/backgrounded — the same mechanism a run-finished
+  notification already uses: a fixed title (`Needs a secret`), the conversation's title as the body
+  (falling back to the workspace's), never the secret's name, description, hosts or value. It only
+  sees a request the running app has observed in its own state or stream, so a request raised in a
+  workspace nobody has open does not notify until that workspace is next loaded — there is no
+  install-wide poll for it. A closed-app push for it waits on P7 like everything else push. Built
+  for the desktop app; web and mobile send none.
 
 ### D14 — Platform boundaries and Rust adapters
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runFinishedNotice, runFinishedOutcome } from "../notifications";
+import { queuedSecretIds, runFinishedNotice, runFinishedOutcome } from "../notifications";
 import type { EntryView } from "../wire";
 
 const assistant = (error?: string): EntryView => ({
@@ -74,5 +74,16 @@ describe("run finished notifications", () => {
 			sessionTitle: "Refactor the SSE hub",
 			outcome: "action-required",
 		});
+	});
+});
+
+describe("queued secret ids", () => {
+	it("lists only the queued requests of the one session", () => {
+		const pending = [
+			{ kind: "request", requestId: "a", conversationId: "7", queued: true },
+			{ kind: "request", requestId: "b", conversationId: "8", queued: true },
+			{ kind: "request", requestId: "c", conversationId: "7" },
+		] as const;
+		expect([...queuedSecretIds(pending, "7")]).toEqual(["a"]);
 	});
 });

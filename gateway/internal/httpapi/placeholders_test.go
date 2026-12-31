@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,6 +205,13 @@ type httpMicroDriver struct {
 	preflightErr   error
 	preflightCalls int
 	secretsChanged int
+	stops          int
+	onPreflight    func()
+}
+
+func (d *httpMicroDriver) Stop(context.Context, string) error {
+	d.stops++
+	return nil
 }
 
 func (d *httpMicroDriver) Name() string                                     { return "microsandbox" }
@@ -212,6 +220,9 @@ func (d *httpMicroDriver) SecretEnvInWorker() bool                          { re
 func (d *httpMicroDriver) List(context.Context) ([]sandbox.Instance, error) { return nil, nil }
 func (d *httpMicroDriver) PreflightPlaceholderChange(_ context.Context, _ string, _ []sandbox.Secret) error {
 	d.preflightCalls++
+	if d.onPreflight != nil {
+		d.onPreflight()
+	}
 	return d.preflightErr
 }
 func (d *httpMicroDriver) SecretsChanged(_ context.Context, _ string, _ []sandbox.Secret) (sandbox.SecretChange, error) {
@@ -361,12 +372,12 @@ func TestSecretWorkerHelper(t *testing.T) {
 		}
 		if command.Type == "attach" {
 			_ = encoder.Encode(map[string]any{"type": "response", "id": command.ID, "ok": true, "data": map[string]any{}})
-			_ = encoder.Encode(protocol.Frame{Type: "secret_request", ID: "r1", ConversationID: "7", Name: "TOKEN"})
-			_ = encoder.Encode(protocol.Frame{Type: "secret_request", ID: "r2", ConversationID: "7", Name: "EMPTY", Description: "new"})
-			_ = encoder.Encode(protocol.Frame{Type: "secret_request", ID: "r3", ConversationID: "7", Name: "NEW", Description: "new desc"})
-			_ = encoder.Encode(protocol.Frame{Type: "secret_request", ID: "r4", ConversationID: "7", Name: "OFF", Description: "off"})
+			for _, frame := range helperSecretFrames() {
+				_ = encoder.Encode(frame)
+			}
 			continue
 		}
+		recordHelperPrompt(command.Type, scanner.Bytes())
 		if command.Type == "shutdown" {
 			_ = encoder.Encode(map[string]any{"type": "response", "id": command.ID, "ok": true, "data": map[string]any{}})
 			os.Exit(0)
@@ -374,7 +385,12 @@ func TestSecretWorkerHelper(t *testing.T) {
 		var data any = map[string]any{}
 		switch command.Type {
 		case "conversations":
-			data = map[string]any{"conversations": []any{}}
+			data = map[string]any{"conversations": helperConversations()}
+		case "describe":
+			// A model to run the continuation with.
+			data = protocol.Describe{Providers: []protocol.ProviderInfo{{
+				ID: "faux", Authenticated: true, Models: []protocol.ModelInfo{{ID: "m"}},
+			}}}
 		case "create":
 			data = map[string]any{"conversationId": "7"}
 		}
@@ -383,8 +399,48 @@ func TestSecretWorkerHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+// helperSecretFrames is what the helper worker asks for: the frames a test put in the
+// environment, or the four the answer flow uses.
+func helperSecretFrames() []protocol.Frame {
+	var frames []protocol.Frame
+	if raw := os.Getenv("ACORND_TEST_SECRET_FRAMES"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &frames); err != nil {
+			os.Exit(1)
+		}
+		return frames
+	}
+	for _, ask := range [][3]string{{"r1", "TOKEN", ""}, {"r2", "EMPTY", "new"}, {"r3", "NEW", "new desc"}, {"r4", "OFF", "off"}} {
+		frames = append(frames, protocol.Frame{Type: "secret_request", ID: ask[0], ConversationID: "7", Name: ask[1], Description: ask[2]})
+	}
+	return frames
+}
+
+// helperConversations is one running conversation when a test needs a run in flight.
+func helperConversations() []protocol.ConversationInfo {
+	if os.Getenv("ACORND_TEST_SECRET_RUNNING") == "" {
+		return []protocol.ConversationInfo{}
+	}
+	return []protocol.ConversationInfo{{ID: "9", Title: "busy", Root: true, Running: true}}
+}
+
+// recordHelperPrompt keeps the prompts the gateway sent, so a test can read the continuation.
+func recordHelperPrompt(commandType string, line []byte) {
+	path := os.Getenv("ACORND_TEST_SECRET_PROMPTS")
+	if path == "" || commandType != "prompt" {
+		return
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer func() { _ = file.Close() }()
+	_, _ = file.Write(append(append([]byte(nil), line...), '\n'))
+}
+
 type secretAnswerFlow struct {
 	answer        func(id, body string) *httptest.ResponseRecorder
+	ids           map[string]string
+	driver        *httpMicroDriver
 	ctl           *control.Control
 	store         *vault.Store
 	workspacePath string
@@ -397,19 +453,37 @@ type secretAnswerResult struct {
 }
 
 func TestSecretRequestAnswerHTTPFlow(t *testing.T) {
-	flow := newSecretAnswerFlow(t)
+	// A run in flight, so a change that needs a restart waits for it and says so.
+	flow := newSecretAnswerFlow(t, "1")
 	assertExistingAnswerKeepsStored(t, flow, flow.answer("r1", `{"value":""}`))
 	assertNewEmptyAndAllOffRefused(t, flow)
 	assertNewAnswerStoresAndReportsSandbox(t, flow)
 }
 
-func newSecretAnswerFlow(t *testing.T) secretAnswerFlow {
+// With nothing running, a change that needs a restart is applied by the answer itself: the run
+// that asked has ended, so no later settlement would do it.
+func TestAnAnswerRestartsAnIdleSandbox(t *testing.T) {
+	flow := newSecretAnswerFlow(t, "")
+	answered := flow.answer("r3", `{"value":"new-secret","description":"new desc","hosts":["api.example.com"]}`)
+	if answered.Code != http.StatusOK {
+		t.Fatalf("answer = %d %s", answered.Code, answered.Body.String())
+	}
+	if result := decodeAnswerResult(t, answered.Body.Bytes()); result.RestartRequired {
+		t.Errorf("an applied restart is still reported as owed: %+v", result)
+	}
+	if flow.driver.stops == 0 || flow.ctl.SecretsRestart() {
+		t.Errorf("the sandbox was not restarted: stops %d, owed %t", flow.driver.stops, flow.ctl.SecretsRestart())
+	}
+}
+
+func newSecretAnswerFlow(t *testing.T, running string) secretAnswerFlow {
 	t.Helper()
 	binaryPath, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ACORND_TEST_SECRET_WORKER", "1")
+	t.Setenv("ACORND_TEST_SECRET_RUNNING", running)
 	t.Setenv("ACORND_TEST_WORKER_BIN", binaryPath)
 	script := filepath.Join(t.TempDir(), "worker.sh")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec \"$ACORND_TEST_WORKER_BIN\" -test.run='^TestSecretWorkerHelper$'\n"), 0o755); err != nil {
@@ -453,40 +527,38 @@ func newSecretAnswerFlow(t *testing.T) secretAnswerFlow {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ctl.Unsubscribe(subscription.ID) })
-	waitForSecretPrompts(t, ctl)
+	ids := waitForSecretPrompts(t, ctl, "TOKEN", "EMPTY", "NEW", "OFF")
 	handler := New(workspaces, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<!doctype html>")}}, nil, Gate{}).Handler()
 	return secretAnswerFlow{
 		answer: func(id, body string) *httptest.ResponseRecorder {
-			return do(t, handler, http.MethodPost, "/api/workspaces/w/conversations/7/secrets/"+id, body)
+			return do(t, handler, http.MethodPost, "/api/workspaces/w/conversations/7/secrets/"+ids[id], body)
 		},
-		ctl: ctl, store: store, workspacePath: workspacePath,
+		ids: ids, driver: driver, ctl: ctl, store: store, workspacePath: workspacePath,
 	}
 }
 
-func waitForSecretPrompts(t *testing.T, ctl *control.Control) {
+// waitForSecretPrompts waits for the named requests and returns the control's id for each, keyed
+// by the helper's own short id in the order the names were asked (r1, r2, ...).
+func waitForSecretPrompts(t *testing.T, ctl *control.Control, names ...string) map[string]string {
 	t.Helper()
-	ids := []string{"r1", "r2", "r3", "r4"}
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if allSecretPromptsReady(ctl, ids) {
-			break
+	for {
+		byName := map[string]string{}
+		for _, pending := range ctl.StateFor(control.Caller{Admin: true}, "7").Pending {
+			byName[pending.Name] = pending.RequestID
+		}
+		if len(byName) == len(names) {
+			ids := map[string]string{}
+			for index, name := range names {
+				ids[fmt.Sprintf("r%d", index+1)] = byName[name]
+			}
+			return ids
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("requests were not pending: %v", byName)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	for _, id := range ids {
-		if _, ok := ctl.SecretPrompt(id); !ok {
-			t.Fatalf("request %s was not pending", id)
-		}
-	}
-}
-
-func allSecretPromptsReady(ctl *control.Control, ids []string) bool {
-	for _, id := range ids {
-		if _, ok := ctl.SecretPrompt(id); !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func decodeAnswerResult(t *testing.T, body []byte) secretAnswerResult {
@@ -530,7 +602,7 @@ func assertNewEmptyAndAllOffRefused(t *testing.T, flow secretAnswerFlow) {
 	if emptyNew.Code != http.StatusBadRequest || !strings.Contains(emptyNew.Body.String(), "needs a value") {
 		t.Errorf("new empty answer = %d %q", emptyNew.Code, emptyNew.Body.String())
 	}
-	if _, ok := flow.ctl.SecretPrompt("r2"); !ok {
+	if _, ok := flow.ctl.SecretPrompt(flow.ids["r2"]); !ok {
 		t.Error("refused new answer should leave the card pending")
 	}
 	// All-off substitution is refused at the HTTP boundary and writes nothing.
@@ -538,7 +610,7 @@ func assertNewEmptyAndAllOffRefused(t *testing.T, flow secretAnswerFlow) {
 	if allOff.Code != http.StatusBadRequest || !strings.Contains(strings.ToLower(allOff.Body.String()), "substitution") {
 		t.Errorf("all-off answer = %d %q", allOff.Code, allOff.Body.String())
 	}
-	if _, ok := flow.ctl.SecretPrompt("r4"); !ok {
+	if _, ok := flow.ctl.SecretPrompt(flow.ids["r4"]); !ok {
 		t.Error("all-off answer should leave the card pending")
 	}
 }

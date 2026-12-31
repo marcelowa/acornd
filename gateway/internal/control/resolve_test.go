@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
@@ -31,10 +32,16 @@ func vaultWith(t *testing.T, entries ...vault.Upsert) *vault.Store {
 
 func controlWithVault(t *testing.T, store *vault.Store) *Control {
 	t.Helper()
+	dataDir := t.TempDir()
+	state := layout.State(dataDir, "w")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return New(Options{
 		Workspace:   Workspace{Name: "w", Path: t.TempDir()},
-		DataDir:     t.TempDir(),
+		DataDir:     dataDir,
 		StoragePath: t.TempDir() + "/storage",
+		PendingPath: layout.Pending(state),
 		Vault:       store,
 	})
 }
