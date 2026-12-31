@@ -633,6 +633,17 @@ func (c *Control) removePendingContinuations(ids []string) (cancelled bool, err 
 	return cancelled, err
 }
 
+// owesContinuation reports whether a workspace's queue file holds an answered request whose turn
+// was never started. An unreadable file reports false: opening the workspace reports it.
+func owesContinuation(path string) bool {
+	payload, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var document pendingDocument
+	return json.Unmarshal(payload, &document) == nil && len(document.Continuations) > 0
+}
+
 // dispatchPendingContinuations starts the automatic turns owed after answers. One dispatcher
 // runs at a time, or two callers would each send the same continuation. A call that arrives while
 // one is running (including from inside it, after a restart) asks it for another pass.

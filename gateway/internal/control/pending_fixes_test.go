@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
@@ -315,5 +317,54 @@ func TestTheWorkersOwnIDDiesWithItsProcess(t *testing.T) {
 	}
 	if _, ok := control.SecretPrompt("s1"); ok {
 		t.Error("a new worker numbers from s1 again, so the old s1 must not find a request")
+	}
+}
+
+func TestOpenStartsTheWorkspacesThatOweATurn(t *testing.T) {
+	command, log := scriptedWorker(t)
+	options := WorkspacesOptions{DataDir: t.TempDir(), WorkspacesDir: t.TempDir(), WorkerCommand: command,
+		Model: "faux/m"}
+	first := NewWorkspaces(options)
+	if err := first.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"owed", "waiting"} {
+		if err := first.Add(Workspace{Name: name, Path: t.TempDir()}); err != nil {
+			t.Fatal(err)
+		}
+		state := layout.State(options.DataDir, name)
+		if err := os.MkdirAll(state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		document := `{"version":1,"requests":[{"id":"r","conversationId":"7","name":"A"}],"continuations":[]}`
+		if name == "owed" {
+			document = `{"version":1,"requests":[],"continuations":[{"id":"c","conversationId":"7","name":"A","continuationKind":"queue"}]}`
+		}
+		if err := os.WriteFile(layout.Pending(state), []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first.Close()
+
+	workspaces := NewWorkspaces(options)
+	if err := workspaces.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(workspaces.Close)
+	deadline := time.Now().Add(5 * time.Second)
+	for promptsIn(log) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if promptsIn(log) != 1 {
+		t.Fatalf("prompts = %d, want the owed turn", promptsIn(log))
+	}
+	var started []string
+	for _, workspace := range workspaces.List() {
+		if workspaces.controlFor(workspace.Name) != nil {
+			started = append(started, workspace.Name)
+		}
+	}
+	if slices.Contains(started, "waiting") {
+		t.Errorf("a workspace that owes nothing was started: %v", started)
 	}
 }

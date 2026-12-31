@@ -295,6 +295,8 @@ type Workspaces struct {
 	progress map[string]Progress
 	starting map[string]*sync.Mutex
 	closed   bool
+	// resuming is the start of the workspaces that owe an answered request its turn.
+	resuming sync.WaitGroup
 
 	// engines is the machine's answer for the chooser. It is kept because the probe behind it
 	// does real work (bubblewrap runs a user namespace) and the answer rarely moves — but it
@@ -350,18 +352,39 @@ func (w *Workspaces) Open(ctx context.Context) error {
 		// still be told what is wrong with it. Exiting here would leave nothing to talk to.
 		workerpool.Log("%s workspace: %v", PersonalWorkspaceName, err)
 	}
+	w.resuming.Go(func() { w.resumeContinuations(ctx) })
 	go w.evictIdle(ctx)
 	return nil
 }
 
+// resumeContinuations starts every workspace that owes an answered request its turn. A workspace
+// is otherwise only started when somebody opens it, and the answer would wait for that.
+func (w *Workspaces) resumeContinuations(ctx context.Context) {
+	for _, workspace := range w.List() {
+		if ctx.Err() != nil {
+			return
+		}
+		if !owesContinuation(layout.Pending(layout.State(w.opts.DataDir, workspace.Name))) {
+			continue
+		}
+		if _, err := w.Ensure(ctx, workspace.Name); err != nil {
+			workerpool.Log("%s workspace: %v", workspace.Name, err)
+		}
+	}
+}
+
 func (w *Workspaces) Close() {
+	// A workspace still being resumed would register its control after the sweep below.
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
+	w.resuming.Wait()
 	w.mu.Lock()
 	controls := make([]*Control, 0, len(w.controls))
 	for _, control := range w.controls {
 		controls = append(controls, control)
 	}
 	w.controls = map[string]*Control{}
-	w.closed = true
 	w.mu.Unlock()
 	for _, control := range controls {
 		control.Close()
