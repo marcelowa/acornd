@@ -5,8 +5,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
 // The bubblewrap engine, end to end: a workspace that chose it says so, and its tools run inside
@@ -337,4 +340,39 @@ func firstPrivateIPv4(usable func(net.IP) bool) string {
 		return ip.String()
 	}
 	return ""
+}
+
+// A gateway that dies leaves its bwrap sandboxes running on purpose, for the next one to adopt
+// (ADR 0024). A test has no next gateway, so its cleanup has to stop them, for every workspace it
+// made and not only the first.
+func TestBwrapSandboxesOfACrashedGatewayAreStoppedWithTheTest(t *testing.T) {
+	bwrapEngine(t)
+	var pids []int
+	t.Run("crash", func(t *testing.T) {
+		bwrapEngine(t)
+		s := start(t)
+		c := s.client()
+		c.waitForConversation("personal")
+		c.post("/api/workspaces", map[string]any{"name": "second", "engine": "bwrap"}, nil)
+		c.waitForConversation("second")
+		for _, name := range s.sandboxesOwnedByTest() {
+			raw, err := os.ReadFile(filepath.Join(s.SandboxState, "bwrap", name, "supervisor.pid"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(string(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pids = append(pids, pid)
+		}
+		if err := s.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, pid := range pids {
+		if sandbox.Alive(pid) {
+			t.Errorf("sandbox pid %d outlived the test that made it", pid)
+		}
+	}
 }

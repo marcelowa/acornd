@@ -138,8 +138,9 @@ var AllowedInTests = map[string][]string{
 	// The feature suite drives a real gateway binary; it reaches the engine only to install one, and the
 	// door's credential file to sign its clients in — a console with no proof answers nobody (ADR 0036 §3).
 	// Its foundation check also pins the install-folder contract across layout, people, identity and
-	// sessions before the HTTP routes exist for it, which keeps the foundation reachable from the test root.
-	"internal/e2e": {"internal/identity", "internal/layout", "internal/people", "internal/sandbox", "internal/sandbox/microsandbox", "internal/sandbox/youki", "internal/sessions"},
+	// sessions before the HTTP routes exist for it, which keeps the foundation reachable from the test root. It also
+	// reaches bwrap to stop the sandboxes a test left, which run in sessions of their own.
+	"internal/e2e": {"internal/identity", "internal/layout", "internal/people", "internal/sandbox", "internal/sandbox/bwrap", "internal/sandbox/microsandbox", "internal/sandbox/youki", "internal/sessions"},
 	// The edge's unit tests build install folders and write layout's files directly, as a fixture for the
 	// routes that read remote.json, people.json and the install settings. The secret refusal tests
 	// build the production microsandbox driver and its sandbox types to prove the HTTP 400 maps the
