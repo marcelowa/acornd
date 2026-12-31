@@ -111,6 +111,38 @@ Story-local helpers and fixtures live next to the stories they serve.
 - This is standards rule T16. The story name must say what the state is; the pixels show only
   the product.
 
+#### No "meta" text
+
+"Meta" text is a sentence that narrates how the system works, or explains the design to the
+person looking at the screen, instead of giving them something to decide or act on. It is the
+most common way T16 slips through review: it reads like helpful, reassuring product copy, so it
+survives until someone names it.
+
+**The test:** would the person need this text to decide what to do next, or to know a
+consequence of the action in front of them (a restart, a deletion, data that will or will not be
+kept)? If yes, say that, as short as the rest of the screen. If the sentence only explains a
+mechanism, a guarantee, or why the feature is designed this way, cut it — do not replace it with
+another explanation. The state's existing labels and tags usually already say it.
+
+- Bad: "Waiting for you to answer. The request stays queued until you do." — narrates the queue
+  mechanism; a `queued` tag already says the state.
+- Bad: "Not saved · one use. The agent reads it once; it is never written to the vault." —
+  explains the implementation; keep the `one-time`/`single use` tags, drop the sentence.
+- Good: "Query and body values can appear in upstream logs, browser history, or caches." — a
+  consequence the person needs before they pick a location for the value.
+- Good: "Commands will lose access to this secret." — the consequence of the removal the person
+  is about to confirm.
+- Good: "worker and sandbox will restart." — a consequence of the action, stated as a fact, not
+  explained.
+
+**No automated check.** A linter cannot reliably tell a consequence ("will lose access", "will
+restart") from a mechanism explanation ("is never written", "reads it once") — both are plain
+sentences near the same words ("never", "only", "the agent"), and the shipped dialog already
+has a borderline line of its own (`SecretRequestDialog.tsx`'s "it will not appear in this
+conversation or to the model"). A keyword or sentence-length rule would either miss real meta
+text or flag good consequence copy; catching it is a review judgment call against the test
+above, not a grep.
+
 ### Component-vs-screen rule
 
 - A **component** story mounts the real component with its local state only, under

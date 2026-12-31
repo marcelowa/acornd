@@ -11,7 +11,11 @@ or proposed mock.
 1. **Read the rule source:** `frontend/.storybook/README.md`. It defines the folder and title
    tree (`Components`, `Screens`, `Features`, `Changes`), component variants vs screen states,
    naming and visible-pixel rules, real components and fixtures, toolbar axes, product copy,
-   Changes promotion, checks, and the no-HTML-mocks rule.
+   Changes promotion, checks, and the no-HTML-mocks rule. Before writing any text into a mock,
+   read its "No 'meta' text" section and run the test there: would the person need this sentence
+   to decide or act, including a consequence (a restart, a deletion)? If not, it is explaining
+   the design to the reader, not showing the product — cut it, do not replace it with another
+   explanation.
 2. **Follow the decisions:** ADR 0049, standards T14 (coverage), T15 (the three independent
    axes) and T16 (product copy), and `docs/multi-platform-plan.md` D4/D6.
 3. **Work in `frontend/`:** use the real React components/screens and shared
