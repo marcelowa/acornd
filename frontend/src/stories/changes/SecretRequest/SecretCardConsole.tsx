@@ -39,6 +39,11 @@ export function SecretCardConsole({
 		document.documentElement.classList.add("secret-card-mock");
 		let made: Placement | null = null;
 		const place = (): void => {
+			// The proposed placeholder, until the shipped composer says the same.
+			const input = document.querySelector<HTMLTextAreaElement>(
+				'[data-testid="composer-input"]',
+			);
+			if (input !== null && !input.disabled) input.placeholder = "Message";
 			// Compact swaps the console for the session list, so the transcript can be replaced.
 			if (made?.transcript.isConnected === true) return;
 			const transcript = document.querySelector<HTMLElement>('[data-testid="transcript"]');

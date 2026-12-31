@@ -133,6 +133,10 @@ another explanation. The state's existing labels and tags usually already say it
   the person is choosing.
 - Bad: "the value is never shown again" — reassurance about privacy and storage; the person
   types the value the same way with or without it.
+- Bad: "Ask for a change, or paste a path…" — coaching in a placeholder; a message box needs
+  only a short label such as "Message".
+- Bad: "set by its creator" — explains why controls are locked; their disabled state already
+  shows it.
 - Good: "Query and body values can appear in upstream logs, browser history, or caches." — a
   consequence the person needs before they pick a location for the value.
 - Good: "Commands will lose access to this secret." — the consequence of the removal the person

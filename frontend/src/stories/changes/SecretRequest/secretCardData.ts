@@ -111,6 +111,8 @@ export function cardFixture(
 	const base = consoleFixture();
 	const state = cloneFixture(base.workspaceStates?.home) as Record<string, unknown>;
 	delete state.draft;
+	// The shared fixture is a subagent, which locks the composer's pickers.
+	state.subagent = false;
 	// A queued request ends the agent's turn, so nothing is running while it waits.
 	for (const conversation of [
 		state.conversation,
