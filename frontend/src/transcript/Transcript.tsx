@@ -1,6 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Block, EntryView } from "../wire";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { Block, EntryView, WireSecretEvent } from "../wire";
 import type { CommandRegistry } from "../commands";
+import type { AnsweredSecret } from "../pendingSecrets";
+import { SecretAnswered, SecretCard, type SecretCardActions } from "../components/SecretCard";
+import { transcriptRows } from "./secretRows";
+import { useSecretCards } from "./useSecretCards";
 import { errorDiagnosticCount, toolFoldOf } from "../wire";
 import { Dot, Kbd } from "../components/primitives";
 import { Markdown } from "./markdown";
@@ -492,6 +496,18 @@ export interface TranscriptPaging {
 	resetKey: string;
 }
 
+/** The open conversation's secret requests, shown where the agent asked. */
+export interface TranscriptSecrets extends SecretCardActions {
+	waiting: readonly WireSecretEvent[];
+	answered: readonly AnsweredSecret[];
+	jump?: string | undefined;
+	focusValue?: boolean | undefined;
+	onJumped?: (() => void) | undefined;
+}
+
+const NO_REQUESTS: readonly WireSecretEvent[] = [];
+const NO_ANSWERS: readonly AnsweredSecret[] = [];
+
 export function Transcript({
 	entries,
 	paging,
@@ -501,8 +517,10 @@ export function Transcript({
 	working = false,
 	ready = true,
 	opening,
+	secrets,
 }: {
 	entries: EntryView[];
+	secrets?: TranscriptSecrets | undefined;
 	paging?: TranscriptPaging;
 	commands: CommandRegistry;
 	actionsVisible?: boolean;
@@ -561,7 +579,42 @@ export function Transcript({
 		};
 	});
 
+	/** Keeps the paging rules from undoing a scroll made here. */
+	const rememberScroll = (): void => {
+		const element = containerRef.current;
+		const previous = layoutRef.current;
+		if (element === null || previous === null) return;
+		layoutRef.current = {
+			...previous,
+			scrollHeight: element.scrollHeight,
+			scrollTop: element.scrollTop,
+			clientHeight: element.clientHeight,
+		};
+	};
+
+	const waiting = secrets?.waiting ?? NO_REQUESTS;
+	// After the paging effect, so a jump wins over opening at the bottom.
+	const cards = useSecretCards({
+		container: containerRef,
+		waiting,
+		jump: secrets?.jump,
+		focusValue: secrets?.focusValue === true,
+		entries,
+		hasEarlier: paging?.hasEarlier === true,
+		loadingEarlier: paging?.loadingEarlier === true,
+		onLoadEarlier: paging?.onLoadEarlier,
+		onScrolled: rememberScroll,
+		onJumped: secrets?.onJumped,
+	});
+	const rows = transcriptRows(
+		entries,
+		waiting,
+		secrets?.answered ?? NO_ANSWERS,
+		paging?.hasEarlier === true,
+	);
+
 	const handleScroll = () => {
+		cards.update();
 		if (paging === undefined) return;
 		const element = containerRef.current;
 		if (element === null) return;
@@ -579,208 +632,254 @@ export function Transcript({
 	};
 
 	return (
-		<div
-			ref={containerRef}
-			className="transcript"
-			data-testid="transcript"
-			onScroll={paging === undefined ? undefined : handleScroll}
-		>
-			<div className="col">
-				{paging !== undefined && paging.hasEarlier ? (
-					<div className="load-earlier-row">
-						<button
-							type="button"
-							className="chip"
-							disabled={paging.loadingEarlier}
-							onClick={paging.onLoadEarlier}
-							data-testid="load-earlier"
-						>
-							{paging.loadingEarlier ? "Loading earlier…" : "Load earlier"}
-						</button>
-					</div>
-				) : null}
-				{opening !== undefined ? (
-					<div className="transcript-state" data-testid="transcript-opening">
-						<span>Opening this workspace…</span>
-						{opening.stage === undefined || opening.stage === "" ? null : (
-							<span className="stage">{opening.stage}</span>
-						)}
-					</div>
-				) : !ready ? (
-					<div className="transcript-state" data-testid="transcript-loading">
-						Loading…
-					</div>
-				) : entries.length === 0 && !working ? (
-					<div className="empty-transcript" data-testid="transcript-empty">
-						<h2>Start a conversation</h2>
-						<div>
-							Send a message below, or type <Kbd>/</Kbd> for commands.
+		<Fragment>
+			<div
+				ref={containerRef}
+				className="transcript"
+				data-testid="transcript"
+				onScroll={handleScroll}
+			>
+				<div className="col">
+					{paging !== undefined && paging.hasEarlier ? (
+						<div className="load-earlier-row">
+							<button
+								type="button"
+								className="chip"
+								disabled={paging.loadingEarlier}
+								onClick={paging.onLoadEarlier}
+								data-testid="load-earlier"
+							>
+								{paging.loadingEarlier ? "Loading earlier…" : "Load earlier"}
+							</button>
 						</div>
-					</div>
-				) : (
-					entries.map((entry) => {
-						switch (entry.kind) {
-							case "user": {
-								const pending = entry.pending === true;
-								const images = entry.images ?? [];
-								const senderBody =
-									entry.sender === undefined ? undefined : (
-										<Markdown>{entry.text}</Markdown>
-									);
+					) : null}
+					{opening !== undefined ? (
+						<div className="transcript-state" data-testid="transcript-opening">
+							<span>Opening this workspace…</span>
+							{opening.stage === undefined || opening.stage === "" ? null : (
+								<span className="stage">{opening.stage}</span>
+							)}
+						</div>
+					) : !ready ? (
+						<div className="transcript-state" data-testid="transcript-loading">
+							Loading…
+						</div>
+					) : entries.length === 0 && !working ? (
+						<div className="empty-transcript" data-testid="transcript-empty">
+							<h2>Start a conversation</h2>
+							<div>
+								Send a message below, or type <Kbd>/</Kbd> for commands.
+							</div>
+						</div>
+					) : (
+						rows.map((row) => {
+							// Keyed by request, so a card keeps what was typed when it moves into place.
+							if (row.kind === "waiting") {
+								return secrets === undefined ? null : (
+									<SecretCard
+										key={`secret-${row.request.requestId}`}
+										request={row.request}
+										substitutes={secrets.substitutes}
+										admin={secrets.admin}
+										onAnswer={secrets.onAnswer}
+										onCancel={secrets.onCancel}
+										typed={secrets.typed}
+									/>
+								);
+							}
+							if (row.kind === "answered") {
 								return (
-									<EntryFrame
-										key={entry.id}
-										id={entry.id}
-										commands={commands}
-										actionsVisible={actionsVisible}
-										copyText={entry.text}
-										showActions={!pending}
-										showFork={!pending}
-										pending={pending}
-										compact={compact}
-									>
-										{entry.sender !== undefined ? (
-											<div className="sender" dir="auto" data-testid="sender">
-												{entry.sender.name !== undefined ? (
-													<span className="tag">{entry.sender.name}</span>
-												) : null}
-												<span className="tag mute">
-													{entry.sender.kind}
-												</span>
-												<span className="sender-title">
-													{entry.sender.title ??
-														`conversation ${entry.sender.conversationId}`}
-												</span>
-											</div>
-										) : null}
-										{entry.author !== undefined ? (
-											<div className="author" dir="auto">
-												{entry.author}
-											</div>
-										) : null}
-										<div
-											className={`msg-user${pending ? " pending" : ""}${entry.queued ? " queued" : ""}`}
-											dir="auto"
-											data-pending={
-												pending
-													? entry.queued
-														? "queued"
-														: "sending"
-													: undefined
-											}
+									<SecretAnswered
+										key={`secret-${row.answered.requestId}`}
+										name={row.answered.name}
+										outcome={row.answered.outcome}
+									/>
+								);
+							}
+							const { entry } = row;
+							switch (entry.kind) {
+								case "user": {
+									const pending = entry.pending === true;
+									const images = entry.images ?? [];
+									const senderBody =
+										entry.sender === undefined ? undefined : (
+											<Markdown>{entry.text}</Markdown>
+										);
+									return (
+										<EntryFrame
+											key={entry.id}
+											id={entry.id}
+											commands={commands}
+											actionsVisible={actionsVisible}
+											copyText={entry.text}
+											showActions={!pending}
+											showFork={!pending}
+											pending={pending}
+											compact={compact}
 										>
-											{images.length > 0 ? (
-												<>
-													{entry.text !== "" ? (
-														<div className="msg-text" dir="auto">
-															{entry.text}
-														</div>
+											{entry.sender !== undefined ? (
+												<div
+													className="sender"
+													dir="auto"
+													data-testid="sender"
+												>
+													{entry.sender.name !== undefined ? (
+														<span className="tag">
+															{entry.sender.name}
+														</span>
 													) : null}
-													<div className="thumbs" dir="ltr">
-														{images.map((image, index) => (
-															<div
-																className="thumb"
-																key={`${image.name}-${index}`}
-															>
-																<img
-																	src={image.src}
-																	alt={image.name}
-																/>
-																<div className="cap">
-																	<span className="nm">
-																		{image.name}
-																	</span>
-																	{image.size !== undefined ? (
-																		<span className="sz">
-																			{image.size}
-																		</span>
-																	) : null}
-																</div>
+													<span className="tag mute">
+														{entry.sender.kind}
+													</span>
+													<span className="sender-title">
+														{entry.sender.title ??
+															`conversation ${entry.sender.conversationId}`}
+													</span>
+												</div>
+											) : null}
+											{entry.author !== undefined ? (
+												<div className="author" dir="auto">
+													{entry.author}
+												</div>
+											) : null}
+											<div
+												className={`msg-user${pending ? " pending" : ""}${entry.queued ? " queued" : ""}`}
+												dir="auto"
+												data-pending={
+													pending
+														? entry.queued
+															? "queued"
+															: "sending"
+														: undefined
+												}
+											>
+												{images.length > 0 ? (
+													<>
+														{entry.text !== "" ? (
+															<div className="msg-text" dir="auto">
+																{entry.text}
 															</div>
-														))}
-													</div>
-												</>
-											) : senderBody !== undefined ? (
-												senderBody
-											) : (
-												entry.text
-											)}
-										</div>
-										{entry.action === undefined ? null : (
-											<div className="msg-action">
-												{entry.action === "steer"
-													? "steered this turn"
-													: "queued behind the turn"}
+														) : null}
+														<div className="thumbs" dir="ltr">
+															{images.map((image, index) => (
+																<div
+																	className="thumb"
+																	key={`${image.name}-${index}`}
+																>
+																	<img
+																		src={image.src}
+																		alt={image.name}
+																	/>
+																	<div className="cap">
+																		<span className="nm">
+																			{image.name}
+																		</span>
+																		{image.size !==
+																		undefined ? (
+																			<span className="sz">
+																				{image.size}
+																			</span>
+																		) : null}
+																	</div>
+																</div>
+															))}
+														</div>
+													</>
+												) : senderBody !== undefined ? (
+													senderBody
+												) : (
+													entry.text
+												)}
 											</div>
-										)}
-									</EntryFrame>
-								);
+											{entry.action === undefined ? null : (
+												<div className="msg-action">
+													{entry.action === "steer"
+														? "steered this turn"
+														: "queued behind the turn"}
+												</div>
+											)}
+										</EntryFrame>
+									);
+								}
+								case "assistant":
+									return (
+										<AssistantEntry
+											key={entry.id}
+											entry={entry}
+											commands={commands}
+											actionsVisible={actionsVisible}
+											compact={compact}
+										/>
+									);
+								case "tool": {
+									const foldKey = `${paging?.resetKey ?? ""}:${entry.id}`;
+									const stored = toolExpandedRef.current.get(foldKey);
+									return (
+										<ToolBlock
+											key={entry.id}
+											block={entry.block}
+											onCopy={(text) => {
+												void commands.run("session.copy", { text });
+											}}
+											{...(stored === undefined ? {} : { expanded: stored })}
+											onExpandedChange={(expanded) => {
+												toolExpandedRef.current.set(foldKey, expanded);
+											}}
+										/>
+									);
+								}
+								case "notice":
+									return (
+										<EntryFrame
+											key={entry.id}
+											id={entry.id}
+											commands={commands}
+											actionsVisible={actionsVisible}
+											copyText={entry.text}
+											showFork={false}
+											compact={compact}
+										>
+											<div className="notice" dir="auto">
+												{entry.text}
+											</div>
+										</EntryFrame>
+									);
+								case "summary":
+									return (
+										<SummaryCard
+											key={entry.id}
+											markdown={entry.markdown}
+											commands={commands}
+										/>
+									);
 							}
-							case "assistant":
-								return (
-									<AssistantEntry
-										key={entry.id}
-										entry={entry}
-										commands={commands}
-										actionsVisible={actionsVisible}
-										compact={compact}
-									/>
-								);
-							case "tool": {
-								const foldKey = `${paging?.resetKey ?? ""}:${entry.id}`;
-								const stored = toolExpandedRef.current.get(foldKey);
-								return (
-									<ToolBlock
-										key={entry.id}
-										block={entry.block}
-										onCopy={(text) => {
-											void commands.run("session.copy", { text });
-										}}
-										{...(stored === undefined ? {} : { expanded: stored })}
-										onExpandedChange={(expanded) => {
-											toolExpandedRef.current.set(foldKey, expanded);
-										}}
-									/>
-								);
-							}
-							case "notice":
-								return (
-									<EntryFrame
-										key={entry.id}
-										id={entry.id}
-										commands={commands}
-										actionsVisible={actionsVisible}
-										copyText={entry.text}
-										showFork={false}
-										compact={compact}
-									>
-										<div className="notice" dir="auto">
-											{entry.text}
-										</div>
-									</EntryFrame>
-								);
-							case "summary":
-								return (
-									<SummaryCard
-										key={entry.id}
-										markdown={entry.markdown}
-										commands={commands}
-									/>
-								);
-						}
-					})
-				)}
-				{working ? (
-					<div className="run-working" role="status" data-testid="run-working">
-						<span className="working-dots" aria-hidden="true">
-							<i />
-							<i />
-							<i />
-						</span>
-						<span>Working…</span>
-					</div>
-				) : null}
+						})
+					)}
+					{working ? (
+						<div className="run-working" role="status" data-testid="run-working">
+							<span className="working-dots" aria-hidden="true">
+								<i />
+								<i />
+								<i />
+							</span>
+							<span>Working…</span>
+						</div>
+					) : null}
+				</div>
 			</div>
-		</div>
+			{cards.cue === null ? null : (
+				<div className="secret-cue-anchor">
+					<button
+						type="button"
+						className="secret-cue"
+						data-testid="secret-cue"
+						onClick={() => cards.jumpTo(cards.cue?.requestId)}
+					>
+						Needs a secret <b>{waiting.length}</b>
+						<span aria-hidden="true">{cards.cue.above ? "↑" : "↓"}</span>
+					</button>
+				</div>
+			)}
+		</Fragment>
 	);
 }

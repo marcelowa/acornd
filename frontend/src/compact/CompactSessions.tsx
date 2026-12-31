@@ -154,8 +154,9 @@ export function CompactSessions({
 						compact
 						pending={real.pendingSecrets}
 						conversations={real.conversations}
-						onSelect={(conversationId) => {
+						onSelect={(conversationId, requestId) => {
 							void commands.run("session.select", { conversationId });
+							real.jumpToSecret(requestId);
 							void navigation.back();
 						}}
 					/>

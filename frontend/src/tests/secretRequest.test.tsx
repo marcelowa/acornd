@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SecretAnswerInput } from "../bridge";
-import { SecretRequestDialog } from "../components/SecretRequestDialog";
+import { SecretCard } from "../components/SecretCard";
 import { SecretInput } from "../components/SecretInput";
 
 const request = {
@@ -18,7 +18,7 @@ describe("the secret request card", () => {
 		const onAnswer = vi.fn(async () => undefined);
 		const onCancel = vi.fn(async () => undefined);
 		render(
-			<SecretRequestDialog
+			<SecretCard
 				request={{ ...request, description: "", hosts: [] }}
 				substitutes
 				onAnswer={onAnswer}
@@ -32,7 +32,6 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-sub-headers")).toBeChecked();
 		expect(screen.getByTestId("secret-request-sub-query")).not.toBeChecked();
 		expect(screen.getByTestId("secret-request-sub-body")).not.toBeChecked();
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent("headers");
 		expect(screen.getByTestId("secret-request-placeholder")).toBeInTheDocument();
 		expect(screen.getByTestId("secret-request-format")).toBeInTheDocument();
 		fireEvent.change(screen.getByTestId("secret-request-description"), {
@@ -46,33 +45,24 @@ describe("the secret request card", () => {
 			target: { value: "API.GitHub.com, github.com" },
 		});
 		expect(save).toBeEnabled();
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
-			"api.github.com, github.com · headers",
-		);
 		fireEvent.click(screen.getByTestId("secret-request-sub-headers"));
 		expect(save).toBeDisabled();
 		expect(screen.getByText(/Choose at least one location/)).toBeInTheDocument();
 		expect(screen.queryByTestId("secret-query-body-warning")).toBeNull();
 		fireEvent.click(screen.getByTestId("secret-request-sub-query"));
 		expect(save).toBeEnabled();
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
-			"api.github.com, github.com · query",
-		);
 		expect(screen.getByTestId("secret-query-body-warning")).toHaveTextContent(
 			"Query and body values can appear in upstream logs, browser history, or caches.",
 		);
 		fireEvent.click(screen.getByTestId("secret-request-sub-body"));
 		expect(screen.getByTestId("secret-query-body-warning")).toBeInTheDocument();
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
-			"api.github.com, github.com · query, body",
-		);
 	});
 
 	it("submits substitution, placeholder and format with the answer in the chosen scope", async () => {
 		const onAnswer = vi.fn(async () => undefined);
 		const onCancel = vi.fn(async () => undefined);
 		render(
-			<SecretRequestDialog
+			<SecretCard
 				request={{
 					...request,
 					substitution: { headers: false, query: true, body: false },
@@ -89,11 +79,7 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-sub-body")).not.toBeChecked();
 		expect(screen.getByTestId("secret-request-placeholder")).toHaveValue("123456789");
 		expect(screen.getByTestId("secret-request-format")).toHaveValue("9-digit ID number");
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
-			"api.github.com · query",
-		);
 		expect(screen.getByTestId("secret-query-body-warning")).toBeInTheDocument();
-		expect(screen.getByText(/these hosts and locations/)).toBeInTheDocument();
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "ghp_secret" },
 		});
@@ -121,21 +107,68 @@ describe("the secret request card", () => {
 		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("s1"));
 	});
 
-	it("stays open on Escape and on a click outside", () => {
+	it("has no other way out than Cancel request", () => {
 		const onCancel = vi.fn(async () => undefined);
-		const { container } = render(
-			<SecretRequestDialog
-				request={request}
-				onAnswer={async () => undefined}
-				onCancel={onCancel}
+		render(
+			<SecretCard request={request} onAnswer={async () => undefined} onCancel={onCancel} />,
+		);
+		fireEvent.keyDown(screen.getByTestId("secret-request-value"), { key: "Escape" });
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(onCancel).not.toHaveBeenCalled();
+	});
+
+	it("keeps Options closed for the usual suggestion and opens them for an unusual one", () => {
+		const nothing = async (): Promise<void> => undefined;
+		const card = (extra: object) => (
+			<SecretCard
+				request={{ ...request, placeholder: "$MSB_GITHUB_TOKEN", ...extra }}
+				substitutes
+				onAnswer={nothing}
+				onCancel={nothing}
+			/>
+		);
+		const options = () => screen.getByText("Options").closest("details");
+		for (const [extra, open] of [
+			[{}, false],
+			[{ substitution: { headers: true, query: false, body: false } }, false],
+			[{ substitution: { headers: true, query: true, body: false } }, true],
+			[{ placeholder: "123456789" }, true],
+			[{ format: "9 digits" }, true],
+		] as const) {
+			const { unmount } = render(card(extra));
+			expect(options()?.open).toBe(open);
+			unmount();
+		}
+	});
+
+	it("shows what the secret is for as text, and asks for it when the agent gave none", () => {
+		const nothing = async (): Promise<void> => undefined;
+		const { unmount } = render(
+			<SecretCard request={request} onAnswer={nothing} onCancel={nothing} />,
+		);
+		expect(screen.getByTestId("secret-request-description").tagName).toBe("SPAN");
+		unmount();
+		render(
+			<SecretCard
+				request={{ ...request, description: undefined }}
+				onAnswer={nothing}
+				onCancel={nothing}
 			/>,
 		);
-		fireEvent.keyDown(window, { key: "Escape" });
-		const backdrop = container.querySelector(".scrim");
-		expect(backdrop).not.toBeNull();
-		fireEvent.click(backdrop as Element);
-		expect(onCancel).not.toHaveBeenCalled();
-		expect(screen.getByTestId("secret-request-dialog")).toBeInTheDocument();
+		expect(screen.getByTestId("secret-request-description").tagName).toBe("INPUT");
+	});
+
+	it("saves on Enter in the hosts field", async () => {
+		const onAnswer = vi.fn(async () => undefined);
+		render(
+			<SecretCard
+				request={{ ...request, existing: true }}
+				onAnswer={onAnswer}
+				onCancel={async () => undefined}
+			/>,
+		);
+		fireEvent.keyDown(screen.getByTestId("secret-request-hosts"), { key: "Enter" });
+		await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
 	});
 
 	it("hides placeholder and format on an environment engine and sends no placeholder claim", async () => {
@@ -143,7 +176,7 @@ describe("the secret request card", () => {
 			async (_requestId: string, _input: SecretAnswerInput): Promise<void> => undefined,
 		);
 		render(
-			<SecretRequestDialog
+			<SecretCard
 				request={{
 					...request,
 					hosts: [],
@@ -161,7 +194,6 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
 			"sandbox environment",
 		);
-		expect(screen.getByText(/enters this sandbox's environment/)).toBeInTheDocument();
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "ghp_secret" },
 		});
@@ -182,7 +214,7 @@ describe("the secret request card", () => {
 	it("allows a blank value for an existing secret and keeps the stored value", async () => {
 		const onAnswer = vi.fn(async () => undefined);
 		render(
-			<SecretRequestDialog
+			<SecretCard
 				request={{
 					...request,
 					existing: true,
@@ -220,7 +252,7 @@ describe("the secret request card", () => {
 			throw new Error(refusal);
 		});
 		render(
-			<SecretRequestDialog
+			<SecretCard
 				request={{ ...request, placeholder: "$MSB_GITHUB_TOKEN" }}
 				substitutes
 				onAnswer={onAnswer}
@@ -241,7 +273,7 @@ describe("the secret request card", () => {
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(refusal);
 		expect(alert).not.toHaveTextContent("ghp_secret");
-		expect(screen.getByTestId("secret-request-dialog")).toBeInTheDocument();
+		expect(screen.getByTestId("secret-request-card")).toBeInTheDocument();
 		expect(screen.getByTestId("secret-request-value")).toHaveValue("ghp_secret");
 		expect(screen.getByTestId("secret-request-placeholder")).toHaveValue("123456789");
 		expect(screen.getByTestId("secret-request-format")).toHaveValue("9-digit ID number");

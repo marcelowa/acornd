@@ -290,20 +290,14 @@ for (const scenario of secretAxisCases) {
 			capabilities: scenario.capabilities,
 			layout: scenario.layout,
 		});
-		const dialog = page.getByTestId("secret-request-dialog");
+		const dialog = page.getByTestId("secret-request-card");
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByTestId("secret-request-sub-headers")).toBeChecked();
 		await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("123456789");
 		await expect(dialog.getByTestId("secret-request-format")).toHaveValue("9-digit ID number");
-		await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
-			"portal.example.org · headers",
-		);
 		await dialog.getByTestId("secret-request-value").fill("secret-value");
 		await dialog.getByTestId("secret-request-sub-query").check();
 		await expect(dialog.getByTestId("secret-query-body-warning")).toBeVisible();
-		await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
-			"portal.example.org · headers, query",
-		);
 		await dialog.getByRole("button", { name: "Save secret" }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect

@@ -142,7 +142,7 @@ for (const theme of ["dark", "light"] as const) {
 				],
 			},
 		});
-		await expect(page.getByTestId("secret-request-dialog")).toBeVisible();
+		await expect(page.getByTestId("secret-request-card")).toBeVisible();
 		await expect(page).toHaveScreenshot(`parity-compact-secret-${theme}.png`);
 	});
 

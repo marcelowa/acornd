@@ -485,16 +485,12 @@ test("answers and cancels a mid-run secret request without putting the value in 
 		entries: { "personal/c1": [textEntry(1, "Existing")] },
 		streamEvents: secretEvents,
 	});
-	const dialog = page.getByTestId("secret-request-dialog");
+	const dialog = page.getByTestId("secret-request-card");
 	await expect(dialog).toBeVisible();
-	await expect(dialog).toContainText("Set GITHUB_TOKEN");
+	await expect(dialog).toContainText("GITHUB_TOKEN");
 	await expect(dialog).toContainText("allowed hosts (required)");
-	await expect(dialog).toContainText("The value stays on the host");
 	await expect(dialog.getByTestId("secret-request-sub-headers")).toBeChecked();
 	await expect(dialog.getByTestId("secret-request-sub-query")).not.toBeChecked();
-	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
-		"api.github.com · headers",
-	);
 	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
 	await expect(dialog.getByTestId("secret-request-format")).toHaveValue("ghp_ prefix");
 	await expect(dialog.getByTestId("secret-query-body-warning")).toHaveCount(0);
@@ -505,9 +501,6 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await dialog.getByTestId("secret-request-sub-query").check();
 	await expect(dialog.getByTestId("secret-query-body-warning")).toContainText(
 		"Query and body values can appear in upstream logs, browser history, or caches.",
-	);
-	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
-		"api.github.com · headers, query",
 	);
 	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
 	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
@@ -537,7 +530,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 
 	await page.reload();
 	await openApp(page);
-	const cancelDialog = page.getByTestId("secret-request-dialog");
+	const cancelDialog = page.getByTestId("secret-request-card");
 	await expect(cancelDialog).toBeVisible();
 	await cancelDialog.getByRole("button", { name: "Cancel request" }).click();
 	await expect(cancelDialog).toHaveCount(0);
@@ -590,14 +583,11 @@ test("answers an existing secret request with a blank value and keeps stored met
 			],
 		},
 	});
-	const dialog = page.getByTestId("secret-request-dialog");
+	const dialog = page.getByTestId("secret-request-card");
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByTestId("secret-request-value")).toHaveAttribute(
 		"placeholder",
 		"blank keeps the stored value",
-	);
-	await expect(dialog.getByTestId("secret-request-destination")).toHaveText(
-		"portal.example.org · body",
 	);
 	await expect(dialog.getByTestId("secret-query-body-warning")).toBeVisible();
 	await dialog.getByRole("button", { name: "Save secret" }).click();
@@ -667,9 +657,11 @@ test("shows a server refusal on the secret request card and keeps the entered fi
 			],
 		},
 	});
-	const dialog = page.getByTestId("secret-request-dialog");
+	const dialog = page.getByTestId("secret-request-card");
 	await expect(dialog).toBeVisible();
 	await dialog.getByTestId("secret-request-value").fill("ghp_secret_value");
+	// The usual suggestion keeps Options closed.
+	await dialog.getByText("Options").click();
 	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
 	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
 	await dialog.getByRole("button", { name: "Save secret" }).click();

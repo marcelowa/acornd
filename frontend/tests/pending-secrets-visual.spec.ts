@@ -1,9 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { defaultHostCapabilities } from "../src/bridge";
 import {
+	asked,
+	askedLongAgo,
+	askedTwice,
+	github,
+	npm,
 	oneTimeRow,
 	pendingFixture,
 	queuedRow,
+	transcriptFixture,
 } from "../src/stories/features/SecretRequest/secretRequestStoryData";
 import { installFakeGateway, openApp, type FakeGatewayOptions } from "./journeys/fake-gateway";
 
@@ -12,10 +18,9 @@ const compact: FakeGatewayOptions = {
 	layout: "compact",
 };
 
-const card = pendingFixture([
-	queuedRow(),
-	queuedRow({ requestId: "second", name: "NPM_TOKEN", existing: false }),
-]);
+const card = transcriptFixture(askedTwice, { waiting: [github, npm] });
+const offScreen = transcriptFixture(askedLongAgo, { waiting: [github] });
+const answered = transcriptFixture(asked, { answered: [{ ...github, outcome: "saved" }] });
 const list = pendingFixture([
 	queuedRow({ conversationId: "8" }),
 	oneTimeRow({ conversationId: "8" }),
@@ -49,8 +54,22 @@ for (const theme of ["dark", "light"]) {
 		test(`queued secret card, ${shape.name}, ${theme}`, async ({ page }) => {
 			await page.setViewportSize(shape.viewport);
 			await open(page, { ...card, ...shape.options }, theme);
-			await expect(page.getByTestId("secret-request-dialog")).toContainText("1 of 2");
+			await expect(page.getByTestId("secret-request-card")).toHaveCount(2);
 			await shoot(page, `secret-queued-${shape.name}-${theme}.png`);
+		});
+
+		test(`secret cue, ${shape.name}, ${theme}`, async ({ page }) => {
+			await page.setViewportSize(shape.viewport);
+			await open(page, { ...offScreen, ...shape.options }, theme);
+			await expect(page.getByTestId("secret-cue")).toBeVisible();
+			await shoot(page, `secret-cue-${shape.name}-${theme}.png`);
+		});
+
+		test(`answered secret, ${shape.name}, ${theme}`, async ({ page }) => {
+			await page.setViewportSize(shape.viewport);
+			await open(page, { ...answered, ...shape.options }, theme);
+			await expect(page.getByTestId("secret-answered")).toBeVisible();
+			await shoot(page, `secret-answered-${shape.name}-${theme}.png`);
 		});
 
 		test(`pending secrets list, ${shape.name}, ${theme}`, async ({ page }) => {
