@@ -85,7 +85,7 @@ func TestTwoPullsOfOneImageDoNotInterleave(t *testing.T) {
 	errors := make(chan error, 2)
 	for range 2 {
 		wg.Go(func() {
-			base, err := ImageBase(store, image, pull)
+			base, err := ImageBase(t.Context(), store, image, pull)
 			if err == nil {
 				entries, readErr := os.ReadDir(filepath.Join(base, "usr", "lib"))
 				if readErr != nil {

@@ -13,11 +13,11 @@ import (
 func TestTwoWorkspacesShareOneImageBase(t *testing.T) {
 	state := t.TempDir()
 	policy := Policy{Workspace: "/work/one"}
-	one, err := WorkspaceRoot(policy, state, "ws-one", "debian:stable-slim", sandboxtest.FakeImage, true)
+	one, err := WorkspaceRoot(t.Context(), policy, state, "ws-one", "debian:stable-slim", sandboxtest.FakeImage, true)
 	if err != nil {
 		t.Fatalf("first root: %v", err)
 	}
-	two, err := WorkspaceRoot(policy, state, "ws-two", "debian:stable-slim", sandboxtest.FakeImage, true)
+	two, err := WorkspaceRoot(t.Context(), policy, state, "ws-two", "debian:stable-slim", sandboxtest.FakeImage, true)
 	if err != nil {
 		t.Fatalf("second root: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestTwoWorkspacesShareOneImageBase(t *testing.T) {
 // The fallback is the code that ran before the overlay: a real copy, with the marker and the apt
 // line in it, so an old kernel loses the disk win and nothing else.
 func TestAWorkspaceWithoutOverlayKeepsTheCopy(t *testing.T) {
-	root, err := WorkspaceRoot(Policy{Workspace: "/work/one"}, t.TempDir(), "ws-one", "debian:stable-slim", sandboxtest.FakeImage, false)
+	root, err := WorkspaceRoot(t.Context(), Policy{Workspace: "/work/one"}, t.TempDir(), "ws-one", "debian:stable-slim", sandboxtest.FakeImage, false)
 	if err != nil {
 		t.Fatalf("copy root: %v", err)
 	}
@@ -69,14 +69,14 @@ func TestAWorkspaceWithoutOverlayKeepsTheCopy(t *testing.T) {
 // when there is no overlay. Reading the upper would miss a CA the image shipped.
 func TestAnOverlayTrustsTheImagesRoots(t *testing.T) {
 	state := t.TempDir()
-	root, err := WorkspaceRoot(Policy{Workspace: "/work/one"}, state, "ws-one", "debian:stable-slim", sandboxtest.FakeImage, true)
+	root, err := WorkspaceRoot(t.Context(), Policy{Workspace: "/work/one"}, state, "ws-one", "debian:stable-slim", sandboxtest.FakeImage, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := root.ImageRootsPath(); got != root.Base {
 		t.Errorf("overlay roots = %q, want the base %q", got, root.Base)
 	}
-	copyRoot, err := WorkspaceRoot(Policy{Workspace: "/work/two"}, state, "ws-two", "debian:stable-slim", sandboxtest.FakeImage, false)
+	copyRoot, err := WorkspaceRoot(t.Context(), Policy{Workspace: "/work/two"}, state, "ws-two", "debian:stable-slim", sandboxtest.FakeImage, false)
 	if err != nil {
 		t.Fatal(err)
 	}

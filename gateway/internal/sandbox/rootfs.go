@@ -17,7 +17,7 @@ import (
 // overlay this is the baseline for.
 
 // WorkspaceRootfs returns the workspace's own copy of its image, making it on first use.
-func WorkspaceRootfs(policy Policy, state, name, image string, pull ImageSource) (string, error) {
+func WorkspaceRootfs(ctx context.Context, policy Policy, state, name, image string, pull ImageSource) (string, error) {
 	rootfs := filepath.Join(state, name, "rootfs")
 	if info, err := os.Stat(filepath.Join(rootfs, ".acornd-rootfs")); err == nil && !info.IsDir() {
 		return rootfs, nil
@@ -25,14 +25,14 @@ func WorkspaceRootfs(policy Policy, state, name, image string, pull ImageSource)
 	// The workspace's own copy is the slow part of a first start — 84 MB of image, more after the
 	// project's tools — so the two steps that take the time are named as they happen.
 	policy.Stage("preparing the image")
-	base, err := ImageBase(state, image, pull)
+	base, err := ImageBase(ctx, state, image, pull)
 	if err != nil {
 		return "", err
 	}
 	// Replaced whole, so a half-copied tree cannot be mistaken for a finished one.
 	policy.Stage("copying the image")
 	_ = os.RemoveAll(rootfs)
-	if err := copyTree(base, rootfs); err != nil {
+	if err := copyTree(ctx, base, rootfs); err != nil {
 		return "", fmt.Errorf("sandbox: copying the image for this workspace: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(rootfs, ".acornd-rootfs"), []byte(image+"\n"), 0o644); err != nil {
@@ -49,7 +49,7 @@ func WorkspaceRootfs(policy Policy, state, name, image string, pull ImageSource)
 
 // imageBase is the shared unpacked image, fetched once per digest and reused by every
 // workspace. It is read-only in practice: a workspace copies it before it runs anything.
-func ImageBase(state, image string, pull ImageSource) (string, error) {
+func ImageBase(ctx context.Context, state, image string, pull ImageSource) (string, error) {
 	if strings.TrimSpace(image) == "" {
 		image = DefaultImage
 	}
@@ -64,7 +64,7 @@ func ImageBase(state, image string, pull ImageSource) (string, error) {
 	if imageReady(complete) {
 		return base, nil
 	}
-	if err := pullToDir(dir, base, complete, image, pull); err != nil {
+	if err := pullToDir(ctx, dir, base, complete, image, pull); err != nil {
 		return "", err
 	}
 	return base, nil
@@ -81,7 +81,7 @@ func imageReady(complete string) bool {
 // processes: a workspace copying a half-written image is a failure with no cause in it, and two
 // gateways on one machine share this folder. The marker is re-checked after the lock is taken,
 // because whoever held it may have finished the job.
-func pullToDir(dir, base, complete, image string, pull ImageSource) error {
+func pullToDir(ctx context.Context, dir, base, complete, image string, pull ImageSource) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func pullToDir(dir, base, complete, image string, pull ImageSource) error {
 			return err
 		}
 		defer func() { _ = os.RemoveAll(staging) }()
-		if err := pull(context.Background(), image, staging, nil); err != nil {
+		if err := pull(ctx, image, staging, nil); err != nil {
 			return fmt.Errorf("sandbox: fetching the image %s: %w", image, err)
 		}
 		_ = os.RemoveAll(base)
@@ -132,16 +132,16 @@ func (r Root) ImageRootsPath() string {
 // upper and work dir when overlay is true, and the workspace's own copy when it is not. The copy is
 // the fallback and the code that ran before ADR 0039; a machine whose kernel, filesystem or
 // bubblewrap cannot overlay loses the disk win and nothing else.
-func WorkspaceRoot(policy Policy, state, name, image string, pull ImageSource, overlay bool) (Root, error) {
+func WorkspaceRoot(ctx context.Context, policy Policy, state, name, image string, pull ImageSource, overlay bool) (Root, error) {
 	if !overlay {
-		rootfs, err := WorkspaceRootfs(policy, state, name, image, pull)
+		rootfs, err := WorkspaceRootfs(ctx, policy, state, name, image, pull)
 		if err != nil {
 			return Root{}, err
 		}
 		return Root{Mode: "copy", Rootfs: rootfs}, nil
 	}
 	policy.Stage("preparing the image")
-	base, err := ImageBase(state, image, pull)
+	base, err := ImageBase(ctx, state, image, pull)
 	if err != nil {
 		return Root{}, err
 	}

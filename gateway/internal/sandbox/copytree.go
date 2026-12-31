@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -19,7 +20,7 @@ import (
 //
 // Hard links become separate files, which costs space only where an image used them — the same
 // trade a plain `cp -r` makes, and the reason this needs no platform-specific stat.
-func copyTree(source, dest string) error {
+func copyTree(ctx context.Context, source, dest string) error {
 	// The walk skips the root entry, so the destination is made here; `/bin` is a symlink into
 	// `/usr` in a Debian image, and a symlink needs somewhere to be.
 	if err := os.MkdirAll(dest, 0o755); err != nil {
@@ -40,6 +41,9 @@ func copyTree(source, dest string) error {
 	return fs.WalkDir(in.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		// The walk's root is the source folder itself, which the destination already stands in for.
 		if err != nil || name == "." {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		return copyOne(in, out, name, entry)

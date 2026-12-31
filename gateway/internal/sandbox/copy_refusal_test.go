@@ -22,7 +22,7 @@ func TestACopyThatCannotWriteReportsIt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dest, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(source, dest); err == nil {
+	if err := copyTree(t.Context(), source, dest); err == nil {
 		t.Fatal("a copy into a blocked path should fail")
 	}
 }
@@ -70,7 +70,7 @@ func TestALinkInTheImageIsCopiedNotFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest := t.TempDir()
-	if err := copyTree(source, dest); err != nil {
+	if err := copyTree(t.Context(), source, dest); err != nil {
 		t.Fatal(err)
 	}
 	copied, err := os.Lstat(filepath.Join(dest, "escape"))

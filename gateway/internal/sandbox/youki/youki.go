@@ -529,7 +529,7 @@ const youkiBeta = "one user id is mapped (0 ↔ the user): chown to another id f
 // Prepare writes the record and the OCI configuration the next start will read, without starting
 // anything. Produce calls it for an existing sandbox so a changed policy is written for the next
 // start; the running container keeps the shape it booted with.
-func (y *Youki) Prepare(_ context.Context, policy sandbox.Policy, _ string) error {
+func (y *Youki) Prepare(ctx context.Context, policy sandbox.Policy, _ string) error {
 	// The cgroup parent is chosen before the record names it: a direct Create does not go
 	// through the manager's Usable probe, and a record written with the fallback path is a
 	// runtime that later fails to open its cpu.max.
@@ -538,7 +538,7 @@ func (y *Youki) Prepare(_ context.Context, policy sandbox.Policy, _ string) erro
 			return err
 		}
 	}
-	_, err := y.writeConfig(policy)
+	_, err := y.writeConfig(ctx, policy)
 	return err
 }
 
@@ -1102,8 +1102,8 @@ func (y *Youki) RestartRequired(_ context.Context, policy sandbox.Policy) (bool,
 
 // writeConfig is the record and the OCI configuration, both written for a person to read and for
 // the next start to use. The record is written last: it is the marker that a sandbox exists.
-func (y *Youki) writeConfig(policy sandbox.Policy) (youkiConfig, error) {
-	config, name, err := y.record(policy)
+func (y *Youki) writeConfig(ctx context.Context, policy sandbox.Policy) (youkiConfig, error) {
+	config, name, err := y.record(ctx, policy)
 	if err != nil {
 		return youkiConfig{}, err
 	}
@@ -1168,7 +1168,7 @@ func (y *Youki) recordPaths(policy *sandbox.Policy, name, rootfs string, network
 
 // record resolves the policy into everything the configuration needs, without writing either
 // file: the paths, the network, the resolver, the socket and the supervisor.
-func (y *Youki) record(policy sandbox.Policy) (youkiConfig, string, error) {
+func (y *Youki) record(ctx context.Context, policy sandbox.Policy) (youkiConfig, string, error) {
 	policy = policy.WithDefaults()
 	if err := sandbox.ValidateWorkspace(policy); err != nil {
 		return youkiConfig{}, "", err
@@ -1177,7 +1177,7 @@ func (y *Youki) record(policy sandbox.Policy) (youkiConfig, string, error) {
 	if err := y.stateDirs(name); err != nil {
 		return youkiConfig{}, "", err
 	}
-	rootfs, root, err := y.workspaceRoot(policy, name)
+	rootfs, root, err := y.workspaceRoot(ctx, policy, name)
 	if err != nil {
 		return youkiConfig{}, "", err
 	}
@@ -1343,8 +1343,8 @@ func (y *Youki) runtimeArgv(config youkiConfig, args ...string) []string {
 
 // workspaceRoot is the root a workspace runs on: the copy, or the empty mountpoint the overlay-run
 // wrapper mounts the merge on before youki creates the container's default devices.
-func (y *Youki) workspaceRoot(policy sandbox.Policy, name string) (string, sandbox.Root, error) {
-	root, err := sandbox.WorkspaceRoot(policy, y.StateDir(), name, policy.Image, y.pull, y.overlayEnabled())
+func (y *Youki) workspaceRoot(ctx context.Context, policy sandbox.Policy, name string) (string, sandbox.Root, error) {
+	root, err := sandbox.WorkspaceRoot(ctx, policy, y.StateDir(), name, policy.Image, y.pull, y.overlayEnabled())
 	if err != nil {
 		return "", sandbox.Root{}, err
 	}

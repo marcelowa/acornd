@@ -96,7 +96,7 @@ func TestALayerCannotWriteOutsideTheRoot(t *testing.T) {
 }
 
 func TestAZstdLayerIsRefusedRatherThanSkipped(t *testing.T) {
-	err := unpackLayer(bytes.NewReader(nil), "application/zstd", t.TempDir())
+	err := unpackLayer(t.Context(), bytes.NewReader(nil), "application/zstd", t.TempDir())
 	if err == nil {
 		t.Fatal("a zstd layer should be refused")
 	}
