@@ -187,6 +187,81 @@ describe("formatting, secrets, commands and context", () => {
 			restartKind: "worker",
 			reason: "declined",
 		});
+		// No action/oneTime/queued on the wire means "request"/false/false: an older event
+		// still reads as the plain request it always was.
+		expect(parseSecretEvent(frames.secret_event)).not.toHaveProperty("action");
+		expect(parseSecretEvent(frames.secret_event)).not.toHaveProperty("oneTime");
+		expect(parseSecretEvent(frames.secret_event)).not.toHaveProperty("queued");
+	});
+
+	it("parses a queued durable pending request fixture", () => {
+		expect(parseSecretEvent(frames.secret_event_queued)).toEqual({
+			kind: "request",
+			requestId: "s2",
+			conversationId: "7",
+			name: "TOKEN",
+			description: "for gh",
+			scope: "workspace",
+			queued: true,
+		});
+	});
+
+	it("parses a resolved one-time grant fixture, with no restart fields", () => {
+		const event = parseSecretEvent(frames.secret_event_one_time_resolved);
+		expect(event).toEqual({
+			kind: "resolved",
+			requestId: "s2",
+			conversationId: "7",
+			name: "TOKEN",
+			hosts: ["github.com"],
+			oneTime: true,
+			active: true,
+			substitution: { headers: true, query: false, body: true },
+			placeholder: "ph_123",
+			format: "9-digit ID number",
+		});
+		expect(event).not.toHaveProperty("restartRequired");
+		expect(event).not.toHaveProperty("restartKind");
+	});
+
+	it("parses a used one-time grant fixture, conversation-scoped with no name", () => {
+		expect(parseSecretEvent(frames.secret_event_used)).toEqual({
+			kind: "used",
+			requestId: "s2",
+			conversationId: "7",
+			oneTime: true,
+		});
+	});
+
+	it("parses a resolved remove fixture, incl. worker-sandbox and revealsGlobal", () => {
+		expect(parseSecretEvent(frames.secret_event_remove_resolved)).toEqual({
+			kind: "resolved",
+			requestId: "s3",
+			conversationId: "7",
+			action: "remove",
+			name: "TOKEN",
+			scope: "workspace",
+			revealsGlobal: true,
+			removed: true,
+			restartRequired: true,
+			restartKind: "worker-sandbox",
+		});
+	});
+
+	it("parses a cancelled fixture", () => {
+		expect(parseSecretEvent(frames.secret_event_cancelled)).toEqual({
+			kind: "cancelled",
+			requestId: "s4",
+			conversationId: "7",
+			reason: "the user cancelled",
+		});
+	});
+
+	it("never carries expiry, TTL or task fields", () => {
+		const serialized = JSON.stringify(frames);
+		for (const field of ["expiresAt", '"ttl"', "ttlSeconds", "taskId", '"task"']) {
+			expect(serialized.includes(field), `frames.json carries ${field}`).toBe(false);
+		}
 	});
 
 	it("parses slash commands from the gateway", () => {

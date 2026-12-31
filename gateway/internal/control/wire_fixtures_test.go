@@ -123,11 +123,16 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 		x.SecretRequestID = "s1"
 		x.Cancelled = true
 		x.SecretScope = "workspace"
+		x.SecretAction = "remove"
+		x.Queued = true
+		x.OneTime = true
+		x.Removed = true
 		x.RestartRequired = true
-		x.RestartKind = "worker"
+		x.RestartKind = "worker-sandbox"
 		x.Substitution = &protocol.Substitution{Headers: true, Query: true, Body: false}
 		x.Placeholder = "123456789"
 		x.Format = "9-digit ID number"
+		x.Hosts = []string{"github.com"}
 		x.Reason = "declined"
 	})
 	commands["secret_list_answer"] = with("secret_list_answer", func(x *protocol.Command) {
@@ -165,13 +170,16 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 		},
 		"submission": {Type: "submission", ConversationID: "7", SubmissionID: "u1", Status: "accepted"},
 		"secret_request": {
-			Type: "secret_request", ID: "f1", ConversationID: "7", Name: "TOKEN", Description: "for gh", Hosts: []string{"github.com"},
+			Type: "secret_request", ID: "f1", ConversationID: "7", Action: "remove", OneTime: true,
+			Name: "TOKEN", Description: "for gh", Hosts: []string{"github.com"},
 			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
 			Placeholder:  "ph_123",
 			Format:       "9-digit ID number",
 		},
 		"secret_list":  {Type: "secret_list", ID: "f2", ConversationID: "7"},
 		"sandbox_wake": {Type: "sandbox_wake", ID: "f3"},
+		// The plain request: no action/oneTime/queued fields, which must mean
+		// "request"/false/false to a client that predates the durable queue.
 		"secret_event": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
 			Kind: "request", RequestID: "s1", ConversationID: "7", Name: "TOKEN", Description: "for gh",
 			Hosts: []string{"github.com"}, Scope: "workspace",
@@ -182,6 +190,38 @@ func TestFrameFixturesMatchTheWire(t *testing.T) {
 			RestartRequired: true,
 			RestartKind:     "worker",
 			Reason:          "declined",
+		}},
+		// A queued durable request: persisted before the tool was acknowledged, waiting with
+		// no TTL. No value, no restart fields.
+		"secret_event_queued": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
+			Kind: "request", RequestID: "s2", ConversationID: "7", Name: "TOKEN", Description: "for gh",
+			Scope: "workspace", Queued: true,
+		}},
+		// A one-time request resolved: the answer created a live single-use grant and a
+		// durable queue continuation; the literal placeholder/hosts/locations ride here, the
+		// value never does, and no restart field is ever set.
+		"secret_event_one_time_resolved": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
+			Kind: "resolved", RequestID: "s2", ConversationID: "7", Name: "TOKEN", OneTime: true, Active: true,
+			Hosts:        []string{"github.com"},
+			Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
+			Placeholder:  "ph_123",
+			Format:       "9-digit ID number",
+		}},
+		// The one-time grant is spent: a conversation-scoped status with no name, no value.
+		"secret_event_used": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
+			Kind: "used", RequestID: "s2", ConversationID: "7", OneTime: true,
+		}},
+		// An approved remove resolved: the workspace override is gone and the global entry
+		// now applies; the sandbox's proxy topology changed, so both worker and sandbox
+		// restart.
+		"secret_event_remove_resolved": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
+			Kind: "resolved", RequestID: "s3", ConversationID: "7", Name: "TOKEN", Action: "remove",
+			Scope: "workspace", RevealsGlobal: true, Removed: true,
+			RestartRequired: true, RestartKind: "worker-sandbox",
+		}},
+		// The user kept the secret: nothing was written or deleted.
+		"secret_event_cancelled": {Type: "secret", ConversationID: "7", Secret: &protocol.SecretEvent{
+			Kind: "cancelled", RequestID: "s4", ConversationID: "7", Reason: "the user cancelled",
 		}},
 		"auth_prompt": auth(protocol.AuthEvent{
 			Kind: "prompt", PromptID: "p1", PromptType: "select", Message: "Pick one", Placeholder: "code",
@@ -266,4 +306,24 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 		Seq: 9,
 	}
 	checkFixture(t, "state.json", state)
+}
+
+// #155 keeps expiry, TTL and task scope out of the secret-lifecycle wire on purpose (deferred,
+// not forgotten): no pending/queue timer, no stored-secret deadline, no per-task field. A field
+// named any of these reappearing in a fixture is that decision being undone without anyone
+// saying so, so this reads the files for the exact names rather than trusting the struct tags
+// above to stay honest.
+func TestWireFixturesNeverCarryDeferredSecretFields(t *testing.T) {
+	forbidden := []string{"expiresAt", `"ttl"`, "ttlSeconds", "taskId", `"task"`}
+	for _, name := range []string{"commands.json", "frames.json", "state.json"} {
+		data, err := os.ReadFile(filepath.Join(fixturesDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range forbidden {
+			if bytes.Contains(data, []byte(field)) {
+				t.Errorf("%s carries %s, which #155 deferred out of the wire", name, field)
+			}
+		}
+	}
 }
