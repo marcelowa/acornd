@@ -1335,6 +1335,17 @@ pub fn probe_session(address: &str) -> Result<SessionInfo, GatewayError> {
     Client::anonymous(address).session()
 }
 
+/// Probe the public session document off the async runtime. Tauri runs async commands on
+/// Tokio; `reqwest::blocking` builds and drops its own Tokio runtime, which panics in debug
+/// builds with "Cannot drop a runtime in a context where blocking is not allowed" and leaves
+/// the command unanswered when run inside a task.
+pub async fn probe_session_async(address: &str) -> Result<SessionInfo, GatewayError> {
+    let address = address.to_string();
+    tokio::task::spawn_blocking(move || probe_session(&address))
+        .await
+        .map_err(|error| GatewayError::Protocol(format!("gateway: probe task failed: {error}")))?
+}
+
 fn login_request(address: &str, path: &str, body: Value) -> Result<SessionLogin, GatewayError> {
     let client = Client::anonymous(address);
     let request = client.authorize(client.http.post(client.url(path)).json(&body))?;
