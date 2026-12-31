@@ -230,7 +230,7 @@ export const RemoteRestartRequired: Story = {
 };
 
 export const RemoteRestarting: Story = {
-	name: "Remote access restarting — Restarting… tag and button",
+	name: "Remote access restarting — Restarting… tag, no Turn it on button",
 	parameters: remoteStory(
 		w10Fixture({
 			remote: {
@@ -244,10 +244,14 @@ export const RemoteRestarting: Story = {
 	),
 	play: async () => {
 		await waitForTestId("remote-enable");
+		await waitForTestIdText("remote-enable", "Turn it on");
 		await clickWhenEnabled("remote-enable");
 		await waitForTestId("remote-restarting");
 		await waitForTestIdText("remote-restarting", "Restarting…");
-		await waitForTestIdText("remote-enable", "Restarting…");
+		await waitFor(
+			() => findTestId("remote-enable") === null,
+			"the Turn it on button stayed visible after the restart started",
+		);
 	},
 };
 
