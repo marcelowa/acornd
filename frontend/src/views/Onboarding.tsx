@@ -46,9 +46,11 @@ function OptionalTag() {
 export function Onboarding({
 	compact = false,
 	touchTargets = false,
+	initialStep,
 }: {
 	compact?: boolean | undefined;
 	touchTargets?: boolean | undefined;
+	initialStep?: OnboardingStep | undefined;
 }) {
 	const frame = (content: React.ReactNode) =>
 		compact ? (
@@ -66,9 +68,12 @@ export function Onboarding({
 		);
 	// The web host is already connected to the gateway that served it: the session gate
 	// handles claim/sign-in, so onboarding starts at the optional remote step (D10).
-	const [step, setStep] = useState<OnboardingStep>(() =>
-		desktopBridge().kind === "web" ? "remote" : "connect",
+	const [step, setStep] = useState<OnboardingStep>(
+		() => initialStep ?? (desktopBridge().kind === "web" ? "remote" : "connect"),
 	);
+	useEffect(() => {
+		if (initialStep !== undefined) setStep(initialStep);
+	}, [initialStep]);
 	const [address, setAddress] = useState("");
 	const [secret, setSecret] = useState("");
 	const [claimCode, setClaimCode] = useState(() =>

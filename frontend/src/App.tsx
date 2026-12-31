@@ -27,6 +27,7 @@ import { Settings } from "./views/Settings";
 import { Workspaces } from "./views/Workspaces";
 import { Gateways } from "./views/Gateways";
 import { Onboarding } from "./views/Onboarding";
+import type { OnboardingStep } from "./onboardingData";
 import { Gallery } from "./Gallery";
 import { WebSessionGate } from "./views/WebSessionGate";
 import { StepUpDialog } from "./components/StepUpDialog";
@@ -40,6 +41,25 @@ import { useUpdates } from "./useUpdates";
 import { ReleasePage } from "./views/ReleaseScreen";
 import { SettingsCacheProvider } from "./settings/settingsCache";
 import { installFocusedFieldVisibility } from "./lib/keyboard";
+
+function onboardingStepOf(value: string | undefined): OnboardingStep | undefined {
+	if (
+		value === "connect" ||
+		value === "claim" ||
+		value === "remote" ||
+		value === "provider" ||
+		value === "models"
+	) {
+		return value;
+	}
+	return undefined;
+}
+
+function onboardingRouteInLocation(): boolean {
+	const path = withoutBasePath(window.location.pathname, import.meta.env.BASE_URL ?? "/");
+	const target = parseRouteTarget(`${path}${window.location.search}`);
+	return target?.kind === "onboarding";
+}
 
 function viewForLocation(kind: "preview" | "tauri" | "web"): string {
 	const search = new URLSearchParams(window.location.search);
@@ -691,28 +711,33 @@ function AppBody({ themePreference }: { themePreference: ThemePreference }) {
 		);
 	} else if (
 		visibleView === "onboarding" ||
-		(bridgeKind === "web" && currentRoute.kind === "onboarding")
+		(currentRoute.kind === "onboarding" &&
+			(onboardingRouteInLocation() || bridgeKind === "web" || layout === "compact"))
 	) {
 		content = (
-			<Onboarding compact={layout === "compact"} touchTargets={touchTargetsFor(input)} />
+			<Onboarding
+				compact={layout === "compact"}
+				touchTargets={touchTargetsFor(input)}
+				initialStep={
+					currentRoute.kind === "onboarding"
+						? onboardingStepOf(currentRoute.step)
+						: undefined
+				}
+			/>
 		);
 	} else if (layout === "compact") {
-		if (currentRoute.kind === "onboarding") {
-			content = <Onboarding compact touchTargets={touchTargetsFor(input)} />;
-		} else {
-			content = (
-				<CompactShell
-					controller={controller}
-					capabilities={capabilities}
-					input={input}
-					layout={layout}
-					navigation={navigation}
-					route={currentRoute}
-					themeChoice={themePreference.themeChoice}
-					onThemeChange={themePreference.setThemeChoice}
-				/>
-			);
-		}
+		content = (
+			<CompactShell
+				controller={controller}
+				capabilities={capabilities}
+				input={input}
+				layout={layout}
+				navigation={navigation}
+				route={currentRoute}
+				themeChoice={themePreference.themeChoice}
+				onThemeChange={themePreference.setThemeChoice}
+			/>
+		);
 	} else if (visibleView === "settings") {
 		content = (
 			<>
