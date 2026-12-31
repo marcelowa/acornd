@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { SecretAnswerInput } from "../bridge";
 import type { WireSecretEvent } from "../wire";
 import { Button, Tag } from "./primitives";
@@ -141,23 +141,13 @@ function SecretRequestCard({
 		}
 	};
 
-	const cancel = useCallback(async (): Promise<void> => {
+	const cancel = async (): Promise<void> => {
 		try {
 			await onCancel(request.requestId);
 		} catch (error) {
 			setFailure(error instanceof Error ? error.message : String(error));
 		}
-	}, [onCancel, request.requestId]);
-
-	useEffect(() => {
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			event.preventDefault();
-			void cancel();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [cancel]);
+	};
 
 	const engineCopy = substitutes
 		? "The value stays on the host and is substituted only for these hosts and locations."
@@ -165,7 +155,7 @@ function SecretRequestCard({
 
 	return (
 		<>
-			<div className="scrim" onClick={() => void cancel()} />
+			<div className="scrim" />
 			<div
 				className="compact-dlg secret-dlg"
 				role="dialog"
@@ -383,7 +373,7 @@ function SecretRequestCard({
 						)}
 						<div className="secret-foot">
 							<Button type="button" onClick={() => void cancel()}>
-								Not now
+								Cancel request
 							</Button>
 							<Button type="submit" variant="primary" disabled={!valid || saving}>
 								{saving ? "Saving…" : "Save secret"}

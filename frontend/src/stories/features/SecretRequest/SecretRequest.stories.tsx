@@ -141,7 +141,7 @@ export const SecretRequestSaveError: Story = {
 };
 
 export const SecretRequestCancelled: Story = {
-	name: "Secret request: Cancelled — Not now closes the card",
+	name: "Secret request: Cancelled — Cancel request closes the card",
 	parameters: {
 		storybook: {
 			fixture: secretFixture(),
@@ -150,7 +150,7 @@ export const SecretRequestCancelled: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-dialog", "Not now");
+		await clickDialogButton("secret-request-dialog", "Cancel request");
 		await waitUntilGone("secret-request-dialog");
 	},
 };

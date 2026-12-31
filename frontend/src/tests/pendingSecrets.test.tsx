@@ -94,7 +94,7 @@ describe("the card for queued requests", () => {
 		rerender(card([request("c", { name: "THIRD" }), first, second]));
 		expect(screen.getByRole("dialog", { name: "Set SECOND" })).toBeInTheDocument();
 		expect(screen.getByTestId("secret-request-value")).toHaveValue("typed");
-		fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+		fireEvent.click(screen.getByRole("button", { name: "Cancel request" }));
 		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("b"));
 		rerender(card([first]));
 		expect(screen.getByRole("dialog", { name: "Set FIRST" })).toBeInTheDocument();

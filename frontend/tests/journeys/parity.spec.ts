@@ -539,7 +539,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await openApp(page);
 	const cancelDialog = page.getByTestId("secret-request-dialog");
 	await expect(cancelDialog).toBeVisible();
-	await cancelDialog.getByRole("button", { name: "Not now" }).click();
+	await cancelDialog.getByRole("button", { name: "Cancel request" }).click();
 	await expect(cancelDialog).toHaveCount(0);
 	await expect
 		.poll(async () =>

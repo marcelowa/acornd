@@ -28,6 +28,18 @@ async function callsTo(page: Page, method: string): Promise<unknown[]> {
 	return calls.filter((call) => call.method === method).map((call) => call.args[0]);
 }
 
+async function swipe(
+	page: Page,
+	from: { x: number; y: number },
+	to: { x: number; y: number },
+): Promise<void> {
+	const session = await page.context().newCDPSession(page);
+	await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+	await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+	await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await session.detach();
+}
+
 /** Both requests wait in the other session, so no card covers the session list. */
 const elsewhere = pendingFixture([
 	queuedRow({ conversationId: "8" }),
@@ -62,13 +74,56 @@ test("several requests in one session are stepped through and cancelled one at a
 	await expect(card).toContainText("1 of 2");
 	await card.getByRole("button", { name: "Next" }).click();
 	await expect(card).toContainText("NPM_TOKEN");
-	await card.getByRole("button", { name: "Not now" }).click();
+	await card.getByRole("button", { name: "Cancel request" }).click();
 	await expect(card).not.toContainText("NPM_TOKEN");
 	await expect(card).toContainText("GITHUB_TOKEN");
 	expect(await callsTo(page, "cancel_secret_request")).toEqual([
 		expect.objectContaining({ requestId: "second" }),
 	]);
 });
+
+for (const scenario of [
+	{ name: "wide with a mouse", options: {}, touch: false },
+	{
+		name: "compact on touch",
+		options: {
+			capabilities: defaultHostCapabilities("mobile"),
+			inputCapabilities: { touch: true, hover: false, pointer: "coarse" as const },
+			layout: "compact" as const,
+		},
+		touch: true,
+	},
+]) {
+	test.describe(scenario.name, () => {
+		test.use({ hasTouch: scenario.touch });
+
+		test("only Cancel request dismisses the secret card", async ({ page }) => {
+			await open(page, { ...pendingFixture([queuedRow()]), ...scenario.options });
+			const card = page.getByTestId("secret-request-dialog");
+			await expect(card).toBeVisible();
+			await page.getByTestId("secret-request-value").fill("half typed");
+
+			// A corner of the window is backdrop in both layouts.
+			if (scenario.touch) await page.touchscreen.tap(4, 4);
+			else await page.mouse.click(4, 4);
+			await page.keyboard.press("Escape");
+			if (scenario.touch) {
+				await swipe(page, { x: 4, y: 100 }, { x: 4, y: 600 });
+				await swipe(page, { x: 4, y: 300 }, { x: 300, y: 300 });
+			}
+
+			await expect(card).toBeVisible();
+			await expect(page.getByTestId("secret-request-value")).toHaveValue("half typed");
+			expect(await callsTo(page, "cancel_secret_request")).toEqual([]);
+
+			await card.getByRole("button", { name: "Cancel request" }).click();
+			await expect(card).toHaveCount(0);
+			expect(await callsTo(page, "cancel_secret_request")).toEqual([
+				expect.objectContaining({ requestId: TOKEN }),
+			]);
+		});
+	});
+}
 
 test("only the admin is offered every workspace", async ({ page }) => {
 	const fixture = pendingFixture([queuedRow()]);
@@ -153,7 +208,7 @@ test("a later run in a session with a waiting secret still says it finished", as
 	});
 	await page
 		.getByTestId("secret-request-dialog")
-		.getByRole("button", { name: "Not now" })
+		.getByRole("button", { name: "Cancel request" })
 		.click();
 	await page.getByTestId("composer-input").fill("Carry on");
 	await page.getByTestId("composer-input").press("Enter");
