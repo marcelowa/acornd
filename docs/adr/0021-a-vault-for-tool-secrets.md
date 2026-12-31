@@ -371,6 +371,10 @@ before. A new control test, `TestWireFixturesNeverCarryDeferredSecretFields`, gr
 fixture for `expiresAt`, `ttl` and a task field, so a later change cannot reintroduce one without a
 test noticing (`feat: add the secret-lifecycle wire fields for issue #155`).
 
+Until something can deliver a one-time value, control refuses a one-time ask and stores nothing:
+a card for it would end with the value in the vault. A conversation that asks again for a name it
+is already waiting on keeps one card.
+
 **Not built:** everything these fields describe — the durable queue that persists a request before
 the tool is told to stop, the engine and proxy work a one-time value's delivery needs, the card
 states, and the approved-remove flow itself — lands in the work packages that follow.

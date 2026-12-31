@@ -162,7 +162,9 @@ written to disk, not after someone answers it, so nothing is left waiting on the
 already has to be able to resume — a committed answer whose continuation never got to run resumes
 exactly like a committed turn does. Nothing about it is on a clock: it waits until the person
 answers, cancels it, the run that asked is stopped, or the conversation is hidden, and a restart
-neither starts nor stops that wait.
+neither starts nor stops that wait. An update's drain stops runs but is not the person's stop, so
+the request and any answer not yet acted on stay. An answered request resumes without anybody
+opening its workspace, and with nothing running it applies the restart it owes first.
 
 **Not built in this amendment.** The pending store, its recovery path on `Control.Open`, and the
 durable continuation it resumes are the issue's queue work, not this one; this records the
