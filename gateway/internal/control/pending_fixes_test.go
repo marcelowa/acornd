@@ -2,12 +2,15 @@ package control
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
+	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
 // scriptedWorker is a harness process that says yes to everything and keeps what it was told,
@@ -31,6 +34,11 @@ done
 	return []string{"/bin/sh", script}, log
 }
 
+func promptsIn(log string) int {
+	payload, _ := os.ReadFile(log)
+	return strings.Count(string(payload), `"type":"prompt"`)
+}
+
 func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	control, worker, path := newPendingTestControl(t)
 	control.handleSecretRequest(protocol.Frame{
@@ -46,6 +54,35 @@ func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("refused one-time request wrote the pending file: %v", err)
+	}
+}
+
+func TestAnswerThatOwesARestartResumesAnIdleWorkspace(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	manager, err := sandbox.Open(context.Background(), sandbox.Options{
+		DataDir: t.TempDir(), Driver: &fakeEnvDriver{workspace: t.TempDir()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, log := scriptedWorker(t)
+	control.opts.Sandbox = manager
+	control.opts.WorkerCommand = command
+	t.Cleanup(control.stopWorker)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	control.recordSecretsWithKind(nil, "", new(true), "worker")
+
+	if !control.ResolveSecretOutcome(request.ID, SecretResolution{RestartRequired: true, RestartKind: "worker"}) {
+		t.Fatal("answer should commit")
+	}
+	if control.SecretsRestart() {
+		t.Error("the owed restart was not applied")
+	}
+	if got := promptsIn(log); got != 1 {
+		t.Errorf("prompts to the restarted worker = %d, want 1", got)
+	}
+	if document, _ := readPendingFile(t, path); len(document.Continuations) != 0 {
+		t.Errorf("continuation still owed: %+v", document.Continuations)
 	}
 }
 
@@ -71,6 +108,50 @@ func TestDrainKeepsPendingRequestsAndContinuations(t *testing.T) {
 	document, _ := readPendingFile(t, path)
 	if len(document.Requests) != 1 || len(document.Continuations) != 1 {
 		t.Errorf("drain changed durable records: %+v", document)
+	}
+}
+
+// stuckProxyDriver substitutes through this process's proxy, and its sandbox cannot be stopped to
+// take a change.
+type stuckProxyDriver struct {
+	fakeMicroDriver
+	stops atomic.Int32
+}
+
+func (d *stuckProxyDriver) SecretProxyInControl() bool { return true }
+func (d *stuckProxyDriver) Stop(context.Context, string) error {
+	// Ends a runaway restart loop, so that the test fails instead of hanging.
+	if d.stops.Add(1) > 5 {
+		return nil
+	}
+	return errors.New("the sandbox will not stop")
+}
+
+func TestAFailedSandboxRestartIsNotRetriedWithoutEnd(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	driver := &stuckProxyDriver{restart: true}
+	manager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: driver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, log := scriptedWorker(t)
+	control.opts.Sandbox = manager
+	control.opts.WorkerCommand = command
+	t.Cleanup(control.Close)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	control.recordSecretsWithKind(nil, "", new(true), "worker")
+
+	if !control.ResolveSecretOutcome(request.ID, SecretResolution{RestartRequired: true, RestartKind: "worker"}) {
+		t.Fatal("answer should commit")
+	}
+	if got := driver.stops.Load(); got != 1 {
+		t.Errorf("sandbox restart attempts = %d, want 1", got)
+	}
+	if !control.SecretsRestart() || promptsIn(log) != 0 {
+		t.Errorf("restart owed = %t, prompts = %d; want the turn to wait", control.SecretsRestart(), promptsIn(log))
+	}
+	if document, _ := readPendingFile(t, path); len(document.Continuations) != 1 {
+		t.Errorf("continuation was lost: %+v", document.Continuations)
 	}
 }
 

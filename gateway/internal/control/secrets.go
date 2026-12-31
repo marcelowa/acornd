@@ -632,7 +632,9 @@ func (c *Control) applyPendingSecretRestart(ctx context.Context) {
 		c.lifecycle.Unlock()
 		return
 	}
-	applied := c.applyRestart(ctx, manager)
+	// A worker restart reports success even when the sandbox behind it could not restart and
+	// the change is still owed. Resuming then would restart again, without end.
+	applied := c.applyRestart(ctx, manager) && !c.SecretsRestart()
 	c.lifecycle.Unlock()
 	if applied {
 		c.resumeAfterSecrets(ctx)
@@ -1123,9 +1125,10 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 	restartKind := c.restartKindFor(outcome.RestartKind, outcome.RestartRequired)
 	c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: resolvedEvent(request, action, oneTime, outcome, continuation, restartKind)})
 	c.publish(protocol.Frame{Type: "state"})
-	// A restart continuation is dispatched from here too: the run that would have settled it may
-	// have ended between applying the change and recording this answer.
-	c.dispatchPendingContinuations(context.Background())
+	// Both kinds: the tool has ended its run, so no later run end would apply an owed restart.
+	if continuation != nil {
+		c.dispatchPendingContinuations(context.Background())
+	}
 	return true
 }
 

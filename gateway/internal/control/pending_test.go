@@ -401,8 +401,7 @@ func TestWorkerDeathPreservesDurablePendingAndContinuations(t *testing.T) {
 	control, worker, path := newPendingTestControl(t)
 	queuedSet := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
 	queuedOneTime := queueTestRequest(t, control, worker, "s2", "OTP", true)
-	// The restart is still owed, so its continuation has to wait.
-	control.sandbox.SecretsRestart = true
+	control.recordSecretsWithKind(nil, "", new(true), "worker")
 	if !control.ResolveSecretOutcome(queuedSet.ID, SecretResolution{
 		RestartRequired: true, RestartKind: "worker",
 	}) {
