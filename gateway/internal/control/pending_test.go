@@ -87,15 +87,24 @@ func readPendingFile(t *testing.T, path string) (pendingDocument, string) {
 
 func queueTestRequest(t *testing.T, control *Control, worker *fakeWorker, id, name string, oneTime bool) pendingRequest {
 	t.Helper()
-	control.handleSecretRequest(protocol.Frame{
+	frame := protocol.Frame{
 		Type: "secret_request", ID: id, ConversationID: "7", Name: name,
 		Description: "desc " + name, Hosts: []string{"api.example.com"},
 		Substitution: &protocol.Substitution{Headers: true, Query: true},
 		Placeholder:  "123456789", Format: "9 digits", OneTime: oneTime,
-	})
-	answer := waitForSecretAnswer(t, worker, id)
-	if !answer.Queued || answer.Cancelled || answer.OneTime != oneTime || answer.SecretAction != "request" {
-		t.Fatalf("queued answer = %+v", answer)
+	}
+	if oneTime {
+		// The worker's one-time asks are refused until something can deliver one, so the
+		// queue's own handling of such a record is tested by storing it directly.
+		if _, refusal := control.persistPendingRequest(frame, "request", true); refusal != "" {
+			t.Fatal(refusal)
+		}
+	} else {
+		control.handleSecretRequest(frame)
+		answer := waitForSecretAnswer(t, worker, id)
+		if !answer.Queued || answer.Cancelled || answer.OneTime || answer.SecretAction != "request" {
+			t.Fatalf("queued answer = %+v", answer)
+		}
 	}
 	pending := control.StateFor(Caller{}, "7").Pending
 	for _, item := range pending {

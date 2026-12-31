@@ -858,6 +858,9 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 	if refusal == "" {
 		refusal = c.refuseSecretRequest(frame.ConversationID)
 	}
+	if refusal == "" && oneTime {
+		refusal = c.refuseOneTime()
+	}
 	var pending pendingRequest
 	if refusal == "" {
 		pending, refusal = c.persistPendingRequest(frame, action, oneTime)
@@ -869,6 +872,12 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 	c.answerSecretQueued(worker, frame.ID, action, oneTime)
 	c.publish(secretRequestFrame(pending))
 	c.publish(protocol.Frame{Type: "state"})
+}
+
+// refuseOneTime says why a one-time ask cannot be served. Nothing can deliver such a value yet,
+// and a card for it would end with the value stored.
+func (c *Control) refuseOneTime() string {
+	return "one-time secrets are not supported yet, so ask for a stored secret instead"
 }
 
 func (c *Control) currentWorkerConn() workerConn {
