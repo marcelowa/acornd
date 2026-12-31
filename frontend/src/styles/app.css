@@ -1202,6 +1202,10 @@ button.chip:hover {
 .pi-row.on {
 	background: var(--accent-soft);
 }
+.pi-row:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
 .pi-row > span:nth-child(2) {
 	min-width: 0;
 	overflow: hidden;
