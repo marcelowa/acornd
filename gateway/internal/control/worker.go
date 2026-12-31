@@ -126,6 +126,7 @@ func (c *Control) startWorker(ctx context.Context) error {
 		Env:     workerEnv(manager, delivered),
 	})
 	worker.OnFrame(c.onFrame)
+	c.forgetWorkerRequestIDs()
 	if err := worker.Start(ctx); err != nil {
 		return fmt.Errorf("start worker: %w", err)
 	}

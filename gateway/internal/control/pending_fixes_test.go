@@ -3,11 +3,33 @@ package control
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 )
+
+// scriptedWorker is a harness process that says yes to everything and keeps what it was told,
+// for the paths that start a real worker.
+func scriptedWorker(t *testing.T) (command []string, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	log = filepath.Join(dir, "commands.jsonl")
+	script := filepath.Join(dir, "worker.sh")
+	body := `#!/bin/sh
+while IFS= read -r line; do
+	printf '%s\n' "$line" >> "` + log + `"
+	id=${line#*\"id\":\"}
+	id=${id%%\"*}
+	printf '{"type":"response","id":"%s","ok":true,"data":{"conversations":[{"id":"7"}]}}\n' "$id"
+done
+`
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"/bin/sh", script}, log
+}
 
 func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	control, worker, path := newPendingTestControl(t)
@@ -83,5 +105,19 @@ func TestAskingAgainKeepsOneCard(t *testing.T) {
 	ask("s4", "8", "elsewhere")
 	if got := control.pendingSnapshot(); len(got) != 2 {
 		t.Errorf("pending = %+v, want one per conversation", got)
+	}
+}
+
+func TestTheWorkersOwnIDDiesWithItsProcess(t *testing.T) {
+	control, worker, _ := newPendingTestControl(t)
+	command, _ := scriptedWorker(t)
+	control.opts.WorkerCommand = command
+	t.Cleanup(control.stopWorker)
+	queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	if err := control.RestartWorker(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := control.SecretPrompt("s1"); ok {
+		t.Error("a new worker numbers from s1 again, so the old s1 must not find a request")
 	}
 }

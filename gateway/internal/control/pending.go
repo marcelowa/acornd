@@ -44,8 +44,8 @@ type PendingSecret struct {
 	RestartKind     string                 `json:"restartKind,omitempty"`
 }
 
-// pendingRequest is one record in pending.json. workerRequestID is the worker's own
-// correlation id for the queued acknowledgement and is never written to disk.
+// pendingRequest is one record in pending.json. workerRequestID is the worker's own correlation
+// id, kept only while that worker process lives and never written to disk.
 type pendingRequest struct {
 	ID             string                 `json:"id"`
 	ConversationID string                 `json:"conversationId"`
@@ -352,6 +352,16 @@ func findPendingLocked(requests map[string]*pendingRequest, requestID string) (*
 		}
 	}
 	return nil, false
+}
+
+// forgetWorkerRequestIDs runs before a new worker starts: it numbers its requests from the
+// beginning again, and an old number would name the wrong record.
+func (c *Control) forgetWorkerRequestIDs() {
+	c.pendingMu.Lock()
+	defer c.pendingMu.Unlock()
+	for _, request := range c.pendingRequests {
+		request.workerRequestID = ""
+	}
 }
 
 // putPendingRequest stores a new ask and returns the record the card shows. A conversation asking
