@@ -726,11 +726,6 @@ func (c *Control) reapplySecrets(ctx context.Context, manager *sandbox.Manager, 
 	return true
 }
 
-// QueueSecretContinuation is kept for callers that predate the durable queue. Every answer
-// records its own continuation atomically with removing the pending request, so there is
-// nothing separate to remember here.
-func (c *Control) QueueSecretContinuation(_, _ string) {}
-
 // resumeAfterSecrets starts the automatic turns owed once no run is active and any owed
 // restart has landed. Durable continuations survive the process; the prompt text names
 // whether a secret is available, removed, or one-time and fail-closed.
@@ -1083,20 +1078,10 @@ type SecretResolution struct {
 	Format          string
 }
 
-// ResolveSecretOutcome records the answer or cancellation: it atomically removes the pending
-// request and appends its continuation intent, publishes the outcome, and dispatches a queue
-// continuation when no restart is owed. The tool was already told queued and is not called
-// again.
-func (c *Control) ResolveSecretOutcome(requestID string, outcome SecretResolution) bool {
-	prompt, ok := c.ClaimSecretRequest(requestID)
-	if !ok {
-		return false
-	}
-	return c.ResolveSecretClaim(prompt, outcome)
-}
-
 // ResolveSecretClaim records the outcome for a request the caller already claimed through
-// ClaimSecretRequest. A caller without the claim token cannot commit another answer.
+// ClaimSecretRequest: it atomically removes the pending request and appends its continuation
+// intent, publishes the outcome, and dispatches the continuation. The tool was already told
+// queued and is not called again. A caller without the claim token cannot commit another answer.
 func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResolution) bool {
 	request, ok := c.claimedPending(prompt.RequestID, prompt.ClaimToken)
 	if !ok {
@@ -1128,9 +1113,9 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 	restartKind := c.restartKindFor(outcome.RestartKind, outcome.RestartRequired)
 	c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: resolvedEvent(request, action, oneTime, outcome, continuation, restartKind)})
 	c.publish(protocol.Frame{Type: "state"})
-	if continuation != nil && continuation.ContinuationKind == "queue" {
-		c.dispatchPendingContinuations(context.Background())
-	}
+	// A restart continuation is dispatched from here too: the run that would have settled it may
+	// have ended between applying the change and recording this answer.
+	c.dispatchPendingContinuations(context.Background())
 	return true
 }
 
@@ -1338,21 +1323,6 @@ func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome 
 		}
 	}
 	return event
-}
-
-// ResolveSecret is the compatibility form without a final vault meta: it carries the pending
-// request's own metadata on a resolved event.
-func (c *Control) ResolveSecret(requestID string, cancelled bool, scope string, restart bool, reason string) bool {
-	kind := ""
-	if restart {
-		kind = c.SecretsRestartKind()
-		if kind == "" {
-			kind = c.defaultRestartKind()
-		}
-	}
-	return c.ResolveSecretOutcome(requestID, SecretResolution{
-		Cancelled: cancelled, Scope: scope, RestartRequired: restart, RestartKind: kind, Reason: reason,
-	})
 }
 
 // cancelSecrets cancels pending requests for one conversation when its run is stopped,

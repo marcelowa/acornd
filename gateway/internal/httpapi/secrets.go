@@ -179,7 +179,7 @@ func (s *Server) secretPut(w http.ResponseWriter, r *http.Request, store *vault.
 		secretFailure(w, err)
 		return
 	}
-	s.applySecrets(r, scope, workspace, false)
+	s.applySecrets(r, scope, workspace)
 	writeJSON(w, http.StatusOK, map[string]any{"secret": meta})
 }
 
@@ -195,7 +195,7 @@ func (s *Server) secretRotate(w http.ResponseWriter, r *http.Request, store *vau
 		secretFailure(w, err)
 		return
 	}
-	s.applySecrets(r, scope, workspace, false)
+	s.applySecrets(r, scope, workspace)
 	writeJSON(w, http.StatusOK, map[string]any{"secret": meta})
 }
 
@@ -205,16 +205,14 @@ func (s *Server) secretDelete(w http.ResponseWriter, r *http.Request, store *vau
 		secretFailure(w, err)
 		return
 	}
-	s.applySecrets(r, scope, workspace, false)
+	s.applySecrets(r, scope, workspace)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": name, "scope": scope})
 }
 
-// secretRequestAnswer is the card's endpoint: the value comes from the interface, goes
-// straight into the vault, and never through the worker. The tool waiting on the other side
-// learns only that it was set (and whether a restart is needed) or that it was cancelled.
 // secretAnswerBody is the card's answer. A pointer is "not mentioned": an answer that names no
 // description keeps the one the tool asked with.
 type secretAnswerBody struct {
+	Action       string              `json:"action"`
 	Value        string              `json:"value"`
 	Description  *string             `json:"description"`
 	Hosts        *[]string           `json:"hosts"`
@@ -225,12 +223,18 @@ type secretAnswerBody struct {
 	Cancelled    bool                `json:"cancelled"`
 }
 
+// secretRequestAnswer is the card's endpoint: the value comes from the interface, goes
+// straight into the vault, and never through the worker. The request is queued and the run that
+// asked has ended, so the control starts a new turn once the answer is recorded.
+//
+// The request is claimed before anything is written, so two answers cannot both store a value;
+// every refusal gives the claim back and leaves the request pending.
 func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 	store, ok := s.secretStore(w)
 	if !ok {
 		return
 	}
-	ctl, prompt, ok := s.waitingSecret(w, r)
+	ctl, waiting, ok := s.waitingSecret(w, r)
 	if !ok {
 		return
 	}
@@ -238,28 +242,38 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
+	prompt, claimed := ctl.ClaimSecretRequest(waiting.RequestID)
+	if !claimed {
+		http.Error(w, "no secret request is waiting", http.StatusNotFound)
+		return
+	}
 	if body.Cancelled {
 		s.cancelSecret(w, ctl, prompt)
 		return
 	}
+	if status, refusal := answerRefusal(callerOf(r), prompt, body); refusal != "" {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		http.Error(w, refusal, status)
+		return
+	}
 	scope, meta, ok := s.acceptSecretAnswer(w, r, store, ctl, prompt, body)
 	if !ok {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
 		return
 	}
 	restart := ctl.SecretsRestart()
 	kind := ctl.SecretsRestartKind()
-	if restart {
-		// The turn will end because the sandbox has to restart. The control starts the
-		// continuation itself once that restart lands; the user does not resume.
-		ctl.QueueSecretContinuation(prompt.ConversationID, prompt.Name)
-	}
-	ctl.ResolveSecretOutcome(prompt.RequestID, control.SecretResolution{
+	if !ctl.ResolveSecretClaim(prompt, control.SecretResolution{
 		Scope:           string(scope),
 		RestartRequired: restart,
 		RestartKind:     kind,
 		Meta:            &meta,
-	})
+	}) {
+		http.Error(w, "the secret was saved, but the request is still waiting: answer it again", http.StatusInternalServerError)
+		return
+	}
 	response := map[string]any{
+		"action":          "request",
 		"secret":          meta,
 		"restartRequired": restart,
 	}
@@ -267,6 +281,37 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		response["restartKind"] = kind
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// answerRefusal is why this caller may not give this answer to this request, with the status
+// that says so. Cancelling is never refused: any member may drop a request.
+func answerRefusal(caller control.Caller, prompt control.SecretPrompt, body secretAnswerBody) (int, string) {
+	if refusal := actionRefusal(prompt, body.Action); refusal != "" {
+		return http.StatusBadRequest, refusal
+	}
+	if body.Scope == string(vault.Global) && !caller.Admin {
+		return http.StatusForbidden, "only the admin can add or change global secrets"
+	}
+	return 0, ""
+}
+
+// actionRefusal is why this answer cannot store a value for this request. Neither a removal nor a
+// one-time request may fall through to the vault: a removal carries no value to store, and a
+// one-time value is never stored.
+func actionRefusal(prompt control.SecretPrompt, action string) string {
+	switch {
+	case action != "" && action != "request" && action != "remove":
+		return `action is "request" or "remove"`
+	case prompt.Action == "remove" && action != "remove":
+		return "this request is a removal"
+	case prompt.Action != "remove" && action == "remove":
+		return "this request is not a removal"
+	case prompt.Action == "remove":
+		return "this build cannot remove a secret from a request: cancel it"
+	case prompt.OneTime:
+		return "this build cannot deliver a one-time value: cancel the request"
+	}
+	return ""
 }
 
 // acceptSecretAnswer validates, preflights, stores and applies one card answer, writing any
@@ -306,21 +351,20 @@ func (s *Server) acceptSecretAnswer(w http.ResponseWriter, r *http.Request, stor
 		secretFailure(w, err)
 		return "", vault.Meta{}, false
 	}
-	// This answer is always during the turn that asked: defer the engine restart until that
-	// run settles, or the sandbox would restart under the agent.
-	s.applySecrets(r, scope, workspace, true)
+	s.applySecrets(r, scope, workspace)
 	return scope, meta, true
 }
 
 // waitingSecret is the request the path names, refused when it is not waiting or not this
-// conversation's: a card answered after its turn ended must not write a value into the vault.
+// conversation's. Only the control's own id names a request: the worker's ids repeat from one
+// process to the next.
 func (s *Server) waitingSecret(w http.ResponseWriter, r *http.Request) (*control.Control, control.SecretPrompt, bool) {
 	ctl, ok := s.withControl(w, r)
 	if !ok {
 		return nil, control.SecretPrompt{}, false
 	}
 	prompt, waiting := ctl.SecretPrompt(r.PathValue("request"))
-	if !waiting {
+	if !waiting || prompt.RequestID != r.PathValue("request") {
 		http.Error(w, "no secret request is waiting", http.StatusNotFound)
 		return nil, control.SecretPrompt{}, false
 	}
@@ -332,8 +376,8 @@ func (s *Server) waitingSecret(w http.ResponseWriter, r *http.Request) (*control
 }
 
 func (s *Server) cancelSecret(w http.ResponseWriter, ctl *control.Control, prompt control.SecretPrompt) {
-	if !ctl.ResolveSecret(prompt.RequestID, true, "", false, "the user cancelled") {
-		http.Error(w, "no secret request is waiting", http.StatusNotFound)
+	if !ctl.ResolveSecretClaim(prompt, control.SecretResolution{Cancelled: true, Reason: "the user cancelled"}) {
+		http.Error(w, "the request could not be cancelled: try again", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
@@ -435,13 +479,14 @@ func (s *Server) preflightSecrets(r *http.Request, scope vault.Scope, workspace 
 	return s.workspaces.PreflightSecrets(ctx, scope, workspace, entries)
 }
 
-// applySecrets asks the running workspaces a change affects to pick it up. The store already
-// holds the value, so a sandbox that cannot take it now reports that in its state rather than
-// making the save look failed. The work is bounded: an engine call per affected workspace.
-func (s *Server) applySecrets(r *http.Request, scope vault.Scope, workspace string, deferRestart bool) {
+// applySecrets asks the running workspaces a change affects to pick it up: now when nothing is
+// running there, after the runs settle otherwise. The store already holds the value, so a sandbox
+// that cannot take it now reports that in its state rather than making the save look failed. The
+// work is bounded: an engine call per affected workspace.
+func (s *Server) applySecrets(r *http.Request, scope vault.Scope, workspace string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
-	s.workspaces.ApplySecrets(ctx, scope, workspace, deferRestart)
+	s.workspaces.ApplySecrets(ctx, scope, workspace, false)
 }
 
 // secretFailure maps the vault's two caller mistakes to their status. Anything else is the

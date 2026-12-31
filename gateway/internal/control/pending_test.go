@@ -295,7 +295,7 @@ func TestClaimAndCancelAreAtomic(t *testing.T) {
 	go func() {
 		defer wait.Done()
 		<-start
-		results[1] = control.ResolveSecret(raced.ID, true, "", false, "the user cancelled")
+		results[1] = control.ResolveSecretOutcome(raced.ID, SecretResolution{Cancelled: true, Reason: "the user cancelled"})
 	}()
 	close(start)
 	wait.Wait()
@@ -392,6 +392,8 @@ func TestWorkerDeathPreservesDurablePendingAndContinuations(t *testing.T) {
 	control, worker, path := newPendingTestControl(t)
 	queuedSet := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
 	queuedOneTime := queueTestRequest(t, control, worker, "s2", "OTP", true)
+	// The restart is still owed, so its continuation has to wait.
+	control.sandbox.SecretsRestart = true
 	if !control.ResolveSecretOutcome(queuedSet.ID, SecretResolution{
 		RestartRequired: true, RestartKind: "worker",
 	}) {
@@ -468,6 +470,22 @@ func TestQueueAndRestartContinuationsRecoverWithRightWording(t *testing.T) {
 		!strings.Contains(prompt.Text, "the global secret GLOBAL_TOKEN was removed") ||
 		strings.Contains(prompt.Text, "now available to commands in the sandbox. Continue the task you were doing before you requested it. Use the environment variable GLOBAL_TOKEN") {
 		t.Errorf("queue continuation prompt = %q", prompt.Text)
+	}
+}
+
+// The owed restart can land between applying an answer and recording it, so nothing later would
+// dispatch the restart continuation: recording the answer does.
+func TestRestartContinuationDispatchesWhenTheRestartAlreadyLanded(t *testing.T) {
+	control, worker, path := newPendingTestControl(t)
+	request := queueTestRequest(t, control, worker, "s1", "TOKEN", false)
+	if !control.ResolveSecretOutcome(request.ID, SecretResolution{RestartRequired: true, RestartKind: "worker"}) {
+		t.Fatal("answer should commit")
+	}
+	if findPromptCommand(worker, "7") == nil {
+		t.Fatal("the restart continuation did not dispatch")
+	}
+	if document, _ := readPendingFile(t, path); len(document.Continuations) != 0 {
+		t.Errorf("dispatched continuation stayed on disk: %+v", document.Continuations)
 	}
 }
 
