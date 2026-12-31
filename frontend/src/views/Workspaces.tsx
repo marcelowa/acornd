@@ -854,9 +854,7 @@ function RealWorkspaces({
 								</Button>
 							</div>
 							<div className="dim" style={{ fontSize: 11 }}>
-								The folder is created inside the workspaces folder, and the new
-								workspace opens with an empty conversation. The sandbox engine is
-								fixed when the workspace is made.
+								The sandbox engine cannot be changed later.
 							</div>
 						</div>
 					) : null}
@@ -1277,9 +1275,8 @@ function RealWorkspaces({
 											className="dim"
 											style={{ fontSize: 11, marginTop: 10 }}
 										>
-											Applies as chosen; the image on Apply. Everything takes
-											effect at the next sandbox, and a device change rebuilds
-											it.
+											Takes effect at the next sandbox. Changing devices
+											rebuilds it.
 										</div>
 										{canAdminister ? (
 											<div className="row" style={{ marginTop: 12 }}>

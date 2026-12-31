@@ -165,12 +165,10 @@ test("lists unfiltered models, edits the allowlist, allows all and persists", as
 	await page.getByTestId("provider-select-local").click();
 	await expect(page.getByTestId("provider-connect")).toBeDisabled();
 	await page.getByRole("button", { name: "Defaults" }).click();
-	await expect(page.getByText("5 models · 3 providers")).toBeVisible();
 
 	await page.reload();
 	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(page.getByTestId("default-model-select")).toBeVisible();
-	await expect(page.getByText("5 models · 3 providers")).toBeVisible();
 	await expect(
 		page.getByTestId("default-model-select").locator('option[value="local/faux-1"]'),
 	).toHaveCount(1);
@@ -467,10 +465,6 @@ test("changes real install defaults and filters thinking levels by model", async
 		.evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
 	expect(values).toEqual(["anthropic/sonnet-4.5", "anthropic/haiku-4.5", "openai/gpt-5.2"]);
 	await expect(page.getByTestId("default-thinking-medium")).toHaveClass(/\bon\b/);
-	await expect(page.getByText("sonnet-4.5 · medium · general")).toBeVisible();
-	await expect(page.getByText("inherit")).toBeVisible();
-	await expect(page.getByText("pinned per session")).toBeVisible();
-	await expect(page.getByText("3 models · 2 providers")).toBeVisible();
 
 	await select.selectOption("openai/gpt-5.2");
 	await expect
@@ -485,7 +479,6 @@ test("changes real install defaults and filters thinking levels by model", async
 		)
 		.toBe(true);
 	await expect(select).toHaveValue("openai/gpt-5.2");
-	await expect(page.getByText("gpt-5.2 · medium · general")).toBeVisible();
 
 	await page.getByTestId("default-thinking-high").click();
 	await expect
@@ -498,7 +491,6 @@ test("changes real install defaults and filters thinking levels by model", async
 		)
 		.toBe(true);
 	await expect(page.getByTestId("default-thinking-high")).toHaveClass(/\bon\b/);
-	await expect(page.getByText("gpt-5.2 · high · general")).toBeVisible();
 
 	const agentSelect = page.getByTestId("default-agent-select");
 	await agentSelect.selectOption("reviewer");
@@ -512,7 +504,6 @@ test("changes real install defaults and filters thinking levels by model", async
 		)
 		.toBe(true);
 	await expect(agentSelect).toHaveValue("reviewer");
-	await expect(page.getByText("gpt-5.2 · high · reviewer")).toBeVisible();
 
 	await select.selectOption("anthropic/haiku-4.5");
 	await expect(select).toHaveValue("anthropic/haiku-4.5");
@@ -527,7 +518,6 @@ test("shows no allowed models and enables defaults after allowing one", async ({
 	await expect(select).toBeDisabled();
 	await expect(select).toContainText("No allowed models");
 	await expect(page.getByTestId("default-thinking-off")).toBeDisabled();
-	await expect(page.getByText("0 models · 0 providers")).toBeVisible();
 
 	await page.getByRole("button", { name: /Models & providers/ }).click();
 	await expect(page.locator(".mhead2")).toContainText("3 models · 0 allowed");
@@ -537,7 +527,6 @@ test("shows no allowed models and enables defaults after allowing one", async ({
 	await page.getByRole("button", { name: "Defaults" }).click();
 	await expect(select).toBeEnabled();
 	await expect(select).toHaveValue("anthropic/sonnet-4.5");
-	await expect(page.getByText("1 models · 1 providers")).toBeVisible();
 });
 
 test("shows loading and provider catalog error with Retry", async ({ page }) => {

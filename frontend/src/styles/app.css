@@ -5849,11 +5849,6 @@ button.chip:hover {
 	color: var(--fg);
 	background: var(--raised);
 }
-.queued-row .queued-note {
-	font-size: var(--text-micro);
-	color: var(--fg-faint);
-	white-space: nowrap;
-}
 .think-head {
 	display: flex;
 	align-items: center;

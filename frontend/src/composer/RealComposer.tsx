@@ -260,9 +260,6 @@ export function RealComposer({
 								<span className="qt" dir="auto">
 									{row.text}
 								</span>
-								{!running && !row.optimistic ? (
-									<span className="queued-note">waiting for the next turn</span>
-								) : null}
 								<button
 									type="button"
 									className="x"

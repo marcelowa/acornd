@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Block, EntryView } from "../wire";
 import type { CommandRegistry } from "../commands";
 import { errorDiagnosticCount, toolFoldOf } from "../wire";
-import { Dot, Kbd } from "../components/primitives";
+import { Dot } from "../components/primitives";
 import { Markdown } from "./markdown";
 import { AnchoredMenu } from "../compact/AnchoredMenu";
 import { KebabIcon } from "../components/icons";
@@ -613,9 +613,6 @@ export function Transcript({
 				) : entries.length === 0 && !working ? (
 					<div className="empty-transcript" data-testid="transcript-empty">
 						<h2>Start a conversation</h2>
-						<div>
-							Send a message below, or type <Kbd>/</Kbd> for commands.
-						</div>
 					</div>
 				) : (
 					entries.map((entry) => {

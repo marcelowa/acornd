@@ -190,7 +190,7 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 					<>
 						<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
 							{configured
-								? `A browser reaches this install at ${status.hostname ?? ""} through Cloudflare Tunnel. Everybody signs in with acornd itself.`
+								? (status.hostname ?? "")
 								: "Nobody can reach this install from outside yet. A Cloudflare account, a domain, and a token for the tunnel and DNS are what it takes."}
 						</div>
 						<div className="card" data-testid="remote-status">
@@ -505,14 +505,7 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 											{checking ? "Checking…" : "Check the tunnel"}
 										</Button>
 									</div>
-									{checkReport === undefined ? (
-										<div className="dim" style={{ fontSize: 12 }}>
-											Fetches the public hostname the way a browser with
-											nobody signed in would, and expects this acornd's own
-											sign-in page (200 or 401), not a Cloudflare Access
-											redirect.
-										</div>
-									) : (
+									{checkReport === undefined ? null : (
 										<div data-testid="remote-check-result">
 											<div style={{ fontSize: 12 }}>
 												{checkReport.ok ? "✅ " : "❌ "}

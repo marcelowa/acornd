@@ -482,12 +482,7 @@ export function CompactGateways({
 										</button>
 									</div>
 								</div>
-								{method === "passkey" ? (
-									<div className="dim" data-testid="gateway-passkey-note">
-										Opens this gateway in your browser to sign in with a
-										passkey. Password also works there.
-									</div>
-								) : method === "password" ? (
+								{method === "password" ? (
 									<>
 										<div className="msheet-field">
 											<label htmlFor="gateway-email">Email</label>

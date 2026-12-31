@@ -533,7 +533,7 @@ function StateLine({
 					The gateway has not answered yet
 				</div>
 				<div className="dim" style={{ fontSize: 12 }}>
-					The release page reads its state from the gateway. Check again in a moment.
+					Check again in a moment.
 				</div>
 				<div style={{ marginTop: 8 }}>
 					<Button className="btn-sm" onClick={onCheck}>
@@ -553,7 +553,7 @@ function StateLine({
 					Backup, download, verify, then runs stop and the build swaps.
 				</div>
 				<div className="mono dim" style={{ fontSize: 11 }}>
-					the page follows until the new build answers · asked {clock(now)}
+					asked {clock(now)}
 				</div>
 			</div>
 		);
@@ -603,7 +603,7 @@ function StateLine({
 			<div data-testid="release-state" style={{ marginTop: 12 }}>
 				<div style={{ fontSize: 14, fontWeight: 600 }}>dev build</div>
 				<div className="dim" style={{ fontSize: 12 }}>
-					Not a release tag. Releases can still be installed by hand; nothing prompts.
+					Not a release tag.
 				</div>
 			</div>
 		);
