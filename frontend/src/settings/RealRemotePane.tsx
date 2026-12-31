@@ -188,11 +188,13 @@ export function RealRemotePane({ gatewayId }: { gatewayId: string | undefined })
 					<PaneLoading testId="remote-loading" />
 				) : status === undefined ? null : (
 					<>
-						<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
-							{configured
-								? (status.hostname ?? "")
-								: "Nobody can reach this install from outside yet. A Cloudflare account, a domain, and a token for the tunnel and DNS are what it takes."}
-						</div>
+						{configured ? null : (
+							<div className="dim" style={{ fontSize: 12, marginBottom: 12 }}>
+								Nobody can reach this install from outside yet. A Cloudflare
+								account, a domain, and a token for the tunnel and DNS are what it
+								takes.
+							</div>
+						)}
 						<div className="card" data-testid="remote-status">
 							<div className="row" style={{ marginBottom: 12 }}>
 								<span style={{ fontSize: 14, fontWeight: 600 }}>Remote access</span>
