@@ -15,7 +15,7 @@ import {
 } from "../storybook/installStory";
 import { MobileGatewaySetupStory } from "../storybook/mobileHarness";
 import { LAB, defaultSavedGateways } from "../storybook/mobileFixture";
-import { clickTestId, waitForTestId } from "../storybook/play";
+import { clickTestId, holdBridgeMethod, waitForTestId } from "../storybook/play";
 
 afterEach(() => {
 	cleanupActiveStory();
@@ -342,6 +342,22 @@ describe("storybook general installer", () => {
 });
 
 describe("storybook play helpers", () => {
+	it("keeps an attachment upload in flight without resolving", async () => {
+		installStory({ fixture: "console-default" });
+		const bridge = window.__ACORND_TEST_BRIDGE__;
+		expect(bridge).toBeDefined();
+		if (bridge === undefined) return;
+		holdBridgeMethod("uploadAttachmentFile");
+		let settled = false;
+		void bridge
+			.uploadAttachmentFile("home", new File(["x"], "photo.png", { type: "image/png" }))
+			.then(() => {
+				settled = true;
+			});
+		await Promise.resolve();
+		expect(settled).toBe(false);
+	});
+
 	it("clicks a real control by data-testid and waits for a delayed one", async () => {
 		const container = document.createElement("div");
 		document.body.append(container);

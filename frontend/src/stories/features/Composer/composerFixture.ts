@@ -232,10 +232,6 @@ export function inboxFrame(
 	};
 }
 
-export function waitMs(ms: number): Promise<void> {
-	return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
 export function waitForCondition<T>(
 	read: () => T | null | undefined | false,
 	description: string,
@@ -329,15 +325,35 @@ export interface StoryUploadFile {
 	text: string;
 }
 
-export function uploadFiles(files: StoryUploadFile[]): void {
-	const input = waitForTestIdSync("attach-input");
-	if (!(input instanceof HTMLInputElement)) return;
-	const transfer = new DataTransfer();
-	for (const item of files) {
-		transfer.items.add(new File([item.text], item.name, { type: item.mime }));
+export async function uploadFiles(files: StoryUploadFile[]): Promise<void> {
+	await waitForConsole();
+	await waitForCondition(() => {
+		const attach = findTestId("attach");
+		return attach instanceof HTMLButtonElement && !attach.disabled ? attach : null;
+	}, "composer attach control did not enable");
+	const input = await waitForTestId("attach-input");
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error('data-testid="attach-input" is not a file input');
 	}
-	input.files = transfer.files;
-	input.dispatchEvent(new Event("change", { bubbles: true }));
+	const dispatch = (): void => {
+		const transfer = new DataTransfer();
+		for (const item of files) {
+			transfer.items.add(new File([item.text], item.name, { type: item.mime }));
+		}
+		input.files = transfer.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	};
+	const uploaded = (): true | null =>
+		files.every((file) => attachmentChip(file.name) !== null) ? true : null;
+	const names = files.map((file) => file.name).join(", ");
+	dispatch();
+	try {
+		await waitForCondition(uploaded, `attachments ${names} did not appear`, 1200);
+	} catch {
+		// Retry only when no chip exists; a browser can drop the first synthetic file change.
+		dispatch();
+		await waitForCondition(uploaded, `attachments ${names} did not appear`);
+	}
 }
 
 export function attachmentChip(name: string): HTMLElement | null {

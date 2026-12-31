@@ -23,9 +23,8 @@ import {
 	waitForNoTestId,
 	waitForSelector,
 	waitForText,
-	waitMs,
 } from "./composerFixture";
-import { waitForTestId } from "../../../storybook/play";
+import { clickEnabledTestId, holdBridgeMethod, waitForTestId } from "../../../storybook/play";
 
 const meta = {
 	title: "Features/Composer",
@@ -115,10 +114,11 @@ export const HarnessDown: Story = {
 
 export const UploadingAttachment: Story = {
 	name: "Attachment: Uploading — photo.png, Uploading…",
-	parameters: fixtureParameters(composerFixture({ gates: ["upload_attachment:photo.png"] })),
+	parameters: fixtureParameters(composerFixture()),
 	play: async () => {
 		await waitForConsole();
-		uploadFiles([{ name: "photo.png", mime: "image/png", text: "1234" }]);
+		holdBridgeMethod("uploadAttachmentFile");
+		await uploadFiles([{ name: "photo.png", mime: "image/png", text: "1234" }]);
 		await waitForAttachment("photo.png", "uploading");
 		await waitForText("composer-status", "Uploading…");
 	},
@@ -129,7 +129,7 @@ export const MultipleReady: Story = {
 	parameters: fixtureParameters(composerFixture()),
 	play: async () => {
 		await waitForConsole();
-		uploadFiles([
+		await uploadFiles([
 			{ name: "photo.png", mime: "image/png", text: "1234" },
 			{ name: "notes.md", mime: "text/markdown", text: "hello" },
 		]);
@@ -147,7 +147,7 @@ export const FailedAttachment: Story = {
 	),
 	play: async () => {
 		await waitForConsole();
-		uploadFiles([{ name: "bad.txt", mime: "text/plain", text: "x" }]);
+		await uploadFiles([{ name: "bad.txt", mime: "text/plain", text: "x" }]);
 		await waitForAttachment("bad.txt", "failed");
 		await waitForCondition(() => {
 			const chip = attachmentChip("bad.txt");
@@ -163,7 +163,7 @@ export const RemovedAttachment: Story = {
 	parameters: fixtureParameters(composerFixture()),
 	play: async () => {
 		await waitForConsole();
-		uploadFiles([
+		await uploadFiles([
 			{ name: "photo.png", mime: "image/png", text: "1234" },
 			{ name: "notes.md", mime: "text/markdown", text: "hello" },
 		]);
@@ -245,9 +245,7 @@ export const Sending: Story = {
 			const input = document.querySelector('[data-testid="composer-input"]');
 			return input instanceof HTMLTextAreaElement && input.value === "half" ? input : null;
 		}, "draft text before send did not appear");
-		await waitMs(150);
-		const send = await waitForTestId("send");
-		send.click();
+		await clickEnabledTestId("send");
 		await waitForText("composer-status", "Sending…");
 		await waitForTestId("composer-stop");
 	},
@@ -409,8 +407,7 @@ export const CancellingRow: Story = {
 	play: async () => {
 		await waitForConsole();
 		await waitForTestId("queued-u1");
-		const cancel = await waitForTestId("queued-cancel-u1");
-		cancel.click();
+		await clickEnabledTestId("queued-cancel-u1");
 		await waitForCondition(() => {
 			const row = document.querySelector('[data-testid="queued-u1"]');
 			const button = document.querySelector('[data-testid="queued-cancel-u1"]');
@@ -441,9 +438,7 @@ export const OptimisticQueuedRow: Story = {
 			const input = document.querySelector('[data-testid="composer-input"]');
 			return input instanceof HTMLTextAreaElement && input.value === "half" ? input : null;
 		}, "draft text before queue did not appear");
-		await waitMs(150);
-		const queue = await waitForTestId("queue-send");
-		queue.click();
+		await clickEnabledTestId("queue-send");
 		const row = await waitForSelector('[data-testid^="queued-optimistic-"]');
 		await waitForText(row.dataset.testid ?? "", "half");
 		await waitForText("composer-status", "Sending…");

@@ -199,12 +199,13 @@ export type HoldableMethod =
 	| "startProviderLogin"
 	| "answerProviderAuth"
 	| "answerSecretRequest"
+	| "uploadAttachmentFile"
 	| "verifySession"
 	| "verifySessionPasskey";
 
 /**
- * The shared fake bridge has no delay hook for these calls. Replacing just the one call a story
- * waits on keeps the dialog in its in-flight state without adding a second bridge.
+ * Replacing just the one call a story waits on keeps the dialog or upload in its in-flight state
+ * without adding a second bridge.
  */
 export function holdBridgeMethod(method: HoldableMethod): void {
 	const bridge = window.__ACORND_TEST_BRIDGE__;
@@ -219,6 +220,9 @@ export function holdBridgeMethod(method: HoldableMethod): void {
 			return;
 		case "answerSecretRequest":
 			bridge.answerSecretRequest = () => pending();
+			return;
+		case "uploadAttachmentFile":
+			bridge.uploadAttachmentFile = () => pending();
 			return;
 		case "verifySession":
 			bridge.verifySession = () => pending();
