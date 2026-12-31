@@ -1,7 +1,6 @@
 package microsandbox
 
 import (
-	"time"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Microsandbox is the microVM engine: libkrun microVMs with a command line for the
