@@ -397,7 +397,7 @@ func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
 	if strings.Contains(args[1], "s3cret") {
 		t.Errorf("a substitute engine must not receive the value: %s", args[1])
 	}
-	if !strings.Contains(args[1], "$MSB_TOKEN") {
+	if !strings.Contains(args[1], "$ACORND_TOKEN") {
 		t.Errorf("a substitute engine gets the placeholder it recognises: %s", args[1])
 	}
 
@@ -407,7 +407,7 @@ func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
 	if !strings.Contains(args[1], `"delivery":"environment"`) {
 		t.Errorf("the metadata should name the delivery: %s", args[1])
 	}
-	if strings.Contains(args[1], "$MSB_") {
+	if strings.Contains(args[1], "$ACORND_") {
 		t.Errorf("an environment engine has no placeholder: %s", args[1])
 	}
 

@@ -79,7 +79,7 @@ func preflightEngineSecrets(secrets []sandbox.Secret) []preflightEngineSecret {
 	for _, secret := range secrets {
 		placeholder := secret.Placeholder
 		if placeholder == "" {
-			placeholder = "$MSB_" + secret.Name
+			placeholder = "$ACORND_" + secret.Name
 		}
 		hosts := make([]map[string]string, 0, len(secret.Hosts))
 		for _, host := range secret.Hosts {

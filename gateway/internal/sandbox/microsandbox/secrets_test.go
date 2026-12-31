@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -31,7 +32,7 @@ func TestPolicyRenderKeepsSecretValuesOut(t *testing.T) {
 		"secrets:",
 		"GITHUB_TOKEN:",
 		"value: { $msb_env: ACORND_SECRET_0 }",
-		`placeholder: "$MSB_GITHUB_TOKEN"`,
+		`placeholder: "$ACORND_GITHUB_TOKEN"`,
 		"allow: [api.github.com, \"*.githubusercontent.com\"]",
 		"substitution: { headers: true, query: false, body: false }",
 		"require_tls_identity: true",
@@ -150,7 +151,7 @@ func TestRenderQuotesThePlaceholderLiteral(t *testing.T) {
 
 	policy.Secrets[0].Placeholder = ""
 	defaulted := string(renderWithOwner(policy, owner{}))
-	if !strings.Contains(defaulted, `    placeholder: "$MSB_TOKEN"`) {
+	if !strings.Contains(defaulted, `    placeholder: "$ACORND_TOKEN"`) {
 		t.Errorf("an empty placeholder should render the default literal:\n%s", defaulted)
 	}
 }
@@ -177,6 +178,7 @@ func TestSameSecretPolicyComparesHostsAndSubstitution(t *testing.T) {
 	}}
 	current := []engineSecret{{
 		EnvVar:       "TOKEN",
+		Placeholder:  defaultPlaceholder("TOKEN"),
 		AllowedHosts: []json.RawMessage{json.RawMessage(`{"exact":"api.example.com"}`), json.RawMessage(`{"wildcard":"*.example.org"}`)},
 	}}
 	current[0].Substitution.Headers = true
@@ -208,7 +210,9 @@ func TestSameSecretPolicyComparesPlaceholders(t *testing.T) {
 	}{
 		{"same custom placeholder", "123456789", "123456789", true},
 		{"different custom placeholder", "123456789", "987654321", false},
-		{"missing engine field means the default", "", "", true},
+		{"our default matches a stored default", "$ACORND_TOKEN", "", true},
+		{"old engine default is not our default", "$MSB_TOKEN", "", false},
+		{"missing engine field means the engine default", "", "", false},
 		{"engine default against desired custom", "", "123456789", false},
 		{"engine custom against desired default", "123456789", "", false},
 	}
@@ -287,8 +291,15 @@ func TestPlaceholderChangeDetection(t *testing.T) {
 			desired: []sandbox.Secret{{Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true}},
 		},
 		{
-			name:    "new name with default placeholder",
+			name:    "old engine default needs migration",
+			current: []engineSecret{{EnvVar: "TOKEN", Placeholder: engineDefaultPlaceholder("TOKEN")}},
 			desired: []sandbox.Secret{{Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true}},
+			change:  true,
+		},
+		{
+			name:    "new name with our default placeholder",
+			desired: []sandbox.Secret{{Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true}},
+			change:  true,
 		},
 		{
 			name:    "new name with custom placeholder",
@@ -296,9 +307,10 @@ func TestPlaceholderChangeDetection(t *testing.T) {
 			change:  true,
 		},
 		{
-			name:    "empty engine field against default",
+			name:    "empty engine field is the old engine default",
 			current: []engineSecret{func() engineSecret { entry := engineToken(); entry.Placeholder = ""; return entry }()},
 			desired: []sandbox.Secret{{Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true}},
+			change:  true,
 		},
 		{
 			name:    "removed secret is not a placeholder change",
@@ -359,9 +371,9 @@ func TestPreflightPlaceholderChangeAllowsChangesWithoutUnsupportedPlaceholder(t 
 		{"unchanged default placeholder", "Running", []engineSecret{engineToken()}, []engineSecret{engineToken()}, []sandbox.Secret{defaulted}},
 		{"unchanged custom placeholder", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{desired}},
 		{"placeholder already stored for the next start", "Running", []engineSecret{custom}, []engineSecret{stored}, []sandbox.Secret{storedDesired}},
-		{"new name with the default placeholder", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{
+		{"new name with the engine's default placeholder", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{
 			desired,
-			{Name: "OTHER", Value: value, Hosts: []string{"api.example.com"}, Headers: true},
+			{Name: "OTHER", Value: value, Hosts: []string{"api.example.com"}, Headers: true, Placeholder: engineDefaultPlaceholder("OTHER")},
 		}},
 	}
 	for _, test := range cases {
@@ -408,6 +420,9 @@ func TestPreflightPlaceholderChangeRefusesUnsupportedChangesWithoutSideEffects(t
 		{"adding a new custom placeholder on a running sandbox", "Running", []engineSecret{other}, []engineSecret{other}, []sandbox.Secret{newCustom}},
 		{"changing a placeholder on a stopped sandbox", "Stopped", nil, []engineSecret{custom, other}, []sandbox.Secret{changed}},
 		{"clearing a custom placeholder to the default", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{cleared}},
+		{"adding a new secret with our default placeholder", "Running", []engineSecret{other}, []engineSecret{other}, []sandbox.Secret{
+			{Name: "NEW_TOKEN", Value: "new-secret-value", Hosts: []string{"api.example.com"}, Headers: true},
+		}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -546,7 +561,7 @@ func secretFromSpec(spec string) engineSecret {
 	if before, after, ok := strings.Cut(policy, ":"); ok {
 		name, options = before, after
 	}
-	entry := engineSecret{EnvVar: name, Placeholder: defaultPlaceholder(name)}
+	entry := engineSecret{EnvVar: name, Placeholder: engineDefaultPlaceholder(name)}
 	entry.Substitution.Headers = true
 	for option := range strings.SplitSeq(options, ",") {
 		switch option {
@@ -649,7 +664,9 @@ func TestSecretsChangedRotatesLive(t *testing.T) {
 func TestSecretsChangedAddsAtNextStart(t *testing.T) {
 	workspace := "/home/me/work"
 	engine := &fakeEngine{name: sandbox.Name(workspace), status: "Running"}
-	driver := secretDriverFor(t, engine)
+	supported := &supportedEngine{fakeEngine: engine, change: sandbox.SecretChange{RestartRequired: true}}
+	driver := NewMicrosandbox(shortTempDir(t)).WithRunner(supported)
+	driver.installed = true
 	change, err := driver.SecretsChanged(context.Background(), engine.name, []sandbox.Secret{{
 		Name: "TOKEN", Value: "v", Hosts: []string{"api.example.com"}, Headers: true,
 	}})
@@ -794,6 +811,9 @@ func TestSecretsChangedRefusesPlaceholderChangeWithoutTouchingAnything(t *testin
 		{"adding a new custom placeholder on a running sandbox", "Running", []engineSecret{other}, []engineSecret{other}, []sandbox.Secret{newCustom}},
 		{"changing a placeholder on a stopped sandbox", "Stopped", nil, []engineSecret{custom, other}, []sandbox.Secret{changed}},
 		{"clearing a custom placeholder to the default", "Running", []engineSecret{custom}, []engineSecret{custom}, []sandbox.Secret{cleared}},
+		{"adding a new secret with our default placeholder", "Running", []engineSecret{other}, []engineSecret{other}, []sandbox.Secret{
+			{Name: "NEW_TOKEN", Value: "new-secret-value", Hosts: []string{"api.example.com"}, Headers: true},
+		}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -895,7 +915,9 @@ func TestAddingADefaultSecretKeepsExistingCustomPlaceholders(t *testing.T) {
 		name: sandbox.Name(workspace), status: "Running",
 		active: []engineSecret{custom}, persisted: []engineSecret{custom},
 	}
-	driver := secretDriverFor(t, engine)
+	supported := &supportedEngine{fakeEngine: engine, change: sandbox.SecretChange{RestartRequired: true}}
+	driver := NewMicrosandbox(shortTempDir(t)).WithRunner(supported)
+	driver.installed = true
 	change, err := driver.SecretsChanged(context.Background(), engine.name, []sandbox.Secret{
 		{Name: "TOKEN", Value: "rotated", Hosts: []string{"api.example.com"}, Headers: true, Placeholder: "123456789"},
 		{Name: "NEW_TOKEN", Value: "new-value", Hosts: []string{"api.example.com"}, Headers: true},
@@ -913,11 +935,14 @@ func TestAddingADefaultSecretKeepsExistingCustomPlaceholders(t *testing.T) {
 	if persisted["TOKEN"].Placeholder != "123456789" {
 		t.Errorf("the existing custom placeholder was reset: %+v", engine.persisted)
 	}
-	if persisted["NEW_TOKEN"].Placeholder != "$MSB_NEW_TOKEN" {
+	if persisted["NEW_TOKEN"].Placeholder != "$ACORND_NEW_TOKEN" {
 		t.Errorf("the new secret should get the default placeholder: %+v", engine.persisted)
 	}
 	if len(engine.active) != 1 || engine.active[0].Placeholder != "123456789" {
 		t.Errorf("the running set should stay unchanged until restart: %+v", engine.active)
+	}
+	if supported.updates != 1 {
+		t.Fatalf("the SDK path should set the new secret's placeholder after the CLI add: updates=%d", supported.updates)
 	}
 	modifies := callsStarting(engine.calls, "modify")
 	if len(modifies) != 2 {
@@ -1047,7 +1072,8 @@ func TestSupportedPlaceholderPathErrorDoesNotFallBackToModify(t *testing.T) {
 }
 
 // Live: proves the pinned engine accepts a quoted numeric placeholder, reports it in
-// inspect, keeps it across a live rotation, and still refuses an unsupported change.
+// inspect, keeps it across a live rotation, changes it through the real script for the next start, and
+// leaves the config alone when the script is missing or fails.
 func TestLivePlaceholderCreateInspectRotateAndRefuse(t *testing.T) {
 	if os.Getenv("ACORND_LIVE_SANDBOX") == "" {
 		t.Skip("set ACORND_LIVE_SANDBOX=1 to boot a real sandbox")
@@ -1122,19 +1148,170 @@ func TestLivePlaceholderCreateInspectRotateAndRefuse(t *testing.T) {
 		Name: "TOKEN", Value: "live-rotated-value", Hosts: []string{"api.example.com"},
 		Placeholder: "987654321", Headers: true,
 	}}
-	if change, err := driver.SecretsChanged(ctx, name, changed); !sandbox.IsSecretRefusal(err) || change != (sandbox.SecretChange{}) {
-		t.Fatalf("a placeholder change without a supported path should be refused: change=%+v err=%v", change, err)
+	placeholders := func(label, active, stored string) {
+		t.Helper()
+		inspect, err := driver.inspect(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for side, want := range map[string]struct {
+			entries     []engineSecret
+			placeholder string
+		}{
+			"active": {inspect.ActiveConfig.secrets(), active},
+			"stored": {inspect.Config.secrets(), stored},
+		} {
+			if len(want.entries) != 1 || want.entries[0].Placeholder != want.placeholder {
+				t.Errorf("%s %s placeholder = %+v, want %s", label, side, want.entries, want.placeholder)
+			}
+		}
 	}
-	inspect, err = driver.inspect(ctx, name)
+
+	bun, err := exec.LookPath("bun")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for label, entries := range map[string][]engineSecret{
-		"active after refusal": inspect.ActiveConfig.secrets(),
-		"stored after refusal": inspect.Config.secrets(),
-	} {
-		if len(entries) != 1 || entries[0].Placeholder != "123456789" {
-			t.Errorf("%s placeholder = %+v, want 123456789", label, entries)
-		}
+	failing := filepath.Join(t.TempDir(), "fail.ts")
+	if err := os.WriteFile(failing, []byte("process.exit(1);\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	driver.WithPlaceholderScript(bun, filepath.Join(dataDir, "missing.ts"))
+	if change, err := driver.SecretsChanged(ctx, name, changed); !sandbox.IsSecretRefusal(err) || change != (sandbox.SecretChange{}) {
+		t.Fatalf("without a script the change should be refused: change=%+v err=%v", change, err)
+	}
+	placeholders("after refusal", "123456789", "123456789")
+	driver.WithPlaceholderScript(bun, failing)
+	if change, err := driver.SecretsChanged(ctx, name, changed); err == nil || change != (sandbox.SecretChange{}) {
+		t.Fatalf("a failing script should fail the change: change=%+v err=%v", change, err)
+	}
+	placeholders("after failure", "123456789", "123456789")
+
+	script, err := filepath.Abs("../../../../worker/src/secret-placeholders.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.WithPlaceholderScript(bun, script)
+	change, err = driver.SecretsChanged(ctx, name, changed)
+	if err != nil || !change.RestartRequired {
+		t.Fatalf("placeholder change: change=%+v err=%v", change, err)
+	}
+	placeholders("before restart", "123456789", "987654321")
+
+	// A secret the sandbox never had must not make the migration fail.
+	added := sandbox.Secret{Name: "ADDED_LATER", Value: "v", Hosts: []string{"api.example.com"}, Headers: true}
+	if err := driver.MigrateDefaultPlaceholders(ctx, name, append([]sandbox.Secret{added}, changed...)); err != nil {
+		t.Fatalf("migration: %v", err)
+	}
+	if running, _, err := driver.runningState(ctx, name); err != nil || running {
+		t.Fatalf("a sandbox with the old literal live should be stopped: running=%v err=%v", running, err)
+	}
+	if err := driver.Start(ctx, name, changed); err != nil {
+		t.Fatal(err)
+	}
+	placeholders("after restart", "987654321", "987654321")
+}
+
+func TestPlaceholderScriptReceivesNamesAndPlaceholdersOnly(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "set-placeholders.sh")
+	capture := filepath.Join(dir, "stdin.json")
+	envOut := filepath.Join(dir, "env.txt")
+	body := "#!/bin/sh\ncat > " + capture + "\nenv > " + envOut + "\nprintf '{\"sandbox\":\"s\",\"status\":\"applied\"}'\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	driver := NewMicrosandbox(dir).WithStateDir(state).WithPlaceholderScript("/bin/sh", script)
+	secrets := []sandbox.Secret{{
+		Name: "TOKEN", Value: "value-must-not-cross", Hosts: []string{"api.example.com"},
+		Headers: true, Placeholder: "$ACORND_TOKEN",
+	}}
+	if err := driver.updatePlaceholdersWithScript(context.Background(), "sb", secrets); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := os.ReadFile(capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got placeholderPayload
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Sandbox != "sb" || len(got.Secrets) != 1 || got.Secrets[0].Name != "TOKEN" ||
+		got.Secrets[0].Placeholder != "$ACORND_TOKEN" {
+		t.Fatalf("script payload = %+v", got)
+	}
+	if strings.Contains(string(payload), "value-must-not-cross") {
+		t.Fatalf("a secret value crossed to the script: %s", payload)
+	}
+	envText, err := os.ReadFile(envOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(envText), "MSB_HOME="+state) {
+		t.Errorf("script should see the shared engine state: %s", envText)
+	}
+	if strings.Contains(string(envText), "value-must-not-cross") {
+		t.Errorf("a secret value entered the script environment: %s", envText)
+	}
+}
+
+func TestMigrateDefaultPlaceholdersUpdatesRunningSandboxAndStopsIt(t *testing.T) {
+	workspace := "/home/me/work"
+	old := engineToken()
+	old.Placeholder = engineDefaultPlaceholder("TOKEN")
+	engine := &fakeEngine{
+		name: sandbox.Name(workspace), status: "Running",
+		active: []engineSecret{old}, persisted: []engineSecret{old},
+	}
+	supported := &supportedEngine{fakeEngine: engine, change: sandbox.SecretChange{RestartRequired: true}}
+	driver := NewMicrosandbox(shortTempDir(t)).WithRunner(supported)
+	driver.installed = true
+	desired := []sandbox.Secret{{
+		Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true, Placeholder: "$ACORND_TOKEN",
+	}}
+	if err := driver.MigrateDefaultPlaceholders(context.Background(), engine.name, desired); err != nil {
+		t.Fatal(err)
+	}
+	if supported.updates != 1 {
+		t.Fatalf("migration updates = %d, want 1", supported.updates)
+	}
+	if len(engine.persisted) != 1 || engine.persisted[0].Placeholder != "$ACORND_TOKEN" {
+		t.Errorf("stored placeholder not updated: %+v", engine.persisted)
+	}
+	stops := callsStarting(engine.calls, "stop")
+	if len(stops) != 1 || stops[0][1] != engine.name {
+		t.Errorf("a running sandbox should be stopped after next-start placeholder update: %v", engine.calls)
+	}
+	// A second run sees the stored literal already migrated and does nothing.
+	engine.calls = nil
+	engine.status = "Stopped"
+	supported.updates = 0
+	if err := driver.MigrateDefaultPlaceholders(context.Background(), engine.name, desired); err != nil {
+		t.Fatal(err)
+	}
+	if supported.updates != 0 || len(callsStarting(engine.calls, "stop")) != 0 {
+		t.Errorf("second migration should be a no-op: updates=%d calls=%v", supported.updates, engine.calls)
+	}
+}
+
+func TestMigrateDefaultPlaceholdersRefusesWithoutPathWithoutTouchingSandbox(t *testing.T) {
+	workspace := "/home/me/work"
+	old := engineToken()
+	old.Placeholder = engineDefaultPlaceholder("TOKEN")
+	engine := &fakeEngine{
+		name: sandbox.Name(workspace), status: "Running",
+		active: []engineSecret{old}, persisted: []engineSecret{old},
+	}
+	driver := secretDriverFor(t, engine)
+	desired := []sandbox.Secret{{
+		Name: "TOKEN", Hosts: []string{"api.example.com"}, Headers: true, Placeholder: "$ACORND_TOKEN",
+	}}
+	err := driver.MigrateDefaultPlaceholders(context.Background(), engine.name, desired)
+	if !sandbox.IsSecretRefusal(err) {
+		t.Fatalf("want a refusal without a supported path, got %v", err)
+	}
+	if len(callsStarting(engine.calls, "modify")) != 0 || len(callsStarting(engine.calls, "stop")) != 0 {
+		t.Errorf("a refused migration touched the sandbox: %v", engine.calls)
 	}
 }

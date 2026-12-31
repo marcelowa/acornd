@@ -119,7 +119,7 @@ function SecretRequestCard({
 				...(locations.length > 0 ? [locations.join(", ")] : []),
 			].join(" · ")
 		: "sandbox environment";
-	const defaultPlaceholder = `$MSB_${request.name ?? "NAME"}`;
+	const defaultPlaceholder = `$ACORND_${request.name ?? "NAME"}`;
 
 	const answer = async (): Promise<void> => {
 		if (!valid || saving) return;

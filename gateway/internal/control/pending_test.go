@@ -322,7 +322,7 @@ func TestOneTimeAnswerRecordsQueueContinuationAndFailsClosedOnRecovery(t *testin
 	control.workerUp = false
 	if !control.ResolveSecretOutcome(request.ID, SecretResolution{
 		Action: "request", OneTime: true, Active: true,
-		Placeholder: "$MSB_OTP_PLACEHOLDER", Hosts: []string{"api.example.com"},
+		Placeholder: "$ACORND_OTP_PLACEHOLDER", Hosts: []string{"api.example.com"},
 		Substitution: &protocol.Substitution{Headers: true, Body: true},
 		Format:       "6 digits",
 	}) {
@@ -335,7 +335,7 @@ func TestOneTimeAnswerRecordsQueueContinuationAndFailsClosedOnRecovery(t *testin
 	continuation := document.Continuations[0]
 	if continuation.ID != request.ID || continuation.Action != "request" ||
 		continuation.ContinuationKind != "queue" || !continuation.OneTime ||
-		continuation.Placeholder != "$MSB_OTP_PLACEHOLDER" || continuation.Format != "6 digits" ||
+		continuation.Placeholder != "$ACORND_OTP_PLACEHOLDER" || continuation.Format != "6 digits" ||
 		len(continuation.Hosts) != 1 || continuation.Substitution == nil || !continuation.Substitution.Body {
 		t.Errorf("one-time continuation = %+v", continuation)
 	}

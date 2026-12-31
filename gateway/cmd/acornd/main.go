@@ -198,7 +198,6 @@ func serve(argv []string) error {
 	}
 	command, worker, workerManaged := resolveWorker(*workerCommand, updates)
 	ensureWorkerSources(ctx, updates, workerManaged)
-
 	// The sandbox tier. One engine per install, and the worker is told which one, because it
 	// attaches with that engine's client and the two must agree. Nothing here chooses for a
 	// machine: naming the host engine is what makes a run unconfined.
@@ -207,6 +206,7 @@ func serve(argv []string) error {
 	// where it lives now, because a flag on the server is a decision nobody meant to make once
 	// per boot.
 	engineName := os.Getenv("ACORND_SANDBOX_ENGINE")
+	microsandbox.RegisterWithWorker(placeholderWorkerDir(worker, workerManaged))
 	sandboxed, err := sandboxTier(ctx, dir, engineName)
 	if err != nil {
 		return err
@@ -692,6 +692,20 @@ func resolveWorker(explicit string, updates *update.Manager) ([]string, string, 
 		return []string{"bun", "run", "src/main.ts"}, worker, false
 	}
 	return []string{updates.BunPath(), "run", "src/main.ts"}, updates.WorkerDir(), true
+}
+
+// placeholderWorkerDir is the worker folder host scripts may come from: the managed one, or the
+// one ACORND_WORKER names, never one found by searching beside the current directory. Empty leaves the driver with the folder under the install.
+func placeholderWorkerDir(worker string, managed bool) string {
+	if managed {
+		return worker
+	}
+	if dir := os.Getenv("ACORND_WORKER"); dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			return abs
+		}
+	}
+	return ""
 }
 
 // displayAddr turns a wildcard bind into something clickable.
