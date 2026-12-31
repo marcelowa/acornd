@@ -19,15 +19,19 @@ React interface (`frontend/`). The layers and the wire between them are ADR 0002
 ## Before you say it is done
 
 - `make check` is the fast tier: compiler, frontend bundle, unit tests.
-- `make test` is the default tier: lint, coverage and mutation floors, every suite. Floors only
-  move up.
+- `make test` is the default tier: lint, coverage and mutation floors, every suite, and the
+  Storybook build. Floors only move up.
 - When the work is finished, run the `deslop` prompt (`.agents/prompts/deslop.md`) on it.
 
 ## UI mocks
 
-- Mocks under `docs/ui-workflow/rethink-desktop/` follow `docs/ui-workflow/rethink-desktop/AGENTS.md`:
-  no explanatory text inside a mock, only words the product would show; label and cover layout
-  mode, input capability and host capability.
+- New UI mocks and screen states are Storybook stories under `frontend/src/stories/`. Follow the
+  `ui-storybook` skill and `frontend/.storybook/README.md` (the single detailed rule source) and
+  ADR 0049: real React components and fixtures, `Changes` for unshipped mocks,
+  `Components`/`Screens`/`Features` for shipped surfaces, and the toolbar axes for layout,
+  input, host and theme.
+- Product UI carries only words the product would show (T16). Reviewer explanation lives in
+  story names, Storybook docs/README and replies. Never add HTML mocks or a separate mock server.
 
 ## Commits and words
 

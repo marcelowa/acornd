@@ -15,6 +15,21 @@ export interface ViewportSize {
 	height: number;
 }
 
+export interface FrameRect extends ViewportSize {
+	left: number;
+	top: number;
+}
+
+/** Express an anchor measured in viewport coordinates in the fixed containing frame's coordinates. */
+export function anchorInFrame(anchor: AnchorRect, frame: FrameRect): AnchorRect {
+	return {
+		left: anchor.left - frame.left,
+		right: anchor.right - frame.left,
+		top: anchor.top - frame.top,
+		bottom: anchor.bottom - frame.top,
+	};
+}
+
 export interface AnchoredPosition {
 	left: number;
 	top: number;

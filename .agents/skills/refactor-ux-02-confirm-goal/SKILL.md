@@ -12,8 +12,10 @@ Right after step 01, same session, never standalone.
 ## The playbook
 
 1. **Explore enough to state the purpose as a claim.** Read `README.md`, `docs/features.md`,
-   `docs/adr/0016-the-interfaces-design-system.md`, `docs/ui-workflow/99-ui-design-spec.md`, and
-   enough of `ui/src` to know what the console actually does. Don't just ask the user.
+   `docs/adr/0016-the-interfaces-design-system.md`,
+   `docs/adr/0049-storybook-returns-as-the-mock-surface.md`,
+   `frontend/.storybook/README.md`, `design.md`, and enough of `frontend/src` to know what the
+   console actually does. Don't just ask the user.
 2. **Write the goal statement to `docs/ui-workflow/refactor-ux/02-goal.md`** as a claim, not a
    question: "acornd is X, for Y, succeeding when Z" — concrete enough to be wrong.
 3. **Put the foundation question in the statement.** The operator today is one technical owner;

@@ -77,5 +77,5 @@ sharing the file.
   secret and a proxy token do not, and the tar contains the manifest and README.
 - `gateway/internal/control/support_test.go` — the owner and admin may collect; a guest and a
   stranger may not.
-- `ui/src/components/workspace/support-bundle-dialog.tsx` — the preview is shown before the
-  download, and the button is only offered when the caller may administer.
+- `frontend/src/views/Workspaces.tsx` — the preview is shown before the download, and the button
+  is only offered when the caller may administer.

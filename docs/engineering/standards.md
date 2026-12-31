@@ -137,10 +137,11 @@ split would hide exactly that.
 
 | # | Rule | Why | Check |
 |---|---|---|---|
-| T12 | A design value comes from a token. Tailwind's default scales are unregistered — `p-13`, `bg-blue-500`, and `text-lg` produce no CSS — and arbitrary values (`p-[13px]`) fail. | A class that is not a token does not fail loudly, it ships unstyled: metricside's button used `text-[11px]` and `text-white` while its token file sat beside it. | Convention (the old `ui/` `check-system` check was retired with it in P8) |
+| T12 | A design value comes from a token. Tailwind's default scales are unregistered — `p-13`, `bg-blue-500`, and `text-lg` produce no CSS — and arbitrary values (`p-[13px]`) fail. | A class that is not a token does not fail loudly, it ships unstyled: metricside's button used `text-[11px]` and `text-white` while its token file sat beside it. | Convention |
 | T13 | Screens are dumb and classless: they compose components and the layout primitives, and the app applies the logic. | A screen that styles or fetches cannot be reached by the journeys and snapshots that cover its states, and the states nobody covers are the states that break. | Convention |
-| T14 | A component, and every state it can be in, is covered by Playwright journeys plus dark and light visual snapshots under `frontend/tests`. | Storybook was retired with the old `ui/` in P8; the journeys and visual snapshots are the review surface, and a state is only covered if it is there. | Convention, review |
-| T15 | Every UI change supports the three independent axes: **layout mode** (wide/compact), **input capability** (touch, hover, pointer), and **host capability** (the host's capability record). Shell choice never implies input or host; features check the relevant capability, never device names alone. Tests cover the combinations a change affects using preview/journey fake overrides. | Wide layout on a tablet is touch; compact layout can still see a mouse; the same view runs under Tauri desktop, Tauri mobile and the web host. See `docs/multi-platform-plan.md` D4/D6. | Convention, review |
+| T14 | Every UI state is reviewable as a Storybook story under `frontend/src/stories/**/*.stories.tsx` (light and dark, with the three axes switched by toolbar globals), following `frontend/.storybook/README.md`. Shipped screen states need Playwright journeys plus dark and light visual snapshots under `frontend/tests`; component variants and feature stories are covered by Storybook. | Storybook is the mock and review surface inside `frontend/` as a dev dependency only (ADR 0049); the journeys and visual snapshots remain the proof that the shipped app behaves, while component variants and feature stories are reviewed in Storybook. The folder/title tree and duplicate story names are checked by `frontend/src/tests/storyCatalogue.test.ts`; `make stories` builds the catalogue. | Convention, review; `frontend/src/tests/storyCatalogue.test.ts`, `make stories` |
+| T15 | Every UI change supports the three independent axes: **layout mode** (wide/compact), **input capability** (touch, hover, pointer), and **host capability** (the host's capability record). Shell choice never implies input or host; features check the relevant capability, never device names alone. Tests cover the combinations a change affects using the Storybook toolbar globals (mapping in `frontend/.storybook/README.md#toolbar-axes`) and preview/journey fake overrides. | Wide layout on a tablet is touch; compact layout can still see a mouse; the same view runs under Tauri desktop, Tauri mobile and the web host. See `docs/multi-platform-plan.md` D4/D6. | Convention, review |
+| T16 | Product UI carries only words the product would show: labels, values, states, errors, one short destructive line, and short empty-state copy. Reviewer explanation lives in story names, Storybook docs/README and replies, never inside the product UI or a mock. | Explanatory text inside a mock or screen turns review scaffolding into product copy and hides the state the reviewer is meant to judge. See `frontend/.storybook/README.md` and ADR 0049. | Convention, review |
 
 ## Enforcement
 
@@ -159,12 +160,14 @@ rather than pretending to have checked:
 | TypeScript rules | `bun run lint` (oxlint, type-aware through tsgolint) |
 | TypeScript formatting | `bun run format:check` (oxfmt). `bun run format` writes twice on purpose: oxfmt 0.72 does not reach its fixed point in one pass when a signature carries a long inline object return type ([oxc#26240](https://github.com/oxc-project/oxc/issues/26240)). |
 | Interface types, rules, and formatting | `cd frontend && npm run typecheck`, `npm run lint`, `npm run format:check` |
+| Interface Storybook build | `make stories` (`cd frontend && npm run build:storybook`), run by `make test` and the CI `stories` job |
+| Interface story tree | `frontend/src/tests/storyCatalogue.test.ts` (in `npm test` / `make js-test`): folder/title match and unique title + story-name pairs |
 | Interface bundle | `make ui-build`, and `make test` runs it before the Go tests |
 | lint and ignore exceptions have reasons | a grep |
 | the console's behaviour in a real browser | `cd frontend && npm run test:journeys && npx playwright test --project=chromium` |
 | commit message shape | `scripts/check-commits.mjs`, over a pull request's commits in CI |
 
-`make check` is the fast loop (types and unit tests, ~6s). `make test` adds the end-to-end suite
+`make check` is the fast loop (types and unit tests, ~6s). `make test` adds the Storybook build and the end-to-end suite
 against a real gateway — resource tests on the host engine, tests that need no engine against
 the refusal path — under `-race` and `-shuffle=on` (~30s, no hypervisor needed). It also runs the
 Go fuzz seeds, which is where the worker's `JSON.parse … as Command` crash on a bare `null` was
@@ -208,6 +211,7 @@ anyone editing the rule. The rules for build artifacts, platform builds and rele
 | `static` | `make lint` | a broken rule is worth knowing before a slow suite |
 | `go` | `make test-suite COVER=1` | the Go suites **once**, instrumented, so the test verdict and the coverage floors come from one run |
 | `worker` | `make js-test` | the harness and frontend unit tests: seconds, and they need no bundle |
+| `stories` | `make stories` | builds the Storybook catalogue so a broken story fails before review, without slowing the fast loop |
 | `browser` | frontend journeys and visual snapshots in Chromium | a real browser, which nothing else has |
 | `commits` | `scripts/check-commits.mjs` | needs the commit range, not the tree |
 | `floors` | `make floors` | compares the tree with the base branch, so it needs history and nothing else |

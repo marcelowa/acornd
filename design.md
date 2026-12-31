@@ -1,14 +1,14 @@
 # design.md
 
 The console's direction, as shipped. Written at the end of the `refactor-ux` chain
-(`docs/ui-workflow/refactor-ux/`) so the next session — human or agent — starts from the decided
+(`docs/ui-workflow/refactor-ux/README.md`) so the next session — human or agent — starts from the decided
 direction instead of re-deriving it. The system it builds on is ADR-0016: three token layers,
-semantic classes only, screens without classes, Storybook as the design surface.
+semantic classes only, screens without classes, Storybook as the design surface in `frontend/` (see `frontend/.storybook/README.md` and ADR 0049).
 
 ## What the console is for
 
 A local-first agent console for one technical operator. A Go gateway supervises a bun worker and a
-microVM sandbox per workspace; `ui/` is the only face of it. Working well means the operator can
+microVM sandbox per workspace; `frontend/` is the only face of it. Working well means the operator can
 find the right conversation in a rail of dozens, read a long tool-heavy turn without losing their
 place, intervene mid-run with no doubt about what the control does, change a setting once and know
 it stuck, and see what the model saw and what it cost — without dropping to a terminal. The
@@ -72,8 +72,7 @@ typed. Mono is for ids, timestamps, cost and code — never for prose.
 
 ## Journeys
 
-These are the product's defined paths, and what each one shipped in this pass
-(`docs/ui-workflow/refactor-ux/03-journeys.md`):
+These are the product's defined paths, and what each one shipped in this pass:
 
 1. **Resume the right conversation** — the rail row carries spend and when it last moved, so a
    check-in is one look rather than a hover, and a dead run stops looking alive.
@@ -140,23 +139,23 @@ settled, and what a later pass may build on:
 Sentence case, active voice, and the interface's own voice rather than a person's: "Show all
 (64 lines)", "Refused: no image by that name", "Enter steers this turn · Shift+Enter is a newline".
 People manage conversations and sandboxes, not records and jobs. A refusal says what happened and
-how to fix it, in the server's own words where they exist.
+how to fix it, in the server's own words where they exist. Product UI carries only the words the
+product would show (standards T16); reviewer explanation stays out of it.
 
 ## The foundation for a multi-user platform
 
 This pass owes a foundation, not multi-user features. What is deliberately in place: tokens with a
-single direction (`tokens.css` + `globals.css`), components that take what they need as props,
+single direction (`frontend/src/styles/tokens.css` + `tailwind.css`), components that take what
+they need as props,
 screens without classes, journeys written down, and this document. What is deliberately absent:
 personas that do not exist yet, tenant scoping, and any claim that the rail's "one operator" shape
 is a multi-user design. `icp.md` records why the panel reviewed with one person in three modes.
 
 ## Evidence
 
-- ADR-0016 — the design system and its enforcement.
-- `docs/ui-workflow/refactor-ux/` — run 1's chain (frame, goal, journeys, both panels, palette,
-  mocks, consolidation, doctor, build, the owner's pass) and `run-2/`, the phone pass: the same
-  twelve steps over the composer, the bar and the two layers.
-- `docs/ui-design-spec.md`, `docs/ui-workflow/99-ui-design-spec.md` — the October spec this pass
-  revised.
-- `docs/ui-workflow/milestones.md` — what shipped before, with the claims this pass superseded
-  marked in place.
+- ADR-0016 — the design system.
+- ADR-0049 and `frontend/.storybook/README.md` — Storybook as the mock and review surface.
+- `docs/multi-platform-plan.md` — the three independent axes (D4/D6) and the current frontend
+  architecture.
+- `docs/ui-workflow/refactor-ux/README.md` and the `refactor-ux-01..12` skills — the workflow that
+  produced this direction.

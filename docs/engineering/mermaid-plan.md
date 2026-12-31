@@ -1,18 +1,19 @@
 # Mermaid rendering: the plan
 
-> Historical shipped plan (2026-10-13). Paths and commands below refer to the retired old `ui/`
-> and `tools/check-ui.mjs`; the current renderer is in `frontend/src/transcript/` with tests in
-> `frontend/src/tests/` and `frontend/tests/journeys/parity.spec.ts`.
+> Historical shipped plan (2026-10-13), kept for the Mermaid implementation rationale. The
+> current renderer is in `frontend/src/transcript/` with tests in `frontend/src/tests/` and the
+> journey in `frontend/tests/journeys/parity.spec.ts`.
 
 The proposal that follows the investigation in `mermaid.md` and the parser comparison in
-`markdown-parsers.md`. It keeps `marked`, adds one dependency, and changes five files in `ui/`.
+`markdown-parsers.md`. It keeps `marked`, adds one dependency, and changes five files in
+`frontend/` (the paths below are updated to the current tree).
 Nothing crosses the wire differently, and no server code changes: the console already parses
 markdown in the browser, so the renderer lives there too.
 
 ## Implemented — 2026-10-13
 
 Shipped as proposed, with four things the writing of it turned up. `make lint`, `make test` and
-`make ui` (103 checks, one of them new) pass.
+the Chromium journeys pass.
 
 **The four findings.**
 
@@ -32,7 +33,7 @@ a fence sent by the operator is never drawn, and the existing suite's first atte
    fence in it: the default dev provider answers a request that mentions "diagram" with a diagram
    (`worker/src/devprovider.ts`), which is also the fastest way to see one by hand.
 4. **The refusal shows the source**, which means the component renders the markdown stylesheet's
-   code-block markup; it imports `markdown.css` for that and its own `mermaid.css` for the rest.
+   code-block markup and Mermaid's own block rules in `frontend/src/styles/app.css`.
 
 **What it measures in the shipped bundle.** The main chunk is 737.5 kB (233.5 kB gzipped) and no
 longer contains any Mermaid code — checked by grep for Mermaid's own strings, which appear only in
@@ -61,17 +62,17 @@ security path.
 
 | File | Change |
 |---|---|
-| `ui/package.json` | `"mermaid": "^12.2.0"` |
-| `ui/src/components/transcript/mermaid-source.ts` | new — split a reply into text and diagram segments |
-| `ui/src/lib/svg-guard.ts` | new — the tree walk over Mermaid's SVG |
-| `ui/src/components/transcript/mermaid-runtime.ts` | new — one Mermaid instance, configured from the tokens |
-| `ui/src/components/transcript/mermaid-diagram.tsx` | new — the component: render, fail, keep the source |
-| `ui/src/components/transcript/markdown.tsx` | render segments instead of one HTML string |
-| `ui/src/components/transcript/markdown.css` | a `.mermaid-block` rule and the failure line |
-| `ui/src/components/transcript/assistant-message.tsx` | pass `streaming={entry.live === true}` |
-| `ui/test/mermaid-source.test.ts`, `ui/test/svg-guard.test.ts` | new unit tests |
-| `ui/src/components/transcript/mermaid-diagram.stories.tsx` | new stories |
-| `tools/check-ui.mjs` | one browser check against a scripted reply |
+| `frontend/package.json` | `"mermaid": "^13.0.0"` |
+| `frontend/src/transcript/markdown-blocks.ts` | split a reply into text and diagram segments (fences, charts, sparks) |
+| `frontend/src/lib/svg-guard.ts` | the tree walk over Mermaid's SVG |
+| `frontend/src/transcript/mermaid-runtime.ts` | one Mermaid instance, configured from the tokens |
+| `frontend/src/transcript/mermaid-diagram.tsx` | the component: render, fail, keep the source |
+| `frontend/src/transcript/markdown.tsx` | render segments and the diagram component instead of one HTML string |
+| `frontend/src/styles/app.css` | `.mermaid-block` rules and the failure line |
+| `frontend/src/transcript/Transcript.tsx` | streaming state reaches the markdown renderer |
+| `frontend/src/tests/markdownBlocks.test.ts`, `frontend/src/tests/svgGuard.test.ts`, `frontend/src/tests/mermaidDiagram.test.tsx` | unit tests |
+| `frontend/src/stories/features/Markdown/Markdown.stories.tsx` | story states including broken and hostile diagrams |
+| `frontend/tests/journeys/parity.spec.ts` | browser check against a scripted reply |
 
 ## The pieces
 
@@ -153,20 +154,20 @@ two.
 
 ## Checks
 
-1. `ui/test/mermaid-source.test.ts` — closed fences split, an open fence stays text, `~~~` fences,
-   a longer fence around a shorter one, the init-directive rule, the size cap.
-2. `ui/test/svg-guard.test.ts` — a hand-written fixture with a script tag, an `onerror`, a
-   `javascript:` link, a nested `<img>` inside a label and a real `foreignObject` label: labels
+1. `frontend/src/tests/markdownBlocks.test.ts` — closed fences split, an open fence stays text,
+   `~~~` fences, a longer fence around a shorter one, the init-directive rule, the size cap.
+2. `frontend/src/tests/svgGuard.test.ts` — a hand-written fixture with a script tag, an `onerror`,
+   a `javascript:` link, a nested `<img>` inside a label and a real `foreignObject` label: labels
    and text survive, everything else is gone. Fixtures, because jsdom cannot lay out an SVG.
-3. `tools/check-ui.mjs` — one check: the scripted dev provider answers "draw the flow" with a
-   mermaid fence (`ACORND_DEV_SCRIPT`, the mechanism `features.md` describes), and the suite
-   asserts an `<svg>` with non-empty label text is in the transcript, and that no off-origin
-   request happened while it drew. That is the only place that proves the lazy chunk loads
-   through the real bundle.
-4. Storybook — `mermaid-diagram.stories.tsx`: a flowchart, a sequence diagram, a broken diagram,
-   a hostile one, a 200 kB-wide one, and one in the dark theme.
-5. `make ui-build`, `make lint`, `make test`, `make ui`. Then the `/deslop` pass the standards ask
-   for, before the diff is called done.
+3. `frontend/tests/journeys/parity.spec.ts` — the scripted dev provider answers "draw the flow"
+   with a mermaid fence and the journey asserts an `<svg>` with non-empty label text is in the
+   transcript, and that no off-origin request happened while it drew. That is the only place that
+   proves the lazy chunk loads through the real bundle.
+4. Storybook — `frontend/src/stories/features/Markdown/Markdown.stories.tsx`: a flowchart, a
+   sequence diagram, a broken diagram, a hostile one, a wide one, and one in the dark theme.
+5. `make ui-build`, `make lint`, `make test`, `cd frontend && npm run build:storybook`, and the
+   journeys (`cd frontend && npm run test:journeys`) where a browser exists. Then the `/deslop`
+   pass the standards ask for, before the diff is called done.
 
 ## Streamdown, honestly
 
@@ -186,9 +187,9 @@ work; it replaces the markdown layer and throws Mermaid in. Facts read out of it
   `rehype-sanitize` with a schema built on `defaultSchema`, then `rehype-harden` for links.
   `defaultSchema` allows `img`, so this console's no-images rule has to be re-expressed in its
   config; today raw HTML is escaped outright, which is a smaller surface than parsing then cleaning.
-- **Styling is Tailwind classes from its own bundle**, so `globals.css` gains
-  `@source "../node_modules/streamdown/dist/*.js"`, and the 152-line `markdown.css` is re-pointed at
-  its `data-streamdown` attributes or dropped. A class our theme does not define fails silently.
+- **Styling is Tailwind classes from its own bundle**, so `frontend/src/styles/tailwind.css` gains
+  `@source "../node_modules/streamdown/dist/*.js"`, and the markdown rules in
+  `frontend/src/styles/app.css` are re-pointed at its `data-streamdown` attributes or dropped. A class our theme does not define fails silently.
 - **Cost**: 15 direct dependencies plus the unified stack, `shiki` for code blocks (or a custom
   `components.code` to keep `highlight.js`), and `render-markdown.ts` (83 lines) plus its eight
   security tests rewritten against streamdown's config.

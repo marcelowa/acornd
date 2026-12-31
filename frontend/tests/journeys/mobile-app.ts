@@ -1,16 +1,15 @@
 import type { Page } from "@playwright/test";
-import type { SavedGateways } from "../../src/mobileGateway";
+import {
+	defaultSavedGateways,
+	installMobileNativeScript,
+	type SavedGateways,
+} from "../../src/storybook/mobileFixture";
 
-export const HOME = "https://acorn.example.ts.net";
-export const LAB = "https://lab.example.ts.net";
-
-export const savedGateways: SavedGateways = {
-	gateways: [
-		{ origin: HOME, name: "" },
-		{ origin: LAB, name: "lab" },
-	],
-	active: HOME,
-};
+export {
+	HOME,
+	LAB,
+	defaultSavedGateways as savedGateways,
+} from "../../src/storybook/mobileFixture";
 
 export interface AppCall {
 	command: string;
@@ -20,39 +19,6 @@ export interface AppCall {
 interface AppWindow {
 	__APP_CALLS__: AppCall[];
 	__APP_BACK__?: () => void;
-}
-
-/** The native side of the bundled page: a saved list, the reachability probe and the back event. */
-function installNative(list: SavedGateways): void {
-	const app = window as unknown as AppWindow & {
-		__ACORND_MOBILE_HOST__: boolean;
-		__TAURI_INTERNALS__: unknown;
-		__TAURI_EVENT_PLUGIN_INTERNALS__: unknown;
-	};
-	const callbacks = new Map<number, (event: unknown) => void>();
-	let nextCallback = 1;
-	app.__APP_CALLS__ = [];
-	app.__ACORND_MOBILE_HOST__ = true;
-	app.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-	app.__TAURI_INTERNALS__ = {
-		transformCallback(callback: (event: unknown) => void): number {
-			callbacks.set(nextCallback, callback);
-			return nextCallback++;
-		},
-		async invoke(command: string, args: { event?: string; handler?: number }) {
-			if (command === "plugin:event|listen") {
-				const handler = callbacks.get(args.handler ?? 0);
-				if (args.event === "back") {
-					app.__APP_BACK__ = () => handler?.({ event: "back", payload: null });
-				}
-				return args.handler;
-			}
-			app.__APP_CALLS__.push({ command, args });
-			if (command === "mobile_gateway_list") return list;
-			if (command === "probe_gateway") return { setup: false, signedIn: false };
-			return null;
-		},
-	};
 }
 
 /**
@@ -65,7 +31,9 @@ export async function openMobileApp(
 	options: { list?: SavedGateways; down?: string[]; from?: string } = {},
 ): Promise<void> {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.addInitScript(installNative, options.list ?? savedGateways);
+	await page.addInitScript(installMobileNativeScript, {
+		list: options.list ?? defaultSavedGateways,
+	});
 	await page.route("http://tauri.localhost/**", async (route) => {
 		const url = new URL(route.request().url());
 		const response = await route.fetch({ url: `${baseURL}${url.pathname}` });

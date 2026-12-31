@@ -36,6 +36,7 @@ export function errorSentence(error: unknown): string {
 }
 
 let activeBridge: AppBridge | null = null;
+let activeSource: AppBridge | "host" | null = null;
 
 function previewRequested(): boolean {
 	if (typeof window === "undefined") return true;
@@ -44,8 +45,11 @@ function previewRequested(): boolean {
 }
 
 export function desktopBridge(): AppBridge {
-	if (activeBridge !== null) return activeBridge;
 	const injected = typeof window === "undefined" ? undefined : window.__ACORND_TEST_BRIDGE__;
+	// Storybook and tests swap the injected bridge when an axis changes. Cache by its identity so
+	// the old preview state cannot leak into the next story or test.
+	const source: AppBridge | "host" = injected ?? "host";
+	if (activeBridge !== null && activeSource === source) return activeBridge;
 	let base: AppBridge;
 	if (injected !== undefined) {
 		base = injected;
@@ -59,6 +63,7 @@ export function desktopBridge(): AppBridge {
 		else if (tauri) base = createMobileBridge();
 		else base = createWebBridge();
 	}
+	activeSource = source;
 	activeBridge = withStepUp(base);
 	return activeBridge;
 }

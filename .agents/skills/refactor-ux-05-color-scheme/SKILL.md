@@ -14,15 +14,16 @@ Right after step 04, same session, never standalone.
 1. **Start from the personas and the goal.** What must this palette signal to one operator who
    reads agent evidence all day, in long sessions, often at night? Name what the accent and the
    neutrals are doing — not "clean and modern".
-2. **Respect the system that exists.** The brand is amber (`feat: amber brand system with
-   dark-mode mark`) over a neutral ramp. ADR-0016 allows no arbitrary values, no Tailwind palette
-   classes, and no primitive reads outside the token file. A palette here is a change in
-   `ui/src/styles/tokens.css` plus its registration in `ui/src/styles/globals.css`, and
-   `make lint` (check-system) must stay green.
+2. **Respect the system that exists.** The brand is amber over a neutral ramp. ADR-0016 allows no
+   arbitrary values, no Tailwind palette classes, and no primitive reads outside the token file.
+   A palette here is a change in `frontend/src/styles/tokens.css` plus its registration in
+   `frontend/src/styles/tailwind.css` and the app styles, and `make lint` plus the frontend
+   checks must stay green.
 3. **A component library is the mechanism, not the decision.** shadcn's defaults are a starting
    point, not the answer.
 4. **Check it in both themes, on real content**: long transcripts, dense tool output, cost and id
-   micro-text, dialogs over surfaces.
+   micro-text, dialogs over surfaces. Check the Storybook stories follow
+   `frontend/.storybook/README.md` and use the `ui-storybook` skill.
 5. **Write the direction to `docs/ui-workflow/refactor-ux/05-palette.md`** — accent, neutrals, and
    the reason for each — and get the user's explicit reaction before moving on.
 

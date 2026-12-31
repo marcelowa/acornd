@@ -86,6 +86,17 @@ jobs:
       - uses: ./.github/actions/setup
       - run: make js-test
 
+  stories:
+    # The Storybook catalogue is the UI mock and screen-state review surface. A broken story or
+    # story build fails here without slowing the fast loop.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          deps: frontend
+      - run: make stories
+
   browser:
     # The behaviours a curl cannot see: the frontend journeys and visual snapshots in Chromium.
     runs-on: ubuntu-26.04
@@ -118,7 +129,7 @@ jobs:
     # ran on every push without being able to stop a merge — a green `verify` over a red
     # `sandbox` is the gate saying the thing it was asked not to.
     if: always()
-    needs: [static, go, worker, browser, commits, floors, mutation-targets, mutations, mutation-floor, sandbox, bwrap]
+    needs: [static, go, worker, stories, browser, commits, floors, mutation-targets, mutations, mutation-floor, sandbox, bwrap]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job has to have passed
@@ -126,6 +137,7 @@ jobs:
           STATIC: ${{ needs.static.result }}
           GO: ${{ needs.go.result }}
           WORKER: ${{ needs.worker.result }}
+          STORIES: ${{ needs.stories.result }}
           BROWSER: ${{ needs.browser.result }}
           COMMITS: ${{ needs.commits.result }}
           FLOORS: ${{ needs.floors.result }}
@@ -135,7 +147,7 @@ jobs:
           SANDBOX: ${{ needs.sandbox.result }}
           BWRAP: ${{ needs.bwrap.result }}
         run: |
-          echo "static=$STATIC go=$GO worker=$WORKER browser=$BROWSER commits=$COMMITS"
+          echo "static=$STATIC go=$GO worker=$WORKER stories=$STORIES browser=$BROWSER commits=$COMMITS"
           echo "floors=$FLOORS mutations=$MUTATIONS mutation-floor=$MUTATION_FLOOR targets=$TARGETS sandbox=$SANDBOX bwrap=$BWRAP"
           # A diff that touches no floored package leaves the matrix empty and the sweep
           # skipped. That is a pass: there was nothing to sweep.
@@ -144,7 +156,7 @@ jobs:
             MUTATIONS=success
             MUTATION_FLOOR=success
           fi
-          for result in "$STATIC" "$GO" "$WORKER" "$BROWSER" "$COMMITS" \
+          for result in "$STATIC" "$GO" "$WORKER" "$STORIES" "$BROWSER" "$COMMITS" \
                         "$FLOORS" "$MUTATIONS" "$MUTATION_FLOOR" "$SANDBOX" "$BWRAP"; do
             [ "$result" = "success" ] || exit 1
           done

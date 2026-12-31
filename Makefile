@@ -6,7 +6,7 @@ DATA ?= $(HOME)/.acornd
 HOST ?= 0.0.0.0
 PORT ?= 7777
 
-.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui-build run dev fmt clean release release-branch build-check sast security desktop-install desktop-check desktop-gallery
+.PHONY: help deps build typecheck lint modernize analyze tools commits check test cover test-sandbox test-bwrap test-youki sandbox-preflight ui-build stories run dev fmt clean release release-branch build-check sast security desktop-install desktop-check desktop-gallery
 
 # The linters, installed into the Go and bun toolchains rather than vendored. `make lint` runs
 # whichever are present and names the ones that are not, so a missing tool is a message and
@@ -68,6 +68,9 @@ ui-build: ## build the frontend into the directory the gateway embeds
 	@find gateway/web/dist -mindepth 1 ! -name .gitkeep -delete
 	cp -R frontend/dist/. gateway/web/dist/
 	@touch gateway/web/dist/.gitkeep
+
+stories: ## build the Storybook catalogue
+	cd frontend && npm run build:storybook
 
 # Idempotent on purpose. `go install pkg@latest` recompiles whether or not the binary is already
 # there, which is nothing on a workstation and four minutes on a fresh CI runner — five linters,
@@ -323,6 +326,7 @@ test: ## the default tier: the static rules, the floors, then every suite, no hy
 	# push that it lowered one. It compares with `origin/main`, which every clone has.
 	$(MAKE) floors
 	$(MAKE) js-test
+	$(MAKE) stories
 	$(MAKE) test-suite
 
 test-suite: ## the Go suites, unit and feature, no hypervisor needed and no static rules
