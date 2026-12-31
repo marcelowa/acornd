@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -96,10 +97,8 @@ func ValidatePassword(password string) error {
 	if count > maxPasswordLength {
 		return ErrPasswordTooLong
 	}
-	for _, common := range commonPasswords {
-		if password == common {
-			return ErrCommonPassword
-		}
+	if slices.Contains(commonPasswords, password) {
+		return ErrCommonPassword
 	}
 	return nil
 }

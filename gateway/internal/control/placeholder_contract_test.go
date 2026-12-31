@@ -139,7 +139,7 @@ func newPreflightFixture(t *testing.T, supported, restart bool) *preflightFixtur
 	hosts := []string{"api.example.com"}
 	store := vaultWith(t, vault.Upsert{
 		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: preflightValue,
-		Hosts: &hosts, Placeholder: stringPointer(preflightOld),
+		Hosts: &hosts, Placeholder: new(preflightOld),
 	})
 	oldSecrets := []sandbox.Secret{{
 		Name: "TOKEN", Value: preflightValue, Hosts: hosts, Headers: true, Placeholder: preflightOld,
@@ -166,7 +166,7 @@ func newPreflightFixture(t *testing.T, supported, restart bool) *preflightFixtur
 	oldResolved := control.resolveSecrets(sandbox.DeliverySubstitute)
 	control.setActiveSubstitutes(oldResolved.delivered)
 	control.setAppliedSecrets(oldResolved.delivered)
-	control.recordSecretsWithKind(oldResolved.state, "", boolPointer(false), "")
+	control.recordSecretsWithKind(oldResolved.state, "", new(false), "")
 	return &preflightFixture{
 		ctx: ctx, workspacePath: workspacePath, store: store, control: control,
 		base: base, supported: supportedRunner,
@@ -176,7 +176,7 @@ func newPreflightFixture(t *testing.T, supported, restart bool) *preflightFixtur
 func (f *preflightFixture) preview(t *testing.T) []vault.Entry {
 	t.Helper()
 	entries, err := f.store.PreviewEntries(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer(preflightNext),
+		Name: "TOKEN", Scope: vault.Global, Placeholder: new(preflightNext),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestPreflightAllowsSupportedPlaceholderChangeThroughMicrosandboxDriver(t *t
 			assertPreflightDriverReadOnly(t, fixture.base, preflightValue)
 
 			if _, err := fixture.store.Upsert(vault.Upsert{
-				Name: "TOKEN", Scope: vault.Global, Placeholder: stringPointer(preflightNext),
+				Name: "TOKEN", Scope: vault.Global, Placeholder: new(preflightNext),
 			}); err != nil {
 				t.Fatal(err)
 			}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -92,9 +93,7 @@ func (c *console) pkRequest(t *testing.T, method, path, origin string, body any,
 func finishBody(t *testing.T, fields map[string]any, credential string) string {
 	t.Helper()
 	body := make(map[string]any, len(fields)+1)
-	for key, value := range fields {
-		body[key] = value
-	}
+	maps.Copy(body, fields)
 	body["credential"] = json.RawMessage(credential)
 	return jsonBody(t, body)
 }
@@ -148,9 +147,7 @@ func loginPasskeyFinish(t *testing.T, c *console, pk *pkAuthenticator, origin st
 	doc := parseBegin(t, begin)
 	credential := pk.assertion(t, begin)
 	body := map[string]any{"ceremony": doc.Ceremony}
-	for key, value := range fields {
-		body[key] = value
-	}
+	maps.Copy(body, fields)
 	return c.pkRequest(t, http.MethodPost, "/api/session/passkey/finish", origin, finishBody(t, body, credential))
 }
 
@@ -1178,9 +1175,7 @@ func TestConcurrentPasskeyFinishHasOneWinner(t *testing.T) {
 	start := make(chan struct{})
 	var wait sync.WaitGroup
 	for range workers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			<-start
 			request := httptest.NewRequest(http.MethodPost, pkOrigin+"/api/links/redeem/passkey/finish", strings.NewReader(body))
 			request.Header.Set("Content-Type", "application/json")
@@ -1188,7 +1183,7 @@ func TestConcurrentPasskeyFinishHasOneWinner(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			c.handler.ServeHTTP(recorder, request)
 			results <- recorder.Code
-		}()
+		})
 	}
 	close(start)
 	wait.Wait()

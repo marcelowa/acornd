@@ -156,6 +156,7 @@ func TestVerifyPasswordNeedsRehashOnlyBelowCurrentParameters(t *testing.T) {
 		{"higher time", argon2Time + 1, argon2Memory, argon2Threads, false},
 		{"higher memory", argon2Time, argon2Memory * 2, argon2Threads, false},
 		{"higher threads", argon2Time, argon2Memory, argon2Threads + 1, false},
+		{"most threads", argon2Time, argon2Memory, 255, false},
 		{"lower time", argon2Time - 1, argon2Memory, argon2Threads, true},
 		{"lower memory", argon2Time, argon2Memory / 2, argon2Threads, true},
 		{"lower threads", argon2Time, argon2Memory, argon2Threads - 1, true},

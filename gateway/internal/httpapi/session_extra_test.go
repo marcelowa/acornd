@@ -103,7 +103,7 @@ func TestStepUpFailureLimitBlocksVerifyAndPasswordLogin(t *testing.T) {
 	c := newConsole(t)
 	cookie := c.claim(t, testPassword)
 	c.advance(16 * time.Minute)
-	for attempt := 0; attempt < limitStepUpFailures; attempt++ {
+	for attempt := range limitStepUpFailures {
 		recorder := c.do(t, http.MethodPost, "/api/session/verify", jsonBody(t, map[string]any{"password": "wrong password value"}), cookie)
 		if recorder.Code != http.StatusUnauthorized {
 			t.Fatalf("verify failure %d = %d, want 401", attempt+1, recorder.Code)

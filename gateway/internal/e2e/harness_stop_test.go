@@ -171,7 +171,7 @@ func requireGone(t *testing.T, pidFile string) {
 		t.Fatalf("the fixture never wrote its pids: %v", err)
 	}
 	var pids []int
-	for _, field := range strings.Fields(string(raw)) {
+	for field := range strings.FieldsSeq(string(raw)) {
 		pid, err := strconv.Atoi(field)
 		if err != nil {
 			t.Fatalf("a pid from the fixture: %v", err)

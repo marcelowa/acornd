@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -111,9 +112,7 @@ func (r *secretRuntime) activeSubstitutes() (map[string]string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make(map[string]string, len(r.activePlaceholders))
-	for name, placeholder := range r.activePlaceholders {
-		out[name] = placeholder
-	}
+	maps.Copy(out, r.activePlaceholders)
 	return out, r.activeSet
 }
 
