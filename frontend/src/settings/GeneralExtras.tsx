@@ -70,7 +70,15 @@ export function GeneralExtras({
 }) {
 	const setup = useSetupFacts(settings, admin, gatewayId);
 	return (
-		<div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 4 }}>
+		<div
+			style={{
+				display: "flex",
+				flexDirection: "column",
+				gap: 16,
+				marginTop: 4,
+				marginBottom: 16,
+			}}
+		>
 			<SetupChecklist input={setup} onOpen={onOpenPane} />
 			<ThemeSection themeChoice={themeChoice} onThemeChange={onThemeChange} />
 			<SessionSection />

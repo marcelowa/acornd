@@ -70,7 +70,7 @@ export function SecretCard({
 	const id = useId();
 	const name = request.name ?? "a secret";
 	const existing = request.existing === true;
-	const defaultPlaceholder = `$MSB_${request.name ?? "NAME"}`;
+	const defaultPlaceholder = `$ACORND_${request.name ?? "NAME"}`;
 	const [description, setDescription] = useState(request.description ?? "");
 	const [value, setValue] = useState(() => typed?.get(request.requestId) ?? "");
 	const [hosts, setHosts] = useState((request.hosts ?? []).join(", "));
@@ -96,7 +96,7 @@ export function SecretCard({
 		.split(",")
 		.map((host) => host.trim().toLowerCase())
 		.filter((host) => host !== "");
-	const noLocation = !LOCATIONS.some((location) => substitution[location]);
+	const noLocation = substitutes && !LOCATIONS.some((location) => substitution[location]);
 	const valid =
 		(value !== "" || existing) &&
 		description.trim() !== "" &&
@@ -253,69 +253,67 @@ export function SecretCard({
 						<p className="secret-note">Every workspace will be able to use it.</p>
 					) : null}
 				</div>
-				<details
-					className="secret-card-options"
-					open={optionsOpen || noLocation}
-					onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
-				>
-					<summary>Options</summary>
-					<div className="secret-card-option-fields">
-						<div className="secret-field">
-							<span className="secret-label">substitute in</span>
-							<div
-								className="secret-card-checks"
-								role="group"
-								aria-label="Substitution locations"
-							>
-								{LOCATIONS.map((location) => (
-									<label key={location}>
-										<input
-											type="checkbox"
-											checked={substitution[location]}
-											data-testid={`secret-request-sub-${location}`}
-											onChange={(event) =>
-												setSubstitution((current) => ({
-													...current,
-													[location]: event.target.checked,
-												}))
-											}
-										/>
-										{location}
-									</label>
-								))}
+				{substitutes ? (
+					<details
+						className="secret-card-options"
+						open={optionsOpen || noLocation}
+						onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+					>
+						<summary>Options</summary>
+						<div className="secret-card-option-fields">
+							<div className="secret-field">
+								<span className="secret-label">substitute in</span>
+								<div
+									className="secret-card-checks"
+									role="group"
+									aria-label="Substitution locations"
+								>
+									{LOCATIONS.map((location) => (
+										<label key={location}>
+											<input
+												type="checkbox"
+												checked={substitution[location]}
+												data-testid={`secret-request-sub-${location}`}
+												onChange={(event) =>
+													setSubstitution((current) => ({
+														...current,
+														[location]: event.target.checked,
+													}))
+												}
+											/>
+											{location}
+										</label>
+									))}
+								</div>
+							</div>
+							<div className="secret-field">
+								<label htmlFor={`${id}-placeholder`}>placeholder</label>
+								<input
+									{...noFill}
+									id={`${id}-placeholder`}
+									className="gw-input mono"
+									value={placeholder}
+									placeholder={defaultPlaceholder}
+									data-testid="secret-request-placeholder"
+									onChange={(event) => setPlaceholder(event.target.value)}
+								/>
+							</div>
+							<div className="secret-field">
+								<label htmlFor={`${id}-format`}>format hint</label>
+								<input
+									{...noFill}
+									id={`${id}-format`}
+									className="gw-input"
+									value={format}
+									data-testid="secret-request-format"
+									onChange={(event) => setFormat(event.target.value)}
+								/>
 							</div>
 						</div>
-						{substitutes ? (
-							<>
-								<div className="secret-field">
-									<label htmlFor={`${id}-placeholder`}>placeholder</label>
-									<input
-										{...noFill}
-										id={`${id}-placeholder`}
-										className="gw-input mono"
-										value={placeholder}
-										placeholder={defaultPlaceholder}
-										data-testid="secret-request-placeholder"
-										onChange={(event) => setPlaceholder(event.target.value)}
-									/>
-								</div>
-								<div className="secret-field">
-									<label htmlFor={`${id}-format`}>format hint</label>
-									<input
-										{...noFill}
-										id={`${id}-format`}
-										className="gw-input"
-										value={format}
-										data-testid="secret-request-format"
-										onChange={(event) => setFormat(event.target.value)}
-									/>
-								</div>
-							</>
-						) : null}
-					</div>
-				</details>
+					</details>
+				) : null}
 				{noLocation ? <p className="secret-note">Choose at least one location.</p> : null}
-				{substitution.query || substitution.body ? (
+				{substitutes && (substitution.query || substitution.body) ? (
 					<p
 						className="secret-note secret-card-warn"
 						data-testid="secret-query-body-warning"

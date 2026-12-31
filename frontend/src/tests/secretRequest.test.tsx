@@ -122,7 +122,7 @@ describe("the secret request card", () => {
 		const nothing = async (): Promise<void> => undefined;
 		const card = (extra: object) => (
 			<SecretCard
-				request={{ ...request, placeholder: "$MSB_GITHUB_TOKEN", ...extra }}
+				request={{ ...request, placeholder: "$ACORND_GITHUB_TOKEN", ...extra }}
 				substitutes
 				onAnswer={nothing}
 				onCancel={nothing}
@@ -196,6 +196,8 @@ describe("the secret request card", () => {
 			"sandbox environment",
 		);
 		expect(screen.getByText("Commands can read this value.")).toBeInTheDocument();
+		expect(screen.queryByText("Options")).toBeNull();
+		expect(screen.queryByText("substitute in")).toBeNull();
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "ghp_secret" },
 		});
@@ -213,6 +215,19 @@ describe("the secret request card", () => {
 		expect(input).not.toHaveProperty("format");
 	});
 
+	it("offers no locations or query and body warning without a secrets proxy", () => {
+		render(
+			<SecretCard
+				request={{ ...request, substitution: { headers: true, query: true, body: true } }}
+				substitutes={false}
+				onAnswer={async () => undefined}
+				onCancel={async () => undefined}
+			/>,
+		);
+		expect(screen.queryByTestId("secret-request-sub-query")).toBeNull();
+		expect(screen.queryByTestId("secret-query-body-warning")).toBeNull();
+	});
+
 	it("allows a blank value for an existing secret and keeps the stored value", async () => {
 		const onAnswer = vi.fn(async () => undefined);
 		render(
@@ -220,7 +235,7 @@ describe("the secret request card", () => {
 				request={{
 					...request,
 					existing: true,
-					placeholder: "$MSB_GITHUB_TOKEN",
+					placeholder: "$ACORND_GITHUB_TOKEN",
 				}}
 				substitutes
 				onAnswer={onAnswer}
@@ -241,7 +256,7 @@ describe("the secret request card", () => {
 				hosts: ["api.github.com"],
 				scope: "workspace",
 				substitution: { headers: true, query: false, body: false },
-				placeholder: "$MSB_GITHUB_TOKEN",
+				placeholder: "$ACORND_GITHUB_TOKEN",
 				format: "",
 			}),
 		);
@@ -255,7 +270,7 @@ describe("the secret request card", () => {
 		});
 		render(
 			<SecretCard
-				request={{ ...request, placeholder: "$MSB_GITHUB_TOKEN" }}
+				request={{ ...request, placeholder: "$ACORND_GITHUB_TOKEN" }}
 				substitutes
 				onAnswer={onAnswer}
 				onCancel={async () => undefined}

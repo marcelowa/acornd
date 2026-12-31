@@ -469,7 +469,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 					description: "release script",
 					hosts: ["api.github.com"],
 					substitution: { headers: true, query: false, body: false },
-					placeholder: "$MSB_GITHUB_TOKEN",
+					placeholder: "$ACORND_GITHUB_TOKEN",
 					format: "ghp_ prefix",
 				},
 			},
@@ -491,7 +491,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await expect(dialog).toContainText("allowed hosts (required)");
 	await expect(dialog.getByTestId("secret-request-sub-headers")).toBeChecked();
 	await expect(dialog.getByTestId("secret-request-sub-query")).not.toBeChecked();
-	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
+	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("$ACORND_GITHUB_TOKEN");
 	await expect(dialog.getByTestId("secret-request-format")).toHaveValue("ghp_ prefix");
 	await expect(dialog.getByTestId("secret-query-body-warning")).toHaveCount(0);
 	await expect(dialog.getByRole("button", { name: "Save secret" })).toBeDisabled();
@@ -651,7 +651,7 @@ test("shows a server refusal on the secret request card and keeps the entered fi
 						description: "release script",
 						hosts: ["api.github.com"],
 						substitution: { headers: true, query: false, body: false },
-						placeholder: "$MSB_GITHUB_TOKEN",
+						placeholder: "$ACORND_GITHUB_TOKEN",
 					},
 				},
 			],
