@@ -353,10 +353,10 @@ func grantsForActive(delivered []sandbox.Secret, active map[string]string) []sec
 // baselinePlaceholders is the active set the proxy should compare a desired set with. A real
 // worker start records it explicitly; a direct test or an adopted state falls back to the
 // delivered state already recorded.
-func (c *Control) baselinePlaceholders() (map[string]string, bool) {
+func (c *Control) baselinePlaceholders() map[string]string {
 	active, set := secretRuntimeOf(c).activeSubstitutes()
 	if set {
-		return active, true
+		return active
 	}
 	c.mu.RLock()
 	secrets := append([]SandboxSecret(nil), c.sandbox.Secrets...)
@@ -371,7 +371,7 @@ func (c *Control) baselinePlaceholders() (map[string]string, bool) {
 		}
 		active[secret.Name] = placeholder
 	}
-	return active, len(active) > 0
+	return active
 }
 
 // refreshProxyGrants gives a running proxy the placeholders the new worker actually holds.
@@ -488,6 +488,7 @@ func resolveEntries(entries []vault.Entry, delivery sandbox.Delivery) sandboxSec
 // cannot change a running process's environment, so its worker is restarted. A stopped
 // workspace has nothing to apply: its next start reads the vault.
 func (c *Control) ApplySecrets(ctx context.Context, deferRestart bool) error {
+	c.noteVaultSeen()
 	manager, resolved, delivery, ok, err := c.secretsTarget()
 	if err != nil || !ok {
 		return err
@@ -547,9 +548,14 @@ func (c *Control) applyProxySecrets(ctx context.Context, resolved sandboxSecrets
 		c.recordSecrets(resolved.state, err.Error(), nil)
 		return err
 	}
-	active, _ := c.baselinePlaceholders()
+	active := c.baselinePlaceholders()
 	restart := changed || deliveryFingerprint(resolved.delivered) != activePlaceholdersFingerprint(active)
-	c.recordSecretsWithKind(resolved.state, "", &restart, "worker")
+	// A sandbox restart still owed is not forgotten because a later change needs less.
+	kind := restartWorkerKind
+	if changed || c.SecretsRestartKind() == restartWorkerSandboxKind {
+		kind = restartWorkerSandboxKind
+	}
+	c.recordSecretsWithKind(resolved.state, "", &restart, kind)
 	if restart && !deferRestart && !c.AnyRunning() {
 		// Nobody is running: apply it now instead of waiting for a submission that may be
 		// hours away. A run in flight, or a card answered during one, waits for that run.
@@ -875,8 +881,18 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 		return
 	}
 	c.answerSecretQueued(worker, frame.ID, action, oneTime)
-	c.publish(secretRequestFrame(pending))
+	c.publish(c.announcedRequest(pending))
 	c.publish(protocol.Frame{Type: "state"})
+}
+
+// announcedRequest is the card's event; a removal also says what it will restart.
+func (c *Control) announcedRequest(pending pendingRequest) protocol.Frame {
+	event := secretRequestFrame(pending)
+	if actionOfRequest(pending) == "remove" {
+		effect := c.RemovalEffect(vault.Scope(pending.Scope), pending.Name)
+		event.Secret.RestartRequired, event.Secret.RestartKind = effect.RestartRequired, effect.RestartKind
+	}
+	return event
 }
 
 func (c *Control) currentWorkerConn() workerConn {
@@ -914,7 +930,7 @@ func (c *Control) pendingRequestForFrame(frame protocol.Frame, action string, on
 	if action == "remove" {
 		backingScope, reveals, found := c.removeBacking(frame.Name)
 		if !found {
-			return pendingRequest{}, "no secret named " + strings.TrimSpace(frame.Name) + " to remove"
+			return pendingRequest{}, "no secret named " + strings.TrimSpace(frame.Name) + " is set in this workspace"
 		}
 		scope = backingScope
 		revealsGlobal = reveals
@@ -1253,7 +1269,8 @@ func removeContinuation(request pendingRequest, outcome SecretResolution) *pendi
 	if outcome.Scope != "" {
 		continuation.Scope = outcome.Scope
 	}
-	continuation.RevealsGlobal = request.RevealsGlobal || outcome.RevealsGlobal
+	// What shows through now, which may differ from when the card was made.
+	continuation.RevealsGlobal = outcome.RevealsGlobal
 	return continuation
 }
 
@@ -1401,14 +1418,14 @@ func (c *Control) SecretsRestart() bool {
 	return c.sandbox.SecretsRestart
 }
 
-// SecretsRestartKind reports which kind of restart is owed: "worker" or "sandbox", empty
-// when no restart is pending. There are no other values.
+// SecretsRestartKind reports which kind of restart is owed: "worker", "sandbox" or
+// "worker-sandbox", empty when no restart is pending.
 func (c *Control) SecretsRestartKind() string {
 	if !c.SecretsRestart() {
 		return ""
 	}
 	kind := secretRuntimeOf(c).restartKindValue()
-	if kind == "worker" || kind == "sandbox" {
+	if restartRank(kind) > 0 {
 		return kind
 	}
 	return c.defaultRestartKind()

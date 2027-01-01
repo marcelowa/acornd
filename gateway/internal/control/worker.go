@@ -114,6 +114,7 @@ func (c *Control) startWorker(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	c.noteVaultSeen()
 	delivery := c.SecretDelivery()
 	resolved := c.resolveSecrets(delivery)
 	delivered := resolved.delivered

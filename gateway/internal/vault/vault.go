@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -440,6 +441,51 @@ func (s *Store) Resolve(workspace string) ([]Entry, error) {
 		return nil, err
 	}
 	return EffectiveEntries(doc.Secrets, workspace), nil
+}
+
+// ResolveWithout is Resolve as it would be after deleting one entry, without writing. It lets a
+// caller say what a removal will do before it is confirmed.
+func (s *Store) ResolveWithout(workspace string, scope Scope, name string) ([]Entry, error) {
+	workspace, err := workspacePath(workspace)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	owner := ""
+	if scope == Workspace {
+		owner = workspace
+	}
+	entries := slices.Clone(doc.Secrets)
+	if index := find(entries, scope, owner, name); index >= 0 {
+		entries = slices.Delete(entries, index, index+1)
+	}
+	return EffectiveEntries(entries, workspace), nil
+}
+
+// DeleteWorkspace removes every entry of one folder and says how many there were. Global
+// entries stay.
+func (s *Store) DeleteWorkspace(workspace string) (int, error) {
+	workspace, err := workspacePath(workspace)
+	if err != nil {
+		return 0, err
+	}
+	// No file holds nothing to delete, and a forget must not create one.
+	if _, err := os.Stat(s.path); errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	removed := 0
+	err = s.update(func(doc *document) error {
+		before := len(doc.Secrets)
+		doc.Secrets = slices.DeleteFunc(doc.Secrets, func(entry Entry) bool {
+			return entry.Scope == Workspace && entry.Workspace == workspace
+		})
+		removed = before - len(doc.Secrets)
+		return nil
+	})
+	return removed, err
 }
 
 // Upsert creates or changes an entry and returns its metadata.

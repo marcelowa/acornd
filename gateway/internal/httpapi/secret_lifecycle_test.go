@@ -32,6 +32,12 @@ type queuedFixture struct {
 
 func newQueuedFixture(t *testing.T, frames ...protocol.Frame) queuedFixture {
 	t.Helper()
+	return newSeededQueuedFixture(t, nil, frames...)
+}
+
+// newSeededQueuedFixture lets a test fill the room's vault before the worker asks.
+func newSeededQueuedFixture(t *testing.T, seed func(*vault.Store, string), frames ...protocol.Frame) queuedFixture {
+	t.Helper()
 	binaryPath, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +67,9 @@ func newQueuedFixture(t *testing.T, frames ...protocol.Frame) queuedFixture {
 
 	members := newMemberFixture(t)
 	dataDir, workspacePath := t.TempDir(), t.TempDir()
+	if seed != nil {
+		seed(store, workspacePath)
+	}
 	members.workspaces = control.NewWorkspaces(control.WorkspacesOptions{
 		DataDir: dataDir, AdminEmail: "me@example.com", Vault: store, WorkerCommand: []string{script},
 	})
@@ -99,6 +108,22 @@ func ask(id, name string) protocol.Frame {
 func (f queuedFixture) answer(t *testing.T, email, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	return do(t, f.as(t, email), http.MethodPost, "/api/workspaces/house/conversations/7/secrets/"+id, body)
+}
+
+// waitForPrompt waits for the automatic turn the gateway starts after an answer.
+func (f queuedFixture) waitForPrompt(t *testing.T, text string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		sent, _ := os.ReadFile(f.prompts)
+		if strings.Contains(string(sent), text) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no prompt with %q: %s", text, sent)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (f queuedFixture) stored(t *testing.T, name string) []vault.Entry {
@@ -199,24 +224,85 @@ func TestAQueuedAnswerStoresAndStartsANewTurn(t *testing.T) {
 	}
 }
 
-// A removal is queued already and may not be answered by storing a value. Any member may still
-// cancel it.
-func TestAQueuedRemovalNeverChangesTheVault(t *testing.T) {
-	remove := ask("s1", "OLD")
-	remove.Action = "remove"
-	fixture := newQueuedFixture(t, remove)
-	removal := fixture.ids["r1"]
+func removal(id, name string) protocol.Frame {
+	frame := ask(id, name)
+	frame.Action = "remove"
+	return frame
+}
 
-	assertRefused(t, fixture.answer(t, "me@example.com", removal, `{"value":"v"}`), http.StatusBadRequest, "this request is a removal")
-	assertRefused(t, fixture.answer(t, "me@example.com", removal, `{"action":"remove"}`), http.StatusBadRequest, "cannot remove a secret")
-	fixture.assertPending(t, removal)
+// A global entry is removed only by an admin who confirms the card: nothing else deletes it,
+// and any member may keep it.
+func TestAGlobalRemovalNeedsTheAdminsConfirmation(t *testing.T) {
+	fixture := newQueuedFixture(t, removal("s1", "OLD"))
+	id := fixture.ids["r1"]
+
+	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"value":"v"}`), http.StatusBadRequest, "this request is a removal")
+	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"action":"remove","scope":"workspace"}`),
+		http.StatusBadRequest, "this request removes the global value")
+	assertRefused(t, fixture.answer(t, "ana@example.com", id, `{"action":"remove"}`),
+		http.StatusForbidden, "only the admin can remove a global secret")
+	fixture.assertPending(t, id)
 	if entries := fixture.stored(t, "OLD"); len(entries) != 1 || entries[0].Value != "old-value" {
-		t.Errorf("a removal request changed the entry: %+v", entries)
+		t.Fatalf("a refused removal changed the entry: %+v", entries)
 	}
-	if recorder := fixture.answer(t, "ana@example.com", removal, `{"cancelled":true}`); recorder.Code != http.StatusOK {
-		t.Errorf("guest cancel = %d %s", recorder.Code, recorder.Body.String())
+
+	recorder := fixture.answer(t, "me@example.com", id, `{"action":"remove"}`)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"removed":true`) {
+		t.Fatalf("remove = %d %s", recorder.Code, recorder.Body.String())
 	}
-	assertRefused(t, fixture.answer(t, "ana@example.com", removal, `{"cancelled":true}`), http.StatusNotFound, "no secret request is waiting")
+	if entries := fixture.stored(t, "OLD"); len(entries) != 0 {
+		t.Errorf("the entry is still there: %+v", entries)
+	}
+	fixture.waitForPrompt(t, "the global secret OLD was removed")
+	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"action":"remove"}`), http.StatusNotFound, "no secret request is waiting")
+}
+
+func TestKeepingASecretDeletesNothing(t *testing.T) {
+	fixture := newQueuedFixture(t, removal("s1", "OLD"))
+	id := fixture.ids["r1"]
+
+	if recorder := fixture.answer(t, "ana@example.com", id, `{"cancelled":true}`); recorder.Code != http.StatusOK {
+		t.Fatalf("guest keep = %d %s", recorder.Code, recorder.Body.String())
+	}
+	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"action":"remove"}`), http.StatusNotFound, "no secret request is waiting")
+	if entries := fixture.stored(t, "OLD"); len(entries) != 1 {
+		t.Errorf("entries = %+v", entries)
+	}
+}
+
+// A member confirms the removal of the room's own value, and the global one behind it stays.
+func TestAWorkspaceRemovalRevealsTheGlobalValue(t *testing.T) {
+	fixture := newSeededQueuedFixture(t, func(store *vault.Store, workspacePath string) {
+		hosts := []string{"api.example.com"}
+		own := vault.Upsert{
+			Name: "OLD", Scope: vault.Workspace, Workspace: workspacePath,
+			Description: "d", Value: "room-value", Hosts: &hosts,
+		}
+		if _, err := store.Upsert(own); err != nil {
+			t.Fatal(err)
+		}
+	}, removal("s1", "OLD"))
+	id := fixture.ids["r1"]
+
+	recorder := fixture.answer(t, "ana@example.com", id, `{"action":"remove"}`)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"revealsGlobal":true`) {
+		t.Fatalf("remove = %d %s", recorder.Code, recorder.Body.String())
+	}
+	if entries := fixture.stored(t, "OLD"); len(entries) != 1 || entries[0].Value != "old-value" {
+		t.Errorf("entries = %+v", entries)
+	}
+}
+
+// An entry that is gone by the time the card is confirmed deletes nothing else.
+func TestAStaleRemovalDeletesNothing(t *testing.T) {
+	fixture := newQueuedFixture(t, removal("s1", "OLD"))
+	id := fixture.ids["r1"]
+	if err := fixture.store.Delete(vault.Global, "", "OLD"); err != nil {
+		t.Fatal(err)
+	}
+
+	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"action":"remove"}`), http.StatusNotFound, "nothing was removed")
+	fixture.assertPending(t, id)
 }
 
 // An answer the queue file cannot record is not reported as a success.

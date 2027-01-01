@@ -19,6 +19,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
+	"github.com/marcelowa/acornd/gateway/internal/vault"
 	"github.com/marcelowa/acornd/gateway/internal/workerpool"
 )
 
@@ -98,13 +99,16 @@ type AnsweredSecret struct {
 	ToolCallID     string `json:"toolCallId"`
 	Name           string `json:"name"`
 	OneTime        bool   `json:"oneTime,omitempty"`
-	// Outcome is "saved" or "cancelled"; a one-time value is "active", then "used" or "unused".
+	// Outcome is "saved" or "cancelled"; a removal is "removed" or "kept"; a one-time value is
+	// "active", then "used" or "unused".
 	Outcome string `json:"outcome"`
 }
 
 const (
 	outcomeSaved     = "saved"
 	outcomeCancelled = "cancelled"
+	outcomeRemoved   = "removed"
+	outcomeKept      = "kept"
 	outcomeActive    = "active"
 	outcomeUsed      = "used"
 	outcomeUnused    = "unused"
@@ -540,6 +544,14 @@ func (c *Control) pendingSnapshot() []PendingSecret {
 		pending = append(pending, pendingSecretOf(*c.pendingRequests[id]))
 	}
 	c.pendingMu.Unlock()
+	for index := range pending {
+		if pending[index].Action != "remove" {
+			continue
+		}
+		// Worked out now rather than stored: it depends on what is running.
+		effect := c.RemovalEffect(vault.Scope(pending[index].Scope), pending[index].Name)
+		pending[index].RestartRequired, pending[index].RestartKind = effect.RestartRequired, effect.RestartKind
+	}
 	return pending
 }
 
@@ -550,11 +562,19 @@ func (c *Control) answeredSnapshot() []AnsweredSecret {
 	return slices.Clone(c.answeredSecrets)
 }
 
-// rememberAnsweredLocked keeps how a card ended. A removal has no card yet, and a request whose
-// tool call is unknown has no place to show the answer.
+// rememberAnsweredLocked keeps how a card ended. A request whose tool call is unknown has no
+// place to show the answer.
 func (c *Control) rememberAnsweredLocked(request pendingRequest, outcome string) {
-	if request.ToolCallID == "" || actionOfRequest(request) != "request" {
+	if request.ToolCallID == "" {
 		return
+	}
+	if actionOfRequest(request) == "remove" {
+		switch outcome {
+		case outcomeCancelled:
+			outcome = outcomeKept
+		default:
+			outcome = outcomeRemoved
+		}
 	}
 	c.answeredSecrets = append(c.answeredSecrets, AnsweredSecret{
 		RequestID:      request.ID,

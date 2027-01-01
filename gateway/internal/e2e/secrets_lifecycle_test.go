@@ -149,3 +149,47 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 		t.Errorf("a refused request was queued: %+v", pending)
 	}
 }
+
+// The agent asks to remove a secret. Nothing is deleted until a person confirms; then the
+// restart is reported, the next turn is told the secret is gone, and the list shows it.
+func TestAnApprovedRemovalDeletesTheSecretAndSaysSo(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	s := start(t, withScript(
+		scriptRule{Match: "remove the old token", Tools: []scriptTool{{Name: "secret", Args: map[string]any{
+			"action": "remove", "name": "OLD_TOKEN",
+		}}}},
+		scriptRule{Match: "Automatic continuation", Reply: "carried on without it"},
+	))
+	c := s.client()
+	root := c.waitForConversation("personal")
+	status, body := c.do(http.MethodPost, "/api/workspaces/personal/secrets", map[string]any{
+		"name": "OLD_TOKEN", "description": "an old token", "value": "old-token-value",
+		"hosts": []string{"api.example.com"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("store the secret: %d %s", status, body)
+	}
+	c.prompt("personal", root, "remove the old token")
+	c.waitForText("personal", root, "Queued the request to remove OLD_TOKEN")
+	c.waitIdle("personal", root, 30*time.Second)
+	pending := c.pendingSecrets("personal")
+	var listed vaultWorkspace
+	c.get("/api/workspaces/personal/secrets", &listed)
+	if len(pending) != 1 || len(listed.Own) != 1 {
+		t.Fatalf("pending = %+v, stored = %+v: asking must not delete", pending, listed.Own)
+	}
+
+	status, body = c.do(http.MethodPost, secretAnswerPath(root, pending[0].RequestID), map[string]any{"action": "remove"})
+	if status != http.StatusOK || !strings.Contains(string(body), `"restartRequired":true`) {
+		t.Fatalf("confirm the removal: %d %s", status, body)
+	}
+	view := c.waitForText("personal", root, "carried on without it")
+	if !strings.Contains(view.all(), "the secret OLD_TOKEN was removed") {
+		t.Errorf("the continuation should say it was removed:\n%s", view.all())
+	}
+	c.get("/api/workspaces/personal/secrets", &listed)
+	if len(listed.Own) != 0 {
+		t.Errorf("still stored: %+v", listed.Own)
+	}
+}

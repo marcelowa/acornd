@@ -773,7 +773,8 @@ func TestTwoWorkspacesGlobalPlaceholderChangeStaysIndependent(t *testing.T) {
 	if secondGrants[0].Placeholder != "111111111" {
 		t.Errorf("running second workspace lost its old grant: %+v", secondGrants)
 	}
-	if !second.SecretsRestart() || second.SecretsRestartKind() != "worker" {
+	// No listener ran here before, so the sandbox changes with it.
+	if !second.SecretsRestart() || second.SecretsRestartKind() != "worker-sandbox" {
 		t.Errorf("second restart = %t %q", second.SecretsRestart(), second.SecretsRestartKind())
 	}
 }

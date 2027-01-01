@@ -10,6 +10,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
+	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
 // Purge is the only thing in acornd that deletes a workspace, and it needs the record to find the folder
@@ -158,5 +159,32 @@ func TestTwoTerminalsCannotRecordTheSameName(t *testing.T) {
 	}
 	if len(file.Workspaces) != 1 {
 		t.Errorf("the registry holds %d records, want 1: %+v", len(file.Workspaces), file.Workspaces)
+	}
+}
+
+// Forgetting or purging a workspace takes its own secrets with it, and no one else's.
+func TestForgettingDeletesTheWorkspacesSecrets(t *testing.T) {
+	dataDir := t.TempDir()
+	store, err := vault.Open(layout.Secrets(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	if _, err := store.Upsert(vault.Upsert{Name: "OWN", Scope: vault.Workspace, Workspace: folder, Description: "d", Value: "v"}); err != nil {
+		t.Fatal(err)
+	}
+	removed := control.Workspace{Name: "team", Path: folder}
+
+	if err := forgetSecrets(dataDir, removed, []control.Workspace{{Name: "twin", Path: folder}}); err != nil {
+		t.Fatal(err)
+	}
+	if metas, err := store.List(); err != nil || len(metas) != 1 {
+		t.Fatalf("a folder another workspace uses lost its secrets: %+v %v", metas, err)
+	}
+	if err := forgetSecrets(dataDir, removed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if metas, err := store.List(); err != nil || len(metas) != 0 {
+		t.Fatalf("left = %+v %v", metas, err)
 	}
 }

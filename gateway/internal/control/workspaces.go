@@ -377,6 +377,7 @@ func (w *Workspaces) Open(ctx context.Context) error {
 	}
 	w.resuming.Go(func() { w.resumeContinuations(ctx) })
 	go w.evictIdle(ctx)
+	go w.reconcileVaultEdits(w.shutdown, vaultSweep)
 	return nil
 }
 
@@ -877,6 +878,7 @@ func (w *Workspaces) Remove(ctx context.Context, name string) error {
 	if control != nil {
 		control.Close()
 	}
+	w.forgetVaultEntries(workspace)
 	// The sandbox is deleted with the workspace: it is the one thing that holds what the
 	// agent accumulated inside it, and leaving it behind would leak a disk per forgotten
 	// workspace. A failure is reported and does not stop the removal the user asked for.

@@ -372,6 +372,8 @@ type Control struct {
 	// only starts when no run is active; a prompt accepted during one waits, and a restart
 	// waits for an admitted prompt's run. It is not the worker's lifetime lock.
 	lifecycle sync.Mutex
+	// vaultSeen is a digest of the vault entries last applied here, guarded by mu.
+	vaultSeen string
 	// oneTime is the live one-time values: memory only.
 	oneTime oneTimeStore
 	// secretRestart marks a worker restart performed while applyPendingSecretRestart holds
