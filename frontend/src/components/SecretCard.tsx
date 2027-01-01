@@ -147,25 +147,25 @@ function SecretRemoveCard({
 						{failure}
 					</p>
 				)}
-				<div className="secret-card-foot">
-					<Button
-						type="button"
-						disabled={busy}
-						onClick={() => void run(() => onCancel(request.requestId))}
-					>
-						Keep
-					</Button>
-					<Button
-						type="button"
-						className="danger-outline"
-						disabled={busy || blocked}
-						onClick={() =>
-							void run(() => onAnswer(request.requestId, { action: "remove" }))
-						}
-					>
-						Remove
-					</Button>
-				</div>
+			</div>
+			<div className="secret-card-foot">
+				<Button
+					type="button"
+					disabled={busy}
+					onClick={() => void run(() => onCancel(request.requestId))}
+				>
+					Keep
+				</Button>
+				<Button
+					type="button"
+					className="danger-outline"
+					disabled={busy || blocked}
+					onClick={() =>
+						void run(() => onAnswer(request.requestId, { action: "remove" }))
+					}
+				>
+					Remove
+				</Button>
 			</div>
 		</section>
 	);
@@ -280,28 +280,17 @@ function SecretSetCard({
 			<div className="secret-card-body">
 				<div className="secret-field">
 					<label htmlFor={`${id}-value`}>value for {name}</label>
-					<div className="secret-card-entry">
-						<SecretInput
-							id={`${id}-value`}
-							value={value}
-							placeholder={existing ? "blank keeps the stored value" : undefined}
-							aria-label="Secret value"
-							data-testid="secret-request-value"
-							onChange={(event) => {
-								setValue(event.target.value);
-								typed?.set(request.requestId, event.target.value);
-							}}
-						/>
-						<Button type="submit" variant="primary" disabled={!valid || saving}>
-							{oneTime
-								? saving
-									? "Sending…"
-									: "Use once"
-								: saving
-									? "Saving…"
-									: "Save secret"}
-						</Button>
-					</div>
+					<SecretInput
+						id={`${id}-value`}
+						value={value}
+						placeholder={existing ? "blank keeps the stored value" : undefined}
+						aria-label="Secret value"
+						data-testid="secret-request-value"
+						onChange={(event) => {
+							setValue(event.target.value);
+							typed?.set(request.requestId, event.target.value);
+						}}
+					/>
 				</div>
 				{(request.description ?? "") === "" ? (
 					<div className="secret-field">
@@ -461,11 +450,14 @@ function SecretSetCard({
 						{failure}
 					</p>
 				)}
-				<div className="secret-card-foot">
-					<Button type="button" onClick={() => void cancel()}>
-						Cancel request
-					</Button>
-				</div>
+			</div>
+			<div className="secret-card-foot">
+				<Button type="button" onClick={() => void cancel()}>
+					Cancel
+				</Button>
+				<Button type="submit" variant="primary" disabled={!valid || saving}>
+					{oneTime ? (saving ? "Sending…" : "Use once") : saving ? "Saving…" : "Save"}
+				</Button>
 			</div>
 		</form>
 	);

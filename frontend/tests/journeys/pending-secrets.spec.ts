@@ -76,7 +76,7 @@ test("a client that connects later gets the card where the agent asked, and it e
 	);
 	await expect(page.getByTestId("tool-secret")).toHaveCount(0);
 	await page.getByTestId("secret-request-value").fill("queued-value");
-	await card.getByRole("button", { name: "Save secret" }).click();
+	await card.getByRole("button", { name: "Save" }).click();
 	await expect(card).toHaveCount(0);
 	await expect(page.getByTestId("secret-answered")).toHaveText("secretGITHUB_TOKENSaved");
 	expect(await callsTo(page, "answer_secret_request")).toEqual([
@@ -102,7 +102,7 @@ test("two requests are two cards, and cancelling one leaves the other", async ({
 	await open(page, transcriptFixture(askedTwice, { waiting: [github, npm] }));
 	const cards = page.getByTestId("secret-request-card");
 	await expect(cards).toHaveCount(2);
-	await cards.nth(1).getByRole("button", { name: "Cancel request" }).click();
+	await cards.nth(1).getByRole("button", { name: "Cancel" }).click();
 	await expect(cards).toHaveCount(1);
 	await expect(cards).toContainText("GITHUB_TOKEN");
 	await expect(page.getByTestId("secret-answered")).toContainText("NPM_TOKEN");
@@ -214,7 +214,7 @@ for (const scenario of [
 	test.describe(scenario.name, () => {
 		test.use({ hasTouch: scenario.touch });
 
-		test("only Cancel request dismisses the secret card", async ({ page }) => {
+		test("only Cancel dismisses the secret card", async ({ page }) => {
 			await open(page, {
 				...pendingFixture([queuedRow()]),
 				...scenario.options,
@@ -239,7 +239,7 @@ for (const scenario of [
 			await expect(page.getByTestId("secret-request-value")).toHaveValue("half typed");
 			expect(await callsTo(page, "cancel_secret_request")).toEqual([]);
 
-			await card.getByRole("button", { name: "Cancel request" }).click();
+			await card.getByRole("button", { name: "Cancel" }).click();
 			await expect(card).toHaveCount(0);
 			expect(await callsTo(page, "cancel_secret_request")).toEqual([
 				expect.objectContaining({ requestId: TOKEN }),
@@ -265,7 +265,7 @@ test("a one-time value is used once from its card and never saved", async ({ pag
 	await open(page, transcriptFixture(askedOnce, { waiting: [otp] }));
 	const card = page.getByTestId("secret-request-card");
 	await expect(card).toContainText("one-time");
-	await expect(card.getByRole("button", { name: "Save secret" })).toHaveCount(0);
+	await expect(card.getByRole("button", { name: "Save" })).toHaveCount(0);
 	await expect(card.getByRole("button", { name: "This workspace" })).toHaveCount(0);
 	await page.getByTestId("secret-request-value").fill("493021");
 	await card.getByRole("button", { name: "Use once" }).click();
@@ -377,10 +377,7 @@ test("a later run in a session with a waiting secret still says it finished", as
 		workspaceStates: { home: state },
 		sendScripts: { "7": [{ delayMs: 100, kind: "state", data: state }] },
 	});
-	await page
-		.getByTestId("secret-request-card")
-		.getByRole("button", { name: "Cancel request" })
-		.click();
+	await page.getByTestId("secret-request-card").getByRole("button", { name: "Cancel" }).click();
 	await page.getByTestId("composer-input").fill("Carry on");
 	await page.getByTestId("composer-input").press("Enter");
 	await expect
