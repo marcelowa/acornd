@@ -344,12 +344,15 @@ export async function createWorker(options: WorkerOptions, deps: WorkerDeps): Pr
 				// as a fresh prompt to the conversation, not on this answer.
 				queued: command.queued === true,
 				oneTime: command.oneTime === true,
+				remove: command.secretAction === "remove",
 				scope: command.secretScope,
 				restartRequired: command.restartRequired === true,
 				// The wire is a trust boundary: a restart kind this worker does not know is
-				// dropped so the wording never invents a third restart path.
+				// dropped so the wording never invents a restart path.
 				restartKind:
-					command.restartKind === "worker" || command.restartKind === "sandbox"
+					command.restartKind === "worker" ||
+					command.restartKind === "sandbox" ||
+					command.restartKind === "worker-sandbox"
 						? command.restartKind
 						: undefined,
 				substitution: command.substitution,

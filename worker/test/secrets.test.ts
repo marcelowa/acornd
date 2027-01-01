@@ -348,3 +348,23 @@ describe("the request answer text", () => {
 		expect(text).not.toContain("recreate");
 	});
 });
+
+describe("what the tool says about a removal", () => {
+	test("queued, refused, and restart wording", () => {
+		expect(answerText({ cancelled: false, queued: true, remove: true }, "TOKEN")).toBe(
+			"Queued the request to remove TOKEN for the user. Stop here; I will continue automatically after they answer.",
+		);
+		expect(
+			answerText(
+				{ cancelled: true, remove: true, reason: "no secret named TOKEN is set" },
+				"TOKEN",
+			),
+		).toBe("Not removed: no secret named TOKEN is set.");
+		expect(
+			answerText(
+				{ cancelled: false, scope: "workspace", restartKind: "worker-sandbox" },
+				"TOKEN",
+			),
+		).toContain("the worker and sandbox will restart");
+	});
+});

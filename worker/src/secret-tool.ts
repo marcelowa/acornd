@@ -27,9 +27,11 @@ export interface SecretAnswer {
 	queued?: boolean | undefined;
 	/** This queued acknowledgement is for a one-time request. Only meaningful with `queued`. */
 	oneTime?: boolean | undefined;
+	/** The request this answers asked to remove a secret, not to set one. */
+	remove?: boolean | undefined;
 	scope?: "global" | "workspace" | undefined;
 	restartRequired?: boolean | undefined;
-	restartKind?: "worker" | "sandbox" | undefined;
+	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
 	substitution?: Substitution | undefined;
 	placeholder?: string | undefined;
 	format?: string | undefined;
@@ -77,8 +79,24 @@ export function formatList(answer: SecretListAnswer): string {
 
 /** The queued acknowledgement's own wording, split out so `answerText` stays simple. */
 function queuedText(answer: SecretAnswer, name: string): string {
+	if (answer.remove === true) {
+		return `Queued the request to remove ${name} for the user. Stop here; I will continue automatically after they answer.`;
+	}
 	const what = answer.oneTime === true ? `the one-time request for ${name}` : name;
 	return `Queued ${what} for the user. Stop here; I will continue automatically when it is answered.`;
+}
+
+function restartText(answer: SecretAnswer, substitute: boolean): string {
+	if (answer.restartKind === "worker-sandbox") {
+		return " Stop here; the worker and sandbox will restart and I will continue automatically.";
+	}
+	if (answer.restartKind === "worker") {
+		return " Stop here; the worker will restart and I will continue automatically.";
+	}
+	if (answer.restartKind === "sandbox" || answer.restartRequired === true) {
+		return " Stop here; the sandbox will restart and I will continue automatically.";
+	}
+	return substitute ? " The running sandbox has it." : "";
 }
 
 /**
@@ -91,7 +109,7 @@ export function answerText(answer: SecretAnswer, name: string): string {
 	if (answer.cancelled) {
 		const reason = answer.reason ? `: ${answer.reason}` : "";
 		const end = answer.reason?.endsWith(".") ? "" : ".";
-		return `Not set${reason}${end}`;
+		return `Not ${answer.remove === true ? "removed" : "set"}${reason}${end}`;
 	}
 	const where = answer.scope === "global" ? "globally" : "to this workspace";
 	const substitute = answer.substitution !== undefined;
@@ -107,15 +125,15 @@ export function answerText(answer: SecretAnswer, name: string): string {
 		}
 	}
 	const summary = details.length > 0 ? ` (${details.join("; ")})` : "";
-	let restart: string;
-	if (answer.restartKind === "worker") {
-		restart = " Stop here; the worker will restart and I will continue automatically.";
-	} else if (answer.restartKind === "sandbox" || answer.restartRequired === true) {
-		restart = " Stop here; the sandbox will restart and I will continue automatically.";
-	} else {
-		restart = substitute ? " The running sandbox has it." : "";
-	}
-	return `Saved ${where}${summary}.${restart}`;
+	return `Saved ${where}${summary}.${restartText(answer, substitute)}`;
+}
+
+/** A queued request ends the turn: the answer arrives in a later message. */
+function toolResult(answer: SecretAnswer, name: string) {
+	return {
+		output: [{ type: "text" as const, text: answerText(answer, name) }],
+		...(answer.queued === true ? { control: { terminate: true } } : {}),
+	};
 }
 
 /** What a worker holds of the secret tool. Its requests are its own: two workers share nothing. */
@@ -139,6 +157,8 @@ function normalizeSubstitution(
 }
 
 interface SecretRequest {
+	/** Ask the user to remove the named secret; only the name goes with it. */
+	remove: boolean;
 	name: string;
 	description: string;
 	hosts: readonly string[];
@@ -187,6 +207,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				id: requestId,
 				conversationId,
 				toolCallId,
+				...(request.remove ? { action: "remove" as const } : {}),
 				...(request.oneTime ? { oneTime: true } : {}),
 				name: request.name,
 				description: request.description,
@@ -208,6 +229,19 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 		});
 	}
 
+	async function askToRemove(conversationId: string, toolCallId: string, name: string) {
+		const answer = await askForSecret(conversationId, toolCallId, {
+			remove: true,
+			name,
+			description: "",
+			hosts: [],
+			placeholder: "",
+			format: "",
+			oneTime: false,
+		});
+		return toolResult(answer, name);
+	}
+
 	function extension() {
 		return defineExtension({
 			name: "acornd-secrets",
@@ -215,9 +249,9 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				defineTool({
 					name: "secret",
 					description:
-						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it on a card; the request is queued until the user answers, so this call returns once it is queued and the turn ends, continuing automatically in a later message when they do. Set one_time to ask for a value that is never stored: used once, only available on a workspace that already has a running secrets proxy, and given as a literal placeholder in that later message, never here. Never ask the user to paste a secret as text.",
+						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it on a card; the request is queued until the user answers, so this call returns once it is queued and the turn ends, continuing automatically in a later message when they do. Set one_time to ask for a value that is never stored: used once, only available on a workspace that already has a running secrets proxy, and given as a literal placeholder in that later message, never here. Use remove with the name to ask the user to delete a stored secret; nothing is deleted until they confirm on a card, and the request is queued like any other. Never ask the user to paste a secret as text.",
 					parameters: obj({
-						action: oneOf(["list", "request"]),
+						action: oneOf(["list", "request", "remove"]),
 						one_time: opt(
 							bool({
 								description:
@@ -227,7 +261,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 						name: opt(
 							str({
 								description:
-									"Environment variable name for request, uppercase letters, digits, and underscores",
+									"Environment variable name for request and remove, uppercase letters, digits, and underscores",
 							}),
 						),
 						description: opt(
@@ -299,6 +333,11 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 								],
 							};
 						}
+						// A nested call (`<call>/<key>`) is shown under the call the model made.
+						const [toolCallId = ""] = api.callId.split("/");
+						if (args.action === "remove") {
+							return askToRemove(conversationId, toolCallId, args.name);
+						}
 						// Only an explicit object rides the frame: an omitted one lets control keep the
 						// stored locations for an existing secret and default to headers for a new one.
 						const substitution =
@@ -320,9 +359,8 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 							};
 						}
 						const oneTime = args.one_time === true;
-						// A nested call (`<call>/<key>`) is shown under the call the model made.
-						const [toolCallId = ""] = api.callId.split("/");
 						const answer = await askForSecret(conversationId, toolCallId, {
+							remove: false,
 							name: args.name,
 							description: args.description ?? "",
 							hosts: args.hosts ?? [],
@@ -331,12 +369,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 							format: (args.format ?? "").trim(),
 							oneTime,
 						});
-						return {
-							output: [
-								{ type: "text" as const, text: answerText(answer, args.name) },
-							],
-							...(answer.queued === true ? { control: { terminate: true } } : {}),
-						};
+						return toolResult(answer, args.name);
 					},
 				}),
 			],
