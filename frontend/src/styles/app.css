@@ -5836,6 +5836,7 @@ button.chip:hover {
 .secret-card-foot {
 	display: flex;
 	justify-content: flex-end;
+	gap: 8px;
 }
 
 .secret-cue-anchor {

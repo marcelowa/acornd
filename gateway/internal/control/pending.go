@@ -19,6 +19,7 @@ import (
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
+	"github.com/marcelowa/acornd/gateway/internal/vault"
 	"github.com/marcelowa/acornd/gateway/internal/workerpool"
 )
 
@@ -97,13 +98,20 @@ type AnsweredSecret struct {
 	ConversationID string `json:"conversationId"`
 	ToolCallID     string `json:"toolCallId"`
 	Name           string `json:"name"`
-	// Outcome is "saved" or "cancelled".
+	OneTime        bool   `json:"oneTime,omitempty"`
+	// Outcome is "saved" or "cancelled"; a removal is "removed" or "kept"; a one-time value is
+	// "active", then "used" or "unused".
 	Outcome string `json:"outcome"`
 }
 
 const (
 	outcomeSaved     = "saved"
 	outcomeCancelled = "cancelled"
+	outcomeRemoved   = "removed"
+	outcomeKept      = "kept"
+	outcomeActive    = "active"
+	outcomeUsed      = "used"
+	outcomeUnused    = "unused"
 	// answeredLimit bounds the file and every state snapshot. An older card is a plain tool
 	// block again.
 	answeredLimit = 200
@@ -225,6 +233,12 @@ func (c *Control) loadPending() {
 	c.pendingRequests = requests
 	c.pendingContinuations = continuations
 	c.answeredSecrets = document.Answered
+	// A one-time value lives in memory, so one still marked live did not survive.
+	for index := range c.answeredSecrets {
+		if c.answeredSecrets[index].Outcome == outcomeActive {
+			c.answeredSecrets[index].Outcome = outcomeUnused
+		}
+	}
 	c.pendingLoadErr = nil
 	c.pendingMu.Unlock()
 }
@@ -530,6 +544,18 @@ func (c *Control) pendingSnapshot() []PendingSecret {
 		pending = append(pending, pendingSecretOf(*c.pendingRequests[id]))
 	}
 	c.pendingMu.Unlock()
+	for index := range pending {
+		if pending[index].Action != "remove" {
+			continue
+		}
+		// Worked out now rather than stored: it depends on what is running.
+		effect := c.RemovalEffect(vault.Scope(pending[index].Scope), pending[index].Name)
+		pending[index].RestartRequired, pending[index].RestartKind = effect.RestartRequired, effect.RestartKind
+		// So does whether a global value shows through afterwards.
+		if scope, reveals, found := c.removeBacking(pending[index].Name); found && scope == pending[index].Scope {
+			pending[index].RevealsGlobal = reveals
+		}
+	}
 	return pending
 }
 
@@ -540,17 +566,26 @@ func (c *Control) answeredSnapshot() []AnsweredSecret {
 	return slices.Clone(c.answeredSecrets)
 }
 
-// rememberAnsweredLocked keeps how a card ended. Only a stored-secret request has a card, and
-// one whose tool call is unknown has no place to show the answer.
+// rememberAnsweredLocked keeps how a card ended. A request whose tool call is unknown has no
+// place to show the answer.
 func (c *Control) rememberAnsweredLocked(request pendingRequest, outcome string) {
-	if request.ToolCallID == "" || request.OneTime || actionOfRequest(request) != "request" {
+	if request.ToolCallID == "" {
 		return
+	}
+	if actionOfRequest(request) == "remove" {
+		switch outcome {
+		case outcomeCancelled:
+			outcome = outcomeKept
+		default:
+			outcome = outcomeRemoved
+		}
 	}
 	c.answeredSecrets = append(c.answeredSecrets, AnsweredSecret{
 		RequestID:      request.ID,
 		ConversationID: request.ConversationID,
 		ToolCallID:     request.ToolCallID,
 		Name:           request.Name,
+		OneTime:        request.OneTime,
 		Outcome:        outcome,
 	})
 	if extra := len(c.answeredSecrets) - answeredLimit; extra > 0 {
@@ -566,8 +601,11 @@ func (c *Control) commitPendingResolution(requestID string, continuation *pendin
 		}
 		// Only a cancellation owes no continuation.
 		outcome := outcomeSaved
-		if continuation == nil {
+		switch {
+		case continuation == nil:
 			outcome = outcomeCancelled
+		case continuation.OneTime:
+			outcome = outcomeActive
 		}
 		c.rememberAnsweredLocked(*request, outcome)
 		delete(c.pendingRequests, requestID)
@@ -580,10 +618,27 @@ func (c *Control) commitPendingResolution(requestID string, continuation *pendin
 	})
 }
 
+// finishOneTimeAnswer records on the card what became of a one-time value.
+func (c *Control) finishOneTimeAnswer(requestID, outcome string) {
+	err := c.mutatePending(func() error {
+		for index, answered := range c.answeredSecrets {
+			if answered.RequestID == requestID && answered.Outcome == outcomeActive {
+				c.answeredSecrets[index].Outcome = outcome
+				return nil
+			}
+		}
+		return errNoPendingChange
+	})
+	if err != nil {
+		workerpool.Log("workspace %s: record a one-time secret: %v", c.opts.Workspace.Name, err)
+	}
+}
+
 // cancelPendingForConversation removes every pending request and every pending continuation for
 // one conversation (or the whole workspace when conversationID is empty). A request somebody is
 // answering goes too: their commit then finds nothing, so a stopped task is not started again.
 func (c *Control) cancelPendingForConversation(conversationID, reason string) {
+	c.dropOneTime(func(grant oneTimeGrant) bool { return grant.conversationID == conversationID })
 	removed, changed, err := c.takePendingForConversation(conversationID)
 	if err != nil {
 		if !errors.Is(err, errNoPendingChange) {
@@ -788,7 +843,17 @@ func (c *Control) sendContinuations(ctx context.Context, conversationID string) 
 	if len(items) == 0 {
 		return nil, nil
 	}
-	return items, c.promptLocked(ctx, Caller{Admin: true}, nil, conversationID, continuationPrompt(items), protocol.WhenBusyFollowUp, nil)
+	ids := make([]string, 0, len(items))
+	for index, item := range items {
+		ids = append(ids, item.ID)
+		if c.oneTimeEnded(item.ID) {
+			items[index].active = false
+		}
+	}
+	c.oneTimeSending(ids)
+	submission, err := c.submitLocked(ctx, Caller{Admin: true}, nil, conversationID, continuationPrompt(items), protocol.WhenBusyFollowUp, nil)
+	c.oneTimeSent(ids, submission)
+	return items, err
 }
 
 func (c *Control) continuationConversations() []string {
@@ -877,7 +942,7 @@ func continuationDetail(item pendingContinuation) (detail, tail string) {
 		if item.active {
 			return oneTimeActiveDetail(item), ""
 		}
-		return fmt.Sprintf("the one-time value %s is no longer available because it is not stored and the gateway restarted. Ask for it again if you still need it.", item.Name), ""
+		return fmt.Sprintf("the one-time value %s is no longer available because it is not stored and was dropped before it could be used: the gateway restarted, the workspace closed or the worker stopped. Ask for it again if you still need it.", item.Name), ""
 	}
 	detail = fmt.Sprintf("the secret %s is now available to commands in the sandbox.", item.Name)
 	return detail, fmt.Sprintf("Use the environment variable %s.", item.Name)

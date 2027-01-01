@@ -11,6 +11,7 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/control"
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
+	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
 /*
@@ -309,12 +310,29 @@ func workspaceRemove(argv []string) {
 			return fmt.Errorf("%s is somebody's own room and cannot be forgotten", record.Name)
 		}
 		registry.Workspaces = withoutWorkspace(registry.Workspaces, record.Name)
-		return nil
+		// Before the record goes: a failure here leaves a forget that can be run again.
+		return forgetSecrets(dir, record, registry.Workspaces)
 	})
 	if err != nil {
 		log.Fatalf("acornd: %v", err)
 	}
 	fmt.Printf("forgot %s (its folder and history are untouched)\n", record.Name)
+}
+
+// forgetSecrets deletes the workspace's own stored secrets, unless a remaining workspace uses
+// the same folder.
+func forgetSecrets(dataDir string, removed control.Workspace, remaining []control.Workspace) error {
+	for _, other := range remaining {
+		if other.Path == removed.Path {
+			return nil
+		}
+	}
+	store, err := vault.Open(layout.Secrets(dataDir))
+	if err != nil {
+		return err
+	}
+	_, err = store.DeleteWorkspace(removed.Path)
+	return err
 }
 
 // purgeUsage is the one command in this file that deletes anything, and it says so before it does.
@@ -349,6 +367,9 @@ func workspacePurge(argv []string) {
 	if !yes {
 		fmt.Println("nothing was deleted: run it again with --yes")
 		os.Exit(1)
+	}
+	if err := forgetSecrets(dir, workspace, withoutWorkspace(file.Workspaces, workspace.Name)); err != nil {
+		log.Fatalf("acornd: %v", err)
 	}
 	if err := purgeWorkspace(registry, workspace.Name, folder, state); err != nil {
 		log.Fatalf("acornd: %v", err)

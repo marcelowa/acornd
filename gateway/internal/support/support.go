@@ -41,6 +41,8 @@ type Options struct {
 	// Secrets are the values the vault would deliver here. They are replaced before anything
 	// is written. The caller reads them; this package never opens the vault.
 	Secrets []string
+	// Ephemeral are one-time values alive right now. They are replaced whatever their length.
+	Ephemeral []string
 	// ProcRoot and CgroupRoot are /proc and /sys/fs/cgroup in the product. They are fields so a
 	// test can describe a machine without being it.
 	ProcRoot   string
@@ -128,7 +130,7 @@ func Collect(opts Options) (*Bundle, error) {
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
-	red := NewRedactor(opts.Secrets, home)
+	red := NewRedactor(opts.Secrets, home, opts.Ephemeral...)
 	b := &Bundle{Workspace: opts.Workspace, Created: opts.Now, tailBytes: opts.LogTail, Warnings: append([]string(nil), opts.Warnings...)}
 	add := func(name string, data []byte) {
 		if len(data) > maxFile && !strings.HasSuffix(name, ".log") {

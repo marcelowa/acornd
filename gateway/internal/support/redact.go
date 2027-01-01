@@ -23,7 +23,7 @@ type redaction struct {
 	repl string
 }
 
-func NewRedactor(values []string, home string) *Redactor {
+func NewRedactor(values []string, home string, exact ...string) *Redactor {
 	seen := map[string]bool{}
 	unique := make([]string, 0, len(values))
 	for _, value := range values {
@@ -35,6 +35,13 @@ func NewRedactor(values []string, home string) *Redactor {
 		}
 		seen[value] = true
 		unique = append(unique, value)
+	}
+	// A one-time value is redacted however short it is: it was never checked for length.
+	for _, value := range exact {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			unique = append(unique, value)
+		}
 	}
 	sort.Slice(unique, func(i, j int) bool { return len(unique[i]) > len(unique[j]) })
 	return &Redactor{

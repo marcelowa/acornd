@@ -43,6 +43,7 @@ import type {
 	RunsAnswer,
 	SecretsAnswer,
 	SecretAnswerInput,
+	SecretRemoveInput,
 	SecretMeta,
 	SessionDevice,
 	SessionDevicesAnswer,
@@ -3330,7 +3331,7 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 			workspace: string,
 			conversation: string,
 			requestId: string,
-			input: SecretAnswerInput,
+			input: SecretAnswerInput | SecretRemoveInput,
 		): Promise<{ restartRequired?: boolean }> {
 			record("answer_secret_request", { workspace, conversation, requestId, input });
 			const error = config.secretErrors.answer;

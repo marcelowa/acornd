@@ -7,6 +7,7 @@ import {
 	scrollIntoViewTestId,
 	secretsMultiLocationFixture,
 	secretsOverriddenFixture,
+	secretsRestartFixture,
 	secretsSingleSecretFixture,
 	secretsStory,
 	waitForCondition,
@@ -199,6 +200,17 @@ export const SecretsDeleteConfirmation: Story = {
 		await clickTestId("secret-delete-GITHUB_TOKEN");
 		await waitForTestId("secret-delete-confirm-GITHUB_TOKEN");
 		await waitForText("Forget GITHUB_TOKEN?");
+	},
+};
+
+export const SecretsForgetRestart: Story = {
+	name: "Secrets: Delete confirmation — restart required, worker will restart",
+	parameters: secretsStory({ slice8: { secrets: secretsRestartFixture } }),
+	play: async () => {
+		await clickTestId("secret-delete-NPM_TOKEN");
+		await waitForTestId("secret-delete-confirm-NPM_TOKEN");
+		await waitForText("worker will restart");
+		await scrollIntoViewTestId("secret-delete-confirm-NPM_TOKEN");
 	},
 };
 

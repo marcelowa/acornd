@@ -71,6 +71,7 @@ func (c *Control) supportOptions() support.Options {
 		Version:       update.BuildVersion,
 		State:         state,
 	}
+	options.Ephemeral = c.oneTimeValues()
 	if vaultStore != nil {
 		entries, err := vaultStore.Resolve(workspace.Path)
 		if err != nil {

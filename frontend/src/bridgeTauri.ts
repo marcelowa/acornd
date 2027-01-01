@@ -40,6 +40,7 @@ import type {
 	RunsAnswer,
 	SecretsAnswer,
 	SecretAnswerInput,
+	SecretRemoveInput,
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
@@ -999,7 +1000,7 @@ export function createTauriBridge(): AppBridge {
 			workspace: string,
 			conversation: string,
 			requestId: string,
-			input: SecretAnswerInput,
+			input: SecretAnswerInput | SecretRemoveInput,
 		): Promise<SecretAnswerResult> {
 			const raw = await tauriInvoke<unknown>("answer_secret_request", {
 				workspace,

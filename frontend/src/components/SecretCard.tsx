@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
-import type { SecretAnswerInput } from "../bridge";
+import type { SecretAnswerInput, SecretRemoveInput } from "../bridge";
+import { restartLabel } from "../lib/restartLabel";
+import type { AnsweredSecret } from "../pendingSecrets";
 import type { WireSecretEvent } from "../wire";
 import { Button, Dot, Tag } from "./primitives";
 import { SecretInput } from "./SecretInput";
@@ -8,7 +10,7 @@ export interface SecretCardActions {
 	substitutes?: boolean | undefined;
 	/** Only the install's admin may save a secret for every workspace. */
 	admin?: boolean | undefined;
-	onAnswer: (requestId: string, input: SecretAnswerInput) => Promise<void>;
+	onAnswer: (requestId: string, input: SecretAnswerInput | SecretRemoveInput) => Promise<void>;
 	onCancel: (requestId: string) => Promise<void>;
 	/**
 	 * Typed, unsaved values by request id. In memory only, so a card that is taken off screen (the
@@ -31,26 +33,141 @@ const noFill = {
 	"data-form-type": "other",
 } as const;
 
+const OUTCOMES: Record<AnsweredSecret["outcome"], string> = {
+	saved: "Saved",
+	cancelled: "Cancelled",
+	active: "Active",
+	used: "Used",
+	unused: "Not used",
+	removed: "Removed",
+	kept: "Kept",
+};
+
+const IDLE: readonly AnsweredSecret["outcome"][] = ["cancelled", "unused", "kept"];
+
 /** What stays of an answered request. */
 export function SecretAnswered({
 	name,
 	outcome,
+	oneTime = false,
 }: {
 	name: string;
-	outcome: "saved" | "cancelled";
+	outcome: AnsweredSecret["outcome"];
+	oneTime?: boolean | undefined;
 }) {
 	return (
 		<div className="tool secret-card" data-testid="secret-answered" dir="ltr">
 			<div className="tool-head">
-				<Dot tone={outcome === "saved" ? "ok" : "idle"} />
+				<Dot tone={IDLE.includes(outcome) ? "idle" : "ok"} />
 				<span className="cmd">secret</span>
 				<span className="args">{name}</span>
 				<span className="spacer" />
-				<span className="secret-card-outcome">
-					{outcome === "saved" ? "Saved" : "Cancelled"}
-				</span>
+				{oneTime ? <Tag>one-time</Tag> : null}
+				<span className="secret-card-outcome">{OUTCOMES[outcome]}</span>
 			</div>
 		</div>
+	);
+}
+
+/** The request's card: a value to type, or a removal to confirm. */
+export function SecretCard(props: SecretCardActions & { request: WireSecretEvent }) {
+	return props.request.action === "remove" ? (
+		<SecretRemoveCard {...props} />
+	) : (
+		<SecretSetCard {...props} />
+	);
+}
+
+/**
+ * The agent asked to remove a stored secret. Nothing is deleted until a person presses Remove
+ * here.
+ */
+function SecretRemoveCard({
+	request,
+	admin = true,
+	onAnswer,
+	onCancel,
+}: SecretCardActions & { request: WireSecretEvent }) {
+	const name = request.name ?? "a secret";
+	const global = request.scope === "global";
+	const reveals = request.revealsGlobal === true;
+	const blocked = global && !admin;
+	const restart = request.restartKind;
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<string | undefined>(undefined);
+
+	const run = async (action: () => Promise<void>): Promise<void> => {
+		if (busy) return;
+		setBusy(true);
+		setFailure(undefined);
+		try {
+			await action();
+		} catch (error) {
+			setFailure(error instanceof Error ? error.message : String(error));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<section
+			className={`tool live secret-card${name.length > 24 ? " long-name" : ""}`}
+			data-testid="secret-remove-card"
+			data-secret-request={request.requestId}
+			aria-label={`Remove ${name}?`}
+			dir="ltr"
+		>
+			<div className="tool-head">
+				<Dot tone="warn" />
+				<span className="cmd">secret</span>
+				<span className="args">{name}</span>
+				<span className="spacer" />
+				{restart === undefined ? null : <Tag tone="warn">restart required</Tag>}
+			</div>
+			<div className="secret-card-body">
+				<span className="secret-card-text">Remove {name}?</span>
+				<p className="secret-note">
+					{global
+						? "Global value · every workspace"
+						: reveals
+							? "This workspace's value · the global value will apply here again"
+							: "This workspace's value"}
+				</p>
+				{reveals ? null : (
+					<p className="secret-error">Commands will lose access to this secret.</p>
+				)}
+				{restart === undefined ? null : (
+					<p className="secret-note">{restartLabel(restart)}</p>
+				)}
+				{blocked ? (
+					<p className="secret-note">Only the admin can remove a global secret.</p>
+				) : null}
+				{failure === undefined ? null : (
+					<p className="secret-error" role="alert">
+						{failure}
+					</p>
+				)}
+				<div className="secret-card-foot">
+					<Button
+						type="button"
+						disabled={busy}
+						onClick={() => void run(() => onCancel(request.requestId))}
+					>
+						Keep
+					</Button>
+					<Button
+						type="button"
+						className="danger-outline"
+						disabled={busy || blocked}
+						onClick={() =>
+							void run(() => onAnswer(request.requestId, { action: "remove" }))
+						}
+					>
+						Remove
+					</Button>
+				</div>
+			</div>
+		</section>
 	);
 }
 
@@ -59,7 +176,7 @@ export function SecretAnswered({
  * only place the value is typed: it posts to the gateway, which writes the vault. A value typed
  * into the composer instead would be in the transcript.
  */
-export function SecretCard({
+function SecretSetCard({
 	request,
 	substitutes = false,
 	admin = true,
@@ -70,6 +187,8 @@ export function SecretCard({
 	const id = useId();
 	const name = request.name ?? "a secret";
 	const existing = request.existing === true;
+	// Never stored, so it has no scope to choose.
+	const oneTime = request.oneTime === true;
 	const defaultPlaceholder = `$ACORND_${request.name ?? "NAME"}`;
 	const [description, setDescription] = useState(request.description ?? "");
 	const [value, setValue] = useState(() => typed?.get(request.requestId) ?? "");
@@ -116,7 +235,10 @@ export function SecretCard({
 				description: description.trim(),
 				hosts: hostList,
 				scope,
-				substitution,
+				// Without the proxy nobody sees the locations, so a suggestion is not saved.
+				substitution: substitutes
+					? substitution
+					: { headers: true, query: false, body: false },
 				...(substitutes ? { placeholder, format: format.trim() } : {}),
 			});
 		} catch (error) {
@@ -139,6 +261,7 @@ export function SecretCard({
 			data-testid="secret-request-card"
 			data-secret-request={request.requestId}
 			aria-label={`Set ${name}`}
+			data-one-time={oneTime ? "true" : undefined}
 			dir="ltr"
 			noValidate
 			onSubmit={(event) => {
@@ -151,6 +274,7 @@ export function SecretCard({
 				<span className="cmd">secret</span>
 				<span className="args">{name}</span>
 				<span className="spacer" />
+				{oneTime ? <Tag tone="warn">one-time</Tag> : null}
 				<Tag tone="warn">Needs a secret</Tag>
 			</div>
 			<div className="secret-card-body">
@@ -169,7 +293,13 @@ export function SecretCard({
 							}}
 						/>
 						<Button type="submit" variant="primary" disabled={!valid || saving}>
-							{saving ? "Saving…" : "Save secret"}
+							{oneTime
+								? saving
+									? "Sending…"
+									: "Use once"
+								: saving
+									? "Saving…"
+									: "Save secret"}
 						</Button>
 					</div>
 				</div>
@@ -230,29 +360,33 @@ export function SecretCard({
 						<p className="secret-note">Commands can read this value.</p>
 					</div>
 				)}
-				<div className="secret-field">
-					<span className="secret-label">where</span>
-					{admin ? (
-						<div className="secret-scope" role="group" aria-label="Secret scope">
-							{(["workspace", "global"] as const).map((option) => (
-								<button
-									type="button"
-									key={option}
-									className={`btn btn-sm${scope === option ? " on" : ""}`}
-									aria-pressed={scope === option}
-									onClick={() => setScope(option)}
-								>
-									{option === "workspace" ? "This workspace" : "Every workspace"}
-								</button>
-							))}
-						</div>
-					) : (
-						<span className="secret-card-text">This workspace</span>
-					)}
-					{scope === "global" ? (
-						<p className="secret-note">Every workspace will be able to use it.</p>
-					) : null}
-				</div>
+				{oneTime ? null : (
+					<div className="secret-field">
+						<span className="secret-label">where</span>
+						{admin ? (
+							<div className="secret-scope" role="group" aria-label="Secret scope">
+								{(["workspace", "global"] as const).map((option) => (
+									<button
+										type="button"
+										key={option}
+										className={`btn btn-sm${scope === option ? " on" : ""}`}
+										aria-pressed={scope === option}
+										onClick={() => setScope(option)}
+									>
+										{option === "workspace"
+											? "This workspace"
+											: "Every workspace"}
+									</button>
+								))}
+							</div>
+						) : (
+							<span className="secret-card-text">This workspace</span>
+						)}
+						{scope === "global" ? (
+							<p className="secret-note">Every workspace will be able to use it.</p>
+						) : null}
+					</div>
+				)}
 				{substitutes ? (
 					<details
 						className="secret-card-options"

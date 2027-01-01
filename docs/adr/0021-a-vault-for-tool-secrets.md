@@ -372,8 +372,7 @@ before. A new control test, `TestWireFixturesNeverCarryDeferredSecretFields`, gr
 fixture for `expiresAt`, `ttl` and a task field, so a later change cannot reintroduce one without a
 test noticing (`feat: add the secret-lifecycle wire fields for issue #155`).
 
-Until something can deliver a one-time value, control refuses a one-time ask and stores nothing:
-a card for it would end with the value in the vault. A conversation that asks again for a name it
+A conversation that asks again for a name it
 is already waiting on keeps one card.
 
 **Built since:** the durable queue that persists a request before the tool is told to stop, and the
@@ -386,8 +385,35 @@ once answered or cancelled, keeps the id, name and outcome (never the value) in 
 newest 200, so the card stays one line. A dialog was the alternative: it covered the conversation
 the person needed to read and blocked the message box.
 
-**Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
-the approved-remove flow.
+**Built after that:** one-time delivery. The answer adds a single-use grant to the running proxy,
+in memory only. It is tied to the run that receives the continuation and dropped unused when that
+run ends, so an unused value does not stay usable by later commands. The card's record moves from
+`active` to `used` or `unused`.
+
+## Amendment — 2027-01-01: removal needs a person, and cleanup
+
+**Removal.** The `secret` tool's `remove` action only queues a request. Nothing is deleted until
+a person presses `Remove` on the card; `Keep`, Stop, hide, a restart or an unanswered card delete
+nothing, and nothing removes a secret on its own. The request records the entry it names: the
+workspace's own value, or else the global one. The answer deletes exactly that entry; if it is
+already gone, nothing else is touched and the request closes as removed, so a card cannot be left
+with only `Keep` to press. A global entry is the admin's to remove. The
+continuation says the secret was removed, or that the global value now applies.
+
+**Restart reporting.** `restartKind` is `worker`, `sandbox` or `worker-sandbox`, replacing the
+two-value rule above. `worker-sandbox` is a proxy engine starting or stopping its listener, which
+changes the sandbox's arguments; a changed name or placeholder under a running listener is
+`worker`; a microsandbox name change is `sandbox`; an environment engine is `worker`. The removal
+card and the workspace's secrets list say this before the delete, from a projection that changes
+nothing.
+
+**Cleanup.** Forgetting or purging a workspace deletes its own vault entries, unless another
+workspace uses the same folder. Global entries stay. A running gateway compares each running
+workspace's effective entries every 5 seconds and applies an edit it did not make, such as one
+from `acornd secrets`.
+
+**Without a secrets proxy** the card shows no substitution locations, so it saves `headers` only,
+whatever the agent suggested.
 
 ## Amendment — 2026-12-31: the default placeholder is `$ACORND_<NAME>`
 
@@ -429,3 +455,8 @@ gateway writes the vault later it drops the marker; a later upgrade runs the ide
 again. The script bridge also closes the gap where `msb modify --secret` always creates
 `$MSB_<NAME>`: after the CLI adds a new secret to an existing sandbox, the bridge sets its desired
 placeholder; adding or changing a placeholder without that path is still refused.
+
+**One-time values, after review.** A grant is checked and installed in one step, so two answers
+cannot take one name or placeholder. It is refused while the sandbox still owes the restart that
+would let it reach the proxy. A stored secret that takes a live value's name or placeholder ends
+it unused. Spent and dropped values stay in memory, only so a support bundle can redact them.

@@ -19,11 +19,15 @@ import {
 	asked,
 	askedLong,
 	askedLongAgo,
+	askedOnce,
+	askedRemoval,
 	askedTwice,
 	github,
 	long,
 	npm,
 	openSecretRequest,
+	otp,
+	removeGithub,
 	revealCard,
 	scrollPast,
 	secretFixture,
@@ -269,6 +273,113 @@ export const SecretRequestAnsweredCancelled: Story = {
 	play: async () => {
 		await shownCard("secret-answered");
 	},
+};
+
+export const SecretRequestOneTime: Story = {
+	name: "Secret request: One-time — no scope, Use once",
+	parameters: state(transcriptFixture(askedOnce, { waiting: [otp] })),
+	play: reveal,
+};
+
+const NO_PROXY_REFUSAL =
+	"The workspace no longer has a running secrets proxy, so the one-time value was not applied. The request is still waiting; cancel it or try again.";
+
+export const SecretRequestOneTimeRefused: Story = {
+	name: "Secret request: One-time — refused, value kept",
+	parameters: state(transcriptFixture(askedOnce, { waiting: [otp], error: NO_PROXY_REFUSAL })),
+	play: async () => {
+		await reveal();
+		await fillTestId("secret-request-value", "493021");
+		await clickDialogButton("secret-request-card", "Use once");
+		await waitForDialogText("secret-request-card", NO_PROXY_REFUSAL);
+	},
+};
+
+function ended(outcome: "active" | "used" | "unused") {
+	return state(
+		transcriptFixture(answeredTurns("saved", otp), {
+			answered: [{ ...otp, outcome }],
+		}),
+	);
+}
+
+async function showAnswered(): Promise<void> {
+	await shownCard("secret-answered");
+}
+
+export const SecretRequestOneTimeActive: Story = {
+	name: "Secret request: One-time — Active, one line",
+	parameters: ended("active"),
+	play: showAnswered,
+};
+
+export const SecretRequestOneTimeUsed: Story = {
+	name: "Secret request: One-time — Used, one line",
+	parameters: ended("used"),
+	play: showAnswered,
+};
+
+export const SecretRequestOneTimeUnused: Story = {
+	name: "Secret request: One-time — Not used, one line",
+	parameters: ended("unused"),
+	play: showAnswered,
+};
+
+function removal(overrides: Partial<typeof removeGithub> = {}, admin = true) {
+	const request = { ...removeGithub, ...overrides };
+	return state(transcriptFixture(askedRemoval(request), { waiting: [request], admin }));
+}
+
+async function revealRemoval(): Promise<void> {
+	revealCard(await shownCard("secret-remove-card"));
+}
+
+export const SecretRequestRemove: Story = {
+	name: "Secret request: Remove — Keep or Remove, worker and sandbox will restart",
+	parameters: removal(),
+	play: revealRemoval,
+};
+
+export const SecretRequestRemoveRevealsGlobal: Story = {
+	name: "Secret request: Remove — the global value applies again",
+	parameters: removal({ revealsGlobal: true, restartKind: undefined }),
+	play: revealRemoval,
+};
+
+export const SecretRequestRemoveNotAdmin: Story = {
+	name: "Secret request: Remove global — not an admin, Remove disabled",
+	parameters: removal({ scope: "global", restartKind: "worker" }, false),
+	play: revealRemoval,
+};
+
+const GONE_REFUSAL = "GITHUB_TOKEN is no longer stored, so nothing was removed";
+
+export const SecretRequestRemoveRefused: Story = {
+	name: "Secret request: Remove — refused, card kept",
+	parameters: state(
+		transcriptFixture(askedRemoval(), { waiting: [removeGithub], error: GONE_REFUSAL }),
+	),
+	play: async () => {
+		await revealRemoval();
+		await clickDialogButton("secret-remove-card", "Remove");
+		await waitForDialogText("secret-remove-card", GONE_REFUSAL);
+	},
+};
+
+function removalEnded(outcome: "removed" | "kept") {
+	return state(transcriptFixture(askedRemoval(), { answered: [{ ...removeGithub, outcome }] }));
+}
+
+export const SecretRequestRemoved: Story = {
+	name: "Secret request: Answered — Removed, one line",
+	parameters: removalEnded("removed"),
+	play: showAnswered,
+};
+
+export const SecretRequestKept: Story = {
+	name: "Secret request: Answered — Kept, one line",
+	parameters: removalEnded("kept"),
+	play: showAnswered,
 };
 
 export const SecretRequestKeyboard: Story = {

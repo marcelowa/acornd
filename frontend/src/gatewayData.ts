@@ -6,6 +6,7 @@ import type {
 	GatewayEvent,
 	ProviderInfo,
 	SecretAnswerInput,
+	SecretRemoveInput,
 	SlashCommand,
 	WorkspaceEngineInfo,
 } from "./bridge";
@@ -45,7 +46,6 @@ import {
 import { runFinishedNotice, queuedSecretIds } from "./notifications";
 import {
 	type AnsweredSecret,
-	answerableSecret,
 	answeredFrom,
 	applySecretEvent,
 	mergeAnsweredSecrets,
@@ -1455,7 +1455,7 @@ export interface GatewayConsoleData {
 	updateSummary?: UpdateSummaryView | undefined;
 	attachFiles(files: File[]): void;
 	removeAttachment(key: string): void;
-	answerSecret(requestId: string, input: SecretAnswerInput): Promise<void>;
+	answerSecret(requestId: string, input: SecretAnswerInput | SecretRemoveInput): Promise<void>;
 	cancelSecret(requestId: string): Promise<void>;
 	cancelQueued(submissionId: string): Promise<boolean>;
 	selectWorkspace(name: string): void;
@@ -3547,7 +3547,7 @@ export function useGatewayConsoleData(
 	);
 
 	const answerSecret = useCallback(
-		async (requestId: string, input: SecretAnswerInput): Promise<void> => {
+		async (requestId: string, input: SecretAnswerInput | SecretRemoveInput): Promise<void> => {
 			await desktopBridge().answerSecretRequest(
 				workspaceNameRef.current,
 				secretTarget(requestId),
@@ -3572,10 +3572,7 @@ export function useGatewayConsoleData(
 	);
 
 	const secretRequests = useMemo(
-		() =>
-			pendingSecrets.filter(
-				(item) => item.conversationId === selectedConversationId && answerableSecret(item),
-			),
+		() => pendingSecrets.filter((item) => item.conversationId === selectedConversationId),
 		[pendingSecrets, selectedConversationId],
 	);
 	const answeredSecrets = useMemo(

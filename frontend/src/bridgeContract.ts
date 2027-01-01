@@ -278,6 +278,11 @@ export interface SecretAnswerInput {
 	format?: string | undefined;
 }
 
+/** Confirms the removal card: the entry is the one the request names, so nothing else travels. */
+export interface SecretRemoveInput {
+	action: "remove";
+}
+
 export interface SecretAnswerResult {
 	restartRequired?: boolean | undefined;
 	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
@@ -388,6 +393,8 @@ export interface SecretMeta {
 	overrides?: boolean | undefined;
 	overridden?: boolean | undefined;
 	source?: string | undefined;
+	/** What forgetting this entry would restart; absent when nothing would. */
+	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
 }
 
 export interface SecretsAnswer {
@@ -800,7 +807,7 @@ export interface AppBridge {
 		workspace: string,
 		conversation: string,
 		requestId: string,
-		input: SecretAnswerInput,
+		input: SecretAnswerInput | SecretRemoveInput,
 	): Promise<SecretAnswerResult>;
 	cancelSecretRequest(workspace: string, conversation: string, requestId: string): Promise<void>;
 	setConversationAgent(

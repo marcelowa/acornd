@@ -117,25 +117,42 @@ func (c *Control) promptLocked(
 	when protocol.WhenBusy,
 	attachments []string,
 ) error {
+	_, err := c.submitLocked(ctx, caller, author, conversationID, text, when, attachments)
+	return err
+}
+
+// submitLocked is promptLocked for a caller that follows the run: it answers the submission the
+// worker made of the words, empty when a command handled them itself.
+func (c *Control) submitLocked(
+	ctx context.Context,
+	caller Caller,
+	author *protocol.Author,
+	conversationID, text string,
+	when protocol.WhenBusy,
+	attachments []string,
+) (string, error) {
 	// Files may ride alone: a screenshot with no words is still a message.
 	if strings.TrimSpace(text) == "" && len(attachments) == 0 {
-		return errors.New("empty message")
+		return "", errors.New("empty message")
 	}
 	// A conversation about to run must be configured first: pinning writes a binding without
 	// opening it, and a worker that was never told has no model to run the turn with.
 	if err := c.ensureConversation(ctx, conversationID); err != nil {
-		return err
+		return "", err
 	}
 	// A message that opens with a slash may be a command.
 	if strings.HasPrefix(strings.TrimSpace(text), "/") {
 		expanded, acted, err := c.expandCommand(ctx, caller, author, conversationID, text)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if acted {
-			return nil
+			return "", nil
 		}
 		text = expanded
+	}
+	var accepted struct {
+		SubmissionID string `json:"submissionId"`
 	}
 	if err := c.worker.CallInto(ctx, protocol.Command{
 		Type:           "prompt",
@@ -144,8 +161,8 @@ func (c *Control) promptLocked(
 		WhenBusy:       when,
 		Attachments:    attachments,
 		Author:         author,
-	}, nil); err != nil {
-		return err
+	}, &accepted); err != nil {
+		return "", err
 	}
 	c.mu.Lock()
 	c.promptedAt[conversationID] = time.Now().UnixMilli()
@@ -158,7 +175,7 @@ func (c *Control) promptLocked(
 	// next poll: without this a second tab keeps a stale rail for up to three seconds
 	// behind the click. Like every other mutation here, the prompt announces.
 	c.publish(protocol.Frame{Type: "state"})
-	return nil
+	return accepted.SubmissionID, nil
 }
 
 // Abort stops everything running in one conversation and names nobody. It is what a drain does at shutdown, which is
@@ -366,6 +383,7 @@ func (c *Control) onFrame(frame protocol.Frame) {
 	// stamp: the run is over because the worker said so, and the busy sign should come
 	// down with the answer rather than lingering for the rest of the ten seconds.
 	if frame.Type == "submission" {
+		c.oneTimeSettled(frame.ConversationID, frame.SubmissionID)
 		c.mu.Lock()
 		delete(c.promptedAt, frame.ConversationID)
 		c.mu.Unlock()

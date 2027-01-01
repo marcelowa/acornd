@@ -130,7 +130,7 @@ func TestStopAndHideDropQueuedSecretRequests(t *testing.T) {
 	}
 }
 
-// One-time values cannot be delivered yet, so the tool is told why and nothing is queued.
+// An engine that cannot deliver a one-time value says so and queues nothing.
 func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
@@ -142,10 +142,62 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	root := c.waitForConversation("personal")
 	c.prompt("personal", root, "ask for a one-time code")
 	view := c.waitForText("personal", root, "the one-time request finished")
-	if result := view.lastToolResult(); !strings.Contains(result, "one-time secrets are not supported yet") {
+	if result := view.lastToolResult(); !strings.Contains(result, "One-time values ") {
 		t.Errorf("the tool should say why:\n%s", result)
 	}
 	if pending := c.pendingSecrets("personal"); len(pending) != 0 {
 		t.Errorf("a refused request was queued: %+v", pending)
+	}
+}
+
+// The agent asks to remove a secret. Nothing is deleted until a person confirms; then the
+// restart the list announced is reported, the next turn is told the secret is gone, and the list shows it.
+func TestAnApprovedRemovalDeletesTheSecretAndSaysSo(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	s := start(t, withScript(
+		scriptRule{Match: "remove the old token", Tools: []scriptTool{{Name: "secret", Args: map[string]any{
+			"action": "remove", "name": "OLD_TOKEN",
+		}}}},
+		scriptRule{Match: "Automatic continuation", Reply: "carried on without it"},
+	))
+	c := s.client()
+	root := c.waitForConversation("personal")
+	status, body := c.do(http.MethodPost, "/api/workspaces/personal/secrets", map[string]any{
+		"name": "OLD_TOKEN", "description": "an old token", "value": "old-token-value",
+		"hosts": []string{"api.example.com"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("store the secret: %d %s", status, body)
+	}
+	c.prompt("personal", root, "remove the old token")
+	c.waitForText("personal", root, "Queued the request to remove OLD_TOKEN")
+	c.waitIdle("personal", root, 30*time.Second)
+	pending := c.pendingSecrets("personal")
+	var listed vaultWorkspace
+	c.get("/api/workspaces/personal/secrets", &listed)
+	if len(pending) != 1 || len(listed.Own) != 1 {
+		t.Fatalf("pending = %+v, stored = %+v: asking must not delete", pending, listed.Own)
+	}
+
+	// What forgetting it restarts depends on the engine here: nothing where none can run.
+	var announced struct {
+		Own []struct {
+			RestartKind string `json:"restartKind"`
+		} `json:"own"`
+	}
+	c.get("/api/workspaces/personal/secrets", &announced)
+	status, body = c.do(http.MethodPost, secretAnswerPath(root, pending[0].RequestID), map[string]any{"action": "remove"})
+	restarts := strings.Contains(string(body), `"restartRequired":true`)
+	if status != http.StatusOK || restarts != (announced.Own[0].RestartKind != "") {
+		t.Fatalf("confirm the removal: %d %s", status, body)
+	}
+	view := c.waitForText("personal", root, "carried on without it")
+	if !strings.Contains(view.all(), "the secret OLD_TOKEN was removed") {
+		t.Errorf("the continuation should say it was removed:\n%s", view.all())
+	}
+	c.get("/api/workspaces/personal/secrets", &listed)
+	if len(listed.Own) != 0 {
+		t.Errorf("still stored: %+v", listed.Own)
 	}
 }

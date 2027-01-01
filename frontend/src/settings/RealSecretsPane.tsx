@@ -4,6 +4,7 @@ import type { SecretMeta, SecretWrite } from "../bridge";
 import { Button, Tag } from "../components/primitives";
 import { SecretInput } from "../components/SecretInput";
 import { copyText } from "../lib/clipboard";
+import { restartLabel } from "../lib/restartLabel";
 import {
 	normaliseSecretNameInput,
 	secretCount,
@@ -137,6 +138,14 @@ export function RealSecretsPane({
 			return (
 				<div className="row secret-actions" style={{ gap: 5, flexWrap: "wrap" }}>
 					<span style={{ color: "var(--err)", fontSize: 12 }}>Forget {secret.name}?</span>
+					{secret.restartKind === undefined ? null : (
+						<>
+							<Tag tone="warn">restart required</Tag>
+							<span className="dim" style={{ fontSize: 11 }}>
+								{restartLabel(secret.restartKind)}
+							</span>
+						</>
+					)}
 					<Button
 						className="btn-sm"
 						disabled={busy !== null}

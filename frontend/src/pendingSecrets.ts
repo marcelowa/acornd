@@ -6,8 +6,23 @@ export interface AnsweredSecret {
 	conversationId: string;
 	toolCallId: string;
 	name: string;
-	outcome: "saved" | "cancelled";
+	oneTime?: boolean | undefined;
+	/**
+	 * A removal is "removed" or "kept". A one-time value is not saved: it is "active", then
+	 * "used" or "unused".
+	 */
+	outcome: "saved" | "cancelled" | "active" | "used" | "unused" | "removed" | "kept";
 }
+
+const OUTCOMES: readonly unknown[] = [
+	"saved",
+	"cancelled",
+	"active",
+	"used",
+	"unused",
+	"removed",
+	"kept",
+];
 
 /** Read `State.answeredSecrets`. */
 export function parseAnsweredSecrets(raw: unknown): AnsweredSecret[] {
@@ -18,19 +33,25 @@ export function parseAnsweredSecrets(raw: unknown): AnsweredSecret[] {
 		return (
 			["requestId", "conversationId", "toolCallId", "name"].every(
 				(key) => typeof record[key] === "string",
-			) &&
-			(record.outcome === "saved" || record.outcome === "cancelled")
+			) && OUTCOMES.includes(record.outcome)
 		);
 	});
 }
 
-/** Add closed requests to the known ones. An outcome never changes, so nothing is dropped. */
+/**
+ * Add closed requests to the known ones. Only a live one-time value moves on, from "active" to
+ * how it ended; a late "active" never takes that back.
+ */
 export function mergeAnsweredSecrets(
 	current: readonly AnsweredSecret[],
 	incoming: readonly AnsweredSecret[],
 ): AnsweredSecret[] {
-	const known = new Set(current.map((item) => item.requestId));
-	return [...current, ...incoming.filter((item) => !known.has(item.requestId))];
+	const next = new Map(current.map((item) => [item.requestId, item]));
+	for (const item of incoming) {
+		const known = next.get(item.requestId);
+		if (known === undefined || known.outcome === "active") next.set(item.requestId, item);
+	}
+	return [...next.values()];
 }
 
 /**
@@ -39,7 +60,7 @@ export function mergeAnsweredSecrets(
  */
 export function answeredFrom(
 	request: WireSecretEvent | undefined,
-	outcome: AnsweredSecret["outcome"],
+	outcome: "saved" | "cancelled",
 ): AnsweredSecret[] {
 	const { requestId, conversationId, toolCallId, name } = request ?? {};
 	if (
@@ -47,12 +68,22 @@ export function answeredFrom(
 		requestId === undefined ||
 		conversationId === undefined ||
 		toolCallId === undefined ||
-		name === undefined ||
-		!answerableSecret(request)
+		name === undefined
 	) {
 		return [];
 	}
-	return [{ requestId, conversationId, toolCallId, name, outcome }];
+	const closed = { requestId, conversationId, toolCallId, name };
+	if (request.action === "remove") {
+		return [{ ...closed, outcome: outcome === "saved" ? "removed" : "kept" }];
+	}
+	if (request.oneTime !== true) return [{ ...closed, outcome }];
+	return [
+		{
+			...closed,
+			oneTime: true,
+			outcome: outcome === "saved" ? "active" : outcome,
+		},
+	];
 }
 
 /** Read `State.pending`: the durable requests of one workspace, each shaped like its request event. */
@@ -98,12 +129,4 @@ export function applySecretEvent(
 	return current.some((item) => item.requestId === event.requestId)
 		? current.map((item) => (item.requestId === event.requestId ? event : item))
 		: [...current, event];
-}
-
-/**
- * Whether the card can answer a request. A one-time or remove request must not: saving through
- * the stored-secret card would write a value to the vault.
- */
-export function answerableSecret(item: WireSecretEvent): boolean {
-	return item.action !== "remove" && item.oneTime !== true;
 }

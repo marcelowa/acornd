@@ -242,6 +242,8 @@ func appliedFingerprint(delivered []sandbox.Secret) string {
 // proxy that is already listening is given the new grants instead of a second listener, which is
 // what makes a rotation live rather than a restart.
 func (c *Control) startSecretsProxy(delivery sandbox.Delivery, delivered []sandbox.Secret) (*secretsproxy.Proxy, error) {
+	c.proxyMu.Lock()
+	defer c.proxyMu.Unlock()
 	proxy, _, err := c.ensureSecretsProxy(delivery, delivered)
 	return proxy, err
 }
@@ -249,27 +251,29 @@ func (c *Control) startSecretsProxy(delivery sandbox.Delivery, delivered []sandb
 // ensureSecretsProxy is startSecretsProxy with the fact its caller needs: whether the workspace's
 // proxy topology changed. Starting the first proxy or stopping the last one is a change the guest
 // and the worker cannot absorb, because both learned the old topology when they started; a grant
-// swap under the same listener is not.
+// swap under the same listener is not. The caller holds proxyMu.
 func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sandbox.Secret) (*secretsproxy.Proxy, bool, error) {
 	c.mu.Lock()
 	running := c.proxy
 	c.mu.Unlock()
-	if delivery != sandbox.DeliverySubstitute || len(delivered) == 0 {
+	// A live one-time value keeps the listener up even when no stored secret is left.
+	if delivery != sandbox.DeliverySubstitute || (len(delivered) == 0 && !c.hasOneTimeGrants()) {
 		if running != nil {
 			c.stopSecretsProxy()
 			return nil, true, nil
 		}
 		return nil, false, nil
 	}
-	grants := grantsForActive(delivered, c.activeSubstitutes())
 	if running != nil {
-		running.SetGrants(grants)
+		c.setProxyGrants(running, delivered)
 		return running, false, nil
 	}
+	grants := grantsForActive(delivered, c.activeSubstitutes())
 	dir := filepath.Join(c.opts.DataDir, "proxy")
 	name := c.opts.Workspace.Name
 	proxy, err := secretsproxy.New(dir, secretsproxy.Config{
 		Grants: grants,
+		Used:   c.oneTimeUsed,
 		Addr:   fmt.Sprintf("127.0.0.1:%d", proxyPort(c.opts.Workspace.Path)),
 		Logf: func(format string, args ...any) {
 			workerpool.Log("secrets %s: "+format, append([]any{name}, args...)...)
@@ -284,6 +288,7 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	c.mu.Lock()
 	c.proxy, c.proxyStop = proxy, stop
 	c.mu.Unlock()
+	c.setProxyGrants(proxy, delivered)
 	go func() {
 		// A proxy that stops is the control's own shutdown, not a failure to report here. Forget
 		// it afterwards, so the next change starts a listener instead of handing out a dead one.
@@ -350,10 +355,10 @@ func grantsForActive(delivered []sandbox.Secret, active map[string]string) []sec
 // baselinePlaceholders is the active set the proxy should compare a desired set with. A real
 // worker start records it explicitly; a direct test or an adopted state falls back to the
 // delivered state already recorded.
-func (c *Control) baselinePlaceholders() (map[string]string, bool) {
+func (c *Control) baselinePlaceholders() map[string]string {
 	active, set := secretRuntimeOf(c).activeSubstitutes()
 	if set {
-		return active, true
+		return active
 	}
 	c.mu.RLock()
 	secrets := append([]SandboxSecret(nil), c.sandbox.Secrets...)
@@ -368,7 +373,7 @@ func (c *Control) baselinePlaceholders() (map[string]string, bool) {
 		}
 		active[secret.Name] = placeholder
 	}
-	return active, len(active) > 0
+	return active
 }
 
 // refreshProxyGrants gives a running proxy the placeholders the new worker actually holds.
@@ -377,7 +382,7 @@ func (c *Control) refreshProxyGrants(delivered []sandbox.Secret) {
 	proxy := c.proxy
 	c.mu.RUnlock()
 	if proxy != nil {
-		proxy.SetGrants(grantsForActive(delivered, c.activeSubstitutes()))
+		c.setProxyGrants(proxy, delivered)
 	}
 }
 
@@ -485,10 +490,26 @@ func resolveEntries(entries []vault.Entry, delivery sandbox.Delivery) sandboxSec
 // cannot change a running process's environment, so its worker is restarted. A stopped
 // workspace has nothing to apply: its next start reads the vault.
 func (c *Control) ApplySecrets(ctx context.Context, deferRestart bool) error {
+	// Taken before the entries are read, so a write in between is applied again.
+	fingerprint := c.vaultFingerprint()
 	manager, resolved, delivery, ok, err := c.secretsTarget()
 	if err != nil || !ok {
 		return err
 	}
+	if err := c.applyResolved(ctx, manager, resolved, delivery, deferRestart); err != nil {
+		return err
+	}
+	c.setVaultSeen(fingerprint)
+	return nil
+}
+
+func (c *Control) applyResolved(
+	ctx context.Context,
+	manager *sandbox.Manager,
+	resolved sandboxSecrets,
+	delivery sandbox.Delivery,
+	deferRestart bool,
+) error {
 	if resolved.problem != "" {
 		c.recordSecrets(resolved.state, resolved.problem, nil)
 		return nil
@@ -539,14 +560,24 @@ func (c *Control) applyEngineSecrets(ctx context.Context, manager *sandbox.Manag
 // change is different: the worker learned the old placeholder literal at start, so it needs a
 // restart and the proxy keeps serving the old literal until then.
 func (c *Control) applyProxySecrets(ctx context.Context, resolved sandboxSecrets, deferRestart bool) error {
+	// Held until the owed restart is recorded: a one-time answer must not see the new proxy
+	// without it.
+	c.proxyMu.Lock()
 	_, changed, err := c.ensureSecretsProxy(sandbox.DeliverySubstitute, resolved.delivered)
 	if err != nil {
+		c.proxyMu.Unlock()
 		c.recordSecrets(resolved.state, err.Error(), nil)
 		return err
 	}
-	active, _ := c.baselinePlaceholders()
+	active := c.baselinePlaceholders()
 	restart := changed || deliveryFingerprint(resolved.delivered) != activePlaceholdersFingerprint(active)
-	c.recordSecretsWithKind(resolved.state, "", &restart, "worker")
+	// A sandbox restart still owed is not forgotten because a later change needs less.
+	kind := restartWorkerKind
+	if changed || c.SecretsRestartKind() == restartWorkerSandboxKind {
+		kind = restartWorkerSandboxKind
+	}
+	c.recordSecretsWithKind(resolved.state, "", &restart, kind)
+	c.proxyMu.Unlock()
 	if restart && !deferRestart && !c.AnyRunning() {
 		// Nobody is running: apply it now instead of waiting for a submission that may be
 		// hours away. A run in flight, or a card answered during one, waits for that run.
@@ -861,7 +892,7 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 		refusal = c.refuseSecretRequest(frame.ConversationID)
 	}
 	if refusal == "" && oneTime {
-		refusal = c.refuseOneTime()
+		refusal = c.refuseOneTimeRequest(frame)
 	}
 	var pending pendingRequest
 	if refusal == "" {
@@ -872,14 +903,18 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 		return
 	}
 	c.answerSecretQueued(worker, frame.ID, action, oneTime)
-	c.publish(secretRequestFrame(pending))
+	c.publish(c.announcedRequest(pending))
 	c.publish(protocol.Frame{Type: "state"})
 }
 
-// refuseOneTime says why a one-time ask cannot be served. Nothing can deliver such a value yet,
-// and a card for it would end with the value stored.
-func (c *Control) refuseOneTime() string {
-	return "one-time secrets are not supported yet, so ask for a stored secret instead"
+// announcedRequest is the card's event; a removal also says what it will restart.
+func (c *Control) announcedRequest(pending pendingRequest) protocol.Frame {
+	event := secretRequestFrame(pending)
+	if actionOfRequest(pending) == "remove" {
+		effect := c.RemovalEffect(vault.Scope(pending.Scope), pending.Name)
+		event.Secret.RestartRequired, event.Secret.RestartKind = effect.RestartRequired, effect.RestartKind
+	}
+	return event
 }
 
 func (c *Control) currentWorkerConn() workerConn {
@@ -917,7 +952,7 @@ func (c *Control) pendingRequestForFrame(frame protocol.Frame, action string, on
 	if action == "remove" {
 		backingScope, reveals, found := c.removeBacking(frame.Name)
 		if !found {
-			return pendingRequest{}, "no secret named " + strings.TrimSpace(frame.Name) + " to remove"
+			return pendingRequest{}, "no secret named " + strings.TrimSpace(frame.Name) + " is set in this workspace"
 		}
 		scope = backingScope
 		revealsGlobal = reveals
@@ -1090,6 +1125,10 @@ type SecretResolution struct {
 	Hosts           []string
 	Substitution    *protocol.Substitution
 	Format          string
+
+	// admit installs a one-time grant before the answer is put on file, or refuses. The returned
+	// function takes it back when the answer cannot be recorded.
+	admit func() (func(), error)
 }
 
 // ResolveSecretClaim records the outcome for a request the caller already claimed through
@@ -1097,9 +1136,16 @@ type SecretResolution struct {
 // intent, publishes the outcome, and dispatches the continuation. The tool was already told
 // queued and is not called again. A caller without the claim token cannot commit another answer.
 func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResolution) bool {
+	recorded, err := c.resolveClaim(prompt, outcome)
+	return recorded && err == nil
+}
+
+// resolveClaim is ResolveSecretClaim with the reason an answer was refused before anything was
+// recorded. A refused claim is still held: the caller releases it.
+func (c *Control) resolveClaim(prompt SecretPrompt, outcome SecretResolution) (bool, error) {
 	request, ok := c.claimedPending(prompt.RequestID, prompt.ClaimToken)
 	if !ok {
-		return false
+		return false, nil
 	}
 	action := actionOfRequest(request)
 	if outcome.Action != "" {
@@ -1111,18 +1157,21 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 		if err != nil {
 			c.ReleaseSecretRequest(request.ID)
 			workerpool.Log("cancel secret request: %v", err)
-			return false
+			return false, nil
 		}
 		c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: cancelledEvent(request, action, oneTime, outcome)})
 		c.publish(protocol.Frame{Type: "state"})
-		return true
+		return true, nil
 	}
 	continuation := c.continuationFor(request, action, oneTime, outcome)
-	err := c.commitPendingResolution(request.ID, continuation)
+	refused, err := c.commitAnswer(request.ID, continuation, outcome.admit)
+	if refused != nil {
+		return false, refused
+	}
 	if err != nil {
 		c.ReleaseSecretRequest(request.ID)
 		workerpool.Log("resolve secret request: %v", err)
-		return false
+		return false, nil
 	}
 	restartKind := c.restartKindFor(outcome.RestartKind, outcome.RestartRequired)
 	c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: resolvedEvent(request, action, oneTime, outcome, continuation, restartKind)})
@@ -1131,7 +1180,7 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 	if continuation != nil {
 		c.dispatchPendingContinuations(context.Background())
 	}
-	return true
+	return true, nil
 }
 
 func cancelledEvent(request pendingRequest, action string, oneTime bool, outcome SecretResolution) *protocol.SecretEvent {
@@ -1252,7 +1301,8 @@ func removeContinuation(request pendingRequest, outcome SecretResolution) *pendi
 	if outcome.Scope != "" {
 		continuation.Scope = outcome.Scope
 	}
-	continuation.RevealsGlobal = request.RevealsGlobal || outcome.RevealsGlobal
+	// What shows through now, which may differ from when the card was made.
+	continuation.RevealsGlobal = outcome.RevealsGlobal
 	return continuation
 }
 
@@ -1342,6 +1392,29 @@ func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome 
 	return event
 }
 
+// commitAnswer records an answer. A one-time grant is admitted first, and under the lock
+// continuations are sent under, so none can be sent between the value and its record.
+func (c *Control) commitAnswer(
+	requestID string,
+	continuation *pendingContinuation,
+	admit func() (func(), error),
+) (refused, failed error) {
+	if admit == nil {
+		return nil, c.commitPendingResolution(requestID, continuation)
+	}
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	undo, err := admit()
+	if err != nil {
+		return err, nil
+	}
+	if err := c.commitPendingResolution(requestID, continuation); err != nil {
+		undo()
+		return nil, err
+	}
+	return nil, nil
+}
+
 // cancelSecrets cancels pending requests for one conversation when its run is stopped,
 // including any continuation the conversation had waiting.
 func (c *Control) cancelSecrets(conversationID string) {
@@ -1385,14 +1458,14 @@ func (c *Control) SecretsRestart() bool {
 	return c.sandbox.SecretsRestart
 }
 
-// SecretsRestartKind reports which kind of restart is owed: "worker" or "sandbox", empty
-// when no restart is pending. There are no other values.
+// SecretsRestartKind reports which kind of restart is owed: "worker", "sandbox" or
+// "worker-sandbox", empty when no restart is pending.
 func (c *Control) SecretsRestartKind() string {
 	if !c.SecretsRestart() {
 		return ""
 	}
 	kind := secretRuntimeOf(c).restartKindValue()
-	if kind == "worker" || kind == "sandbox" {
+	if restartRank(kind) > 0 {
 		return kind
 	}
 	return c.defaultRestartKind()

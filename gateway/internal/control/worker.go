@@ -98,6 +98,12 @@ func (c *Control) adoptConversation(ctx context.Context, persistedActive string)
 // the failure of whatever request found it — and without this the second announcement put a
 // second harness over the same storage, which is not a restart, it is two writers.
 func (c *Control) startWorker(ctx context.Context) error {
+	c.startMu.Lock()
+	defer c.startMu.Unlock()
+	return c.startWorkerLocked(ctx)
+}
+
+func (c *Control) startWorkerLocked(ctx context.Context) error {
 	if c.WorkerUp() {
 		return errors.New("a worker is already running")
 	}
@@ -108,6 +114,8 @@ func (c *Control) startWorker(ctx context.Context) error {
 	// The sandbox is made first, because the worker is told to use it and refuses to run
 	// anything without it. A failure is a state, not a stop: the workspace opens, the tools
 	// say what is missing, and the rest of the product works.
+	// Before anything reads the vault, so a later write is seen as one.
+	c.noteVaultSeen()
 	c.stage("preparing the sandbox")
 	sandboxState := c.provisionSandbox(ctx)
 	args := append(c.workerArgs(command[1:]), c.sandboxArgs(sandboxState)...)
@@ -163,7 +171,7 @@ func (c *Control) noteWorkerStarted(manager *sandbox.Manager, delivery sandbox.D
 	if sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart {
 		c.setAppliedSecrets(delivered)
 	}
-	c.setWorkerRestartKind(sandboxState.SecretsRestart)
+	c.setWorkerRestartKind(manager, sandboxState.SecretsRestart)
 }
 
 func (c *Control) noteSubstituteStarted(manager *sandbox.Manager, delivered []sandbox.Secret, sandboxState SandboxState) {
@@ -174,9 +182,14 @@ func (c *Control) noteSubstituteStarted(manager *sandbox.Manager, delivered []sa
 	c.refreshProxyGrants(delivered)
 }
 
-func (c *Control) setWorkerRestartKind(restart bool) {
+func (c *Control) setWorkerRestartKind(manager *sandbox.Manager, restart bool) {
 	if restart {
-		secretRuntimeOf(c).setRestartKind(c.defaultRestartKind())
+		kind := c.defaultRestartKind()
+		// With a proxy, only a sandbox that could not restart is still owed after a start.
+		if manager != nil && manager.SecretDelivery() == sandbox.DeliverySubstitute && manager.SecretProxyInControl() {
+			kind = restartWorkerSandboxKind
+		}
+		secretRuntimeOf(c).setRestartKind(kind)
 		return
 	}
 	secretRuntimeOf(c).setRestartKind("")
@@ -402,6 +415,7 @@ func (c *Control) workerFailed(worker workerConn, err error) {
 	c.workerError = reason
 	c.mu.Unlock()
 	workerpool.Log("worker died: %s", reason)
+	c.dropOneTime(oneTimeGrant.delivered)
 	c.publish(protocol.Frame{Type: "state"})
 	// The supervisor restarts: work is committed before it is shown, so a fresh process
 	// resumes every run from its last commit.
@@ -551,8 +565,14 @@ func (c *Control) stopWorker() {
 // worker is stopped first; its exit notification is ignored because it is no longer the
 // current process, and the new one is recovered the same way a supervised restart is.
 func (c *Control) RestartWorker(ctx context.Context) error {
+	// Stop and start as one step, or overlapping restarts leave a second worker running. Recovery
+	// is outside it: it sends continuations, which wait for lifecycle.
+	c.startMu.Lock()
 	c.stopWorker()
-	if err := c.startWorker(ctx); err != nil {
+	c.dropOneTime(oneTimeGrant.delivered)
+	err := c.startWorkerLocked(ctx)
+	c.startMu.Unlock()
+	if err != nil {
 		select {
 		case c.workerExited <- struct{}{}:
 		default:

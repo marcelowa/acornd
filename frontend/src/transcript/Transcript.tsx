@@ -690,6 +690,7 @@ export function Transcript({
 										key={`secret-${row.answered.requestId}`}
 										name={row.answered.name}
 										outcome={row.answered.outcome}
+										oneTime={row.answered.oneTime}
 									/>
 								);
 							}

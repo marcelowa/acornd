@@ -103,10 +103,25 @@ func (s *Server) secretListWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"workspace": map[string]string{"name": workspace.Name, "path": workspace.Path},
-		"global":    view.Global,
-		"own":       view.Workspace,
-		"effective": view.Effective,
+		"global":    s.listed(workspace.Path, view.Global),
+		"own":       s.listed(workspace.Path, view.Workspace),
+		"effective": s.listed(workspace.Path, view.Effective),
 	})
+}
+
+// listedSecret is one entry with what forgetting it would restart, so the confirmation can say
+// so before it is pressed.
+type listedSecret struct {
+	vault.Meta
+	control.SecretEffect
+}
+
+func (s *Server) listed(workspace string, metas []vault.Meta) []listedSecret {
+	out := make([]listedSecret, 0, len(metas))
+	for _, meta := range metas {
+		out = append(out, listedSecret{Meta: meta, SecretEffect: s.workspaces.RemovalEffect(meta.Scope, workspace, meta.Name)})
+	}
+	return out
 }
 
 func (s *Server) secretPutWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -201,12 +216,17 @@ func (s *Server) secretRotate(w http.ResponseWriter, r *http.Request, store *vau
 
 func (s *Server) secretDelete(w http.ResponseWriter, r *http.Request, store *vault.Store, scope vault.Scope, workspace string) {
 	name := r.PathValue("name")
+	effect := s.workspaces.RemovalEffect(scope, workspace, name)
 	if err := store.Delete(scope, workspace, name); err != nil {
 		secretFailure(w, err)
 		return
 	}
 	s.applySecrets(r, scope, workspace)
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": name, "scope": scope})
+	writeJSON(w, http.StatusOK, struct {
+		Deleted string      `json:"deleted"`
+		Scope   vault.Scope `json:"scope"`
+		control.SecretEffect
+	}{name, scope, effect})
 }
 
 // secretAnswerBody is the card's answer. A pointer is "not mentioned": an answer that names no
@@ -256,6 +276,19 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, refusal, status)
 		return
 	}
+	if prompt.Action == "remove" {
+		s.answerRemoval(w, r, store, ctl, prompt)
+		return
+	}
+	if prompt.OneTime {
+		s.answerOneTime(w, ctl, prompt, body)
+		return
+	}
+	s.answerStored(w, r, store, ctl, prompt, body)
+}
+
+// answerStored writes the value to the vault and records the answer.
+func (s *Server) answerStored(w http.ResponseWriter, r *http.Request, store *vault.Store, ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) {
 	scope, meta, ok := s.acceptSecretAnswer(w, r, store, ctl, prompt, body)
 	if !ok {
 		ctl.ReleaseSecretRequest(prompt.RequestID)
@@ -290,15 +323,18 @@ func answerRefusal(caller control.Caller, prompt control.SecretPrompt, body secr
 	if refusal := actionRefusal(prompt, body.Action); refusal != "" {
 		return http.StatusBadRequest, refusal
 	}
-	if body.Scope == string(vault.Global) && !caller.Admin {
+	if prompt.Action == "remove" {
+		return removalRefusal(caller, prompt, body.Scope)
+	}
+	// A one-time value has no scope: it is never stored.
+	if !prompt.OneTime && body.Scope == string(vault.Global) && !caller.Admin {
 		return http.StatusForbidden, "only the admin can add or change global secrets"
 	}
 	return 0, ""
 }
 
-// actionRefusal is why this answer cannot store a value for this request. Neither a removal nor a
-// one-time request may fall through to the vault: a removal carries no value to store, and a
-// one-time value is never stored.
+// actionRefusal is why this answer does not fit the request. A removal may not fall through to
+// the vault: it carries no value to store.
 func actionRefusal(prompt control.SecretPrompt, action string) string {
 	switch {
 	case action != "" && action != "request" && action != "remove":
@@ -307,12 +343,102 @@ func actionRefusal(prompt control.SecretPrompt, action string) string {
 		return "this request is a removal"
 	case prompt.Action != "remove" && action == "remove":
 		return "this request is not a removal"
-	case prompt.Action == "remove":
-		return "this build cannot remove a secret from a request: cancel it"
-	case prompt.OneTime:
-		return "this build cannot deliver a one-time value: cancel the request"
 	}
 	return ""
+}
+
+// removalRefusal guards the entry the card showed: its scope is not the answer's to change.
+func removalRefusal(caller control.Caller, prompt control.SecretPrompt, scope string) (int, string) {
+	if scope != "" && scope != prompt.Scope {
+		return http.StatusBadRequest, "this request removes the " + prompt.Scope + " value"
+	}
+	if prompt.Scope == string(vault.Global) && !caller.Admin {
+		return http.StatusForbidden, "only the admin can remove a global secret"
+	}
+	return 0, ""
+}
+
+// answerRemoval deletes exactly the entry the card showed, after a person confirmed it. An
+// entry that is already gone deletes nothing else, and the request is closed as removed.
+func (s *Server) answerRemoval(w http.ResponseWriter, r *http.Request, store *vault.Store, ctl *control.Control, prompt control.SecretPrompt) {
+	scope := vault.Scope(prompt.Scope)
+	workspace := ""
+	if scope == vault.Workspace {
+		workspace = ctl.WorkspacePath()
+	}
+	effect := s.workspaces.RemovalEffect(scope, workspace, prompt.Name)
+	// Gone already means another card or a save that failed half way removed it. What was
+	// confirmed is true, and refusing would leave a card that can only say Kept.
+	err := store.Delete(scope, workspace, prompt.Name)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		secretFailure(w, err)
+		return
+	}
+	// Asked after the delete: what is left under the name is what shows through now.
+	reveals := scope == vault.Workspace && ctl.GlobalSecretExists(prompt.Name)
+	s.applySecrets(r, scope, workspace)
+	if err != nil {
+		// Whatever restart the earlier delete still owes.
+		effect = control.SecretEffect{RestartRequired: ctl.SecretsRestart(), RestartKind: ctl.SecretsRestartKind()}
+	}
+	if !ctl.ResolveSecretClaim(prompt, control.SecretResolution{
+		Action:          "remove",
+		Removed:         true,
+		Scope:           prompt.Scope,
+		RevealsGlobal:   reveals,
+		RestartRequired: effect.RestartRequired,
+		RestartKind:     effect.RestartKind,
+	}) {
+		unrecorded(w, ctl, prompt, "the secret was removed, but the request is still waiting: answer it again",
+			"the secret was removed, but the request was already stopped")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Action        string `json:"action"`
+		Name          string `json:"name"`
+		Removed       bool   `json:"removed"`
+		Scope         string `json:"scope"`
+		RevealsGlobal bool   `json:"revealsGlobal,omitempty"`
+		control.SecretEffect
+	}{"remove", prompt.Name, true, prompt.Scope, reveals, effect})
+}
+
+// answerOneTime gives a one-time value to the proxy. The vault is never written and nothing
+// restarts.
+func (s *Server) answerOneTime(w http.ResponseWriter, ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) {
+	body.Scope = ""
+	_, hosts, refusal := answerTarget(ctl, prompt, body)
+	if refusal != "" {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		http.Error(w, refusal, http.StatusBadRequest)
+		return
+	}
+	result, recorded, err := ctl.AnswerOneTime(prompt, control.OneTimeAnswer{
+		Value:        body.Value,
+		Description:  answerDescription(prompt, body),
+		Hosts:        hosts,
+		Substitution: answerSubstitution(prompt, body),
+		Placeholder:  answerPlaceholder(prompt, body),
+		Format:       answerFormat(prompt, body),
+	})
+	if err != nil {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		secretFailure(w, err)
+		return
+	}
+	if !recorded {
+		unrecorded(w, ctl, prompt, "the request could not be answered: try again", "the request was already stopped")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"action":       "request",
+		"oneTime":      true,
+		"active":       true,
+		"placeholder":  result.Placeholder,
+		"hosts":        result.Hosts,
+		"substitution": result.Substitution,
+	})
 }
 
 // acceptSecretAnswer validates, preflights, stores and applies one card answer, writing any
