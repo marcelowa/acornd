@@ -62,6 +62,8 @@ export function MobileGatewaySetup({
 	navigateRef.current = navigate;
 	/** The gateway whose page asked for the list: that page is one history entry back. */
 	const askedByRef = useRef<string | null>(null);
+	/** Set by the list when its check of the active gateway got no answer. */
+	const activeDownRef = useRef(false);
 
 	/** Probe a saved gateway, then go to it: its start page, unless `go` says otherwise. */
 	const openSaved = useCallback(
@@ -101,7 +103,10 @@ export function MobileGatewaySetup({
 		if (active === undefined) return;
 		// Going back returns to the screen the person left, not to the start of that gateway.
 		const goBack = askedByRef.current === active.origin && window.history.length > 1;
-		void openSaved(active, goBack ? () => window.history.back() : undefined);
+		// A probe first would put "Connecting to…" between Back and that screen. It is only worth
+		// it for a gateway the list found down: going back there loads a browser error page.
+		if (goBack && !activeDownRef.current) window.history.back();
+		else void openSaved(active, goBack ? () => window.history.back() : undefined);
 	};
 
 	const nativeBackRef = useRef(() => {});
@@ -199,6 +204,7 @@ export function MobileGatewaySetup({
 					if (next.gateways.length === 0) setPhase({ kind: "setup" });
 				}}
 				onLeave={leaveList}
+				activeDownRef={activeDownRef}
 			/>
 		);
 	}

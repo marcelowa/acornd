@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { errorSentence } from "../bridge";
 import { registerBackCloser } from "../backStack";
 import { BottomSheet } from "../compact/BottomSheet";
@@ -364,10 +364,12 @@ export function MobileGateways({
 	saved,
 	onSaved,
 	onLeave,
+	activeDownRef,
 }: {
 	saved: SavedGateways;
 	onSaved: (next: SavedGateways) => void;
 	onLeave: () => void;
+	activeDownRef?: RefObject<boolean> | undefined;
 }) {
 	const [answers, setAnswers] = useState<Record<string, boolean | undefined>>({});
 	const [connecting, setConnecting] = useState<string | null>(null);
@@ -408,6 +410,11 @@ export function MobileGateways({
 		}
 		setConnecting(null);
 	};
+
+	useEffect(() => {
+		if (activeDownRef === undefined) return;
+		activeDownRef.current = saved.active !== null && answers[saved.active] === false;
+	}, [activeDownRef, saved.active, answers]);
 
 	const detail = saved.gateways.find((gateway) => gateway.origin === selected);
 

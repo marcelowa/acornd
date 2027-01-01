@@ -49,6 +49,20 @@ test("native back closes the sheet, then the details, then the list", async ({ p
 	await page.waitForURL(`${HOME}/settings`);
 });
 
+test("Back on the list returns to Settings without a connecting screen", async ({
+	page,
+	baseURL,
+}) => {
+	await openMobileApp(page, baseURL!, { from: `${HOME}/settings` });
+	await expect(page.getByTestId("saved-gateway-acorn.example.ts.net")).toContainText("connected");
+	// Any probe from here on hangs, so a Back that waits for one never arrives.
+	await page.evaluate(() => {
+		window.fetch = () => new Promise<Response>(() => {});
+	});
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.waitForURL(`${HOME}/settings`);
+});
+
 test("a gateway page opens the app's list from Settings", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await installFakeGateway(page, {
