@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,4 +190,63 @@ func TestYoukiOverlayRootOnThisMachine(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(config.Base, "made-in-overlay")); !os.IsNotExist(err) {
 		t.Errorf("the shared base was written: %v", err)
 	}
+}
+
+// Live: a sandbox the runtime has no record of here, as one started before the records folder was
+// named, is adopted as it is and a stop leaves none of its processes.
+func TestYoukiTakesOverAndStopsAnUnrecordedSandbox(t *testing.T) {
+	for _, egress := range []bool{false, true} {
+		t.Run(fmt.Sprintf("egress=%v", egress), func(t *testing.T) {
+			driver, ctx := liveYouki(t)
+			workspace := filepath.Join(t.TempDir(), "work")
+			if err := os.MkdirAll(workspace, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			name := sandbox.Name(workspace)
+			t.Cleanup(func() { _ = driver.Remove(context.Background(), name) })
+			if err := driver.Create(ctx, sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim", Egress: egress}, t.TempDir()); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			supervisor := readPID(t, driver.pidPath(name))
+			pids := []int{supervisor}
+			if egress {
+				pids = append(pids, readPID(t, driver.runtimePidPath(name)))
+			}
+			if err := os.RemoveAll(filepath.Join(driver.StateDir(), "runtime")); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Start(ctx, name, nil); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			if got := readPID(t, driver.pidPath(name)); got != supervisor {
+				t.Fatalf("the sandbox was replaced: supervisor %d, was %d", got, supervisor)
+			}
+			if err := driver.Stop(ctx, name); err != nil {
+				t.Fatalf("stop: %v", err)
+			}
+			// pasta ends when the command it carries does, which is a moment after the kill.
+			deadline := time.Now().Add(5 * time.Second)
+			for _, pid := range pids {
+				for sandbox.Alive(pid) && time.Now().Before(deadline) {
+					time.Sleep(20 * time.Millisecond)
+				}
+				if sandbox.Alive(pid) {
+					t.Errorf("pid %d outlived the stop", pid)
+				}
+			}
+		})
+	}
+}
+
+func readPID(t *testing.T, path string) int {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pid
 }

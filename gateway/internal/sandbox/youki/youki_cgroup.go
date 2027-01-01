@@ -17,6 +17,9 @@ import (
 // budget that does not bind, which is the failure this release exists to stop.
 var cgroupMount = "/sys/fs/cgroup"
 
+// bootIDPath names this boot of the machine.
+const bootIDPath = "/proc/sys/kernel/random/boot_id"
+
 const (
 	// cgroupChild is the cgroup the sandboxes are children of. An absolute cgroupsPath selects
 	// youki's cgroupfs manager; a relative one selects systemd and needs a session bus a sandbox

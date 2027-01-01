@@ -5,9 +5,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 )
 
 // The youki engine, end to end: a workspace that chose it runs its tools inside the workspace's
@@ -318,5 +321,50 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 	}
 	if !strings.Contains(second, rotated) || strings.Contains(second, value) {
 		t.Fatalf("the upstream should have received the rotated value, got %q", second)
+	}
+}
+
+// The same for youki as for bwrap: a gateway that dies leaves its sandboxes running, and a test
+// has no next gateway to adopt them.
+func TestYoukiSandboxesOfACrashedGatewayAreStoppedWithTheTest(t *testing.T) {
+	youkiEngine(t)
+	var pids []int
+	t.Run("crash", func(t *testing.T) {
+		youkiEngine(t)
+		s := start(t)
+		c := s.client()
+		c.waitForConversation("personal")
+		c.post("/api/workspaces", map[string]any{"name": "second", "engine": "youki"}, nil)
+		c.waitForConversation("second")
+		for _, name := range s.sandboxesOwnedByTest() {
+			// The supervisor, and the pasta that carries its network.
+			for _, file := range []string{"container.pid", "runtime.pid"} {
+				raw, err := os.ReadFile(filepath.Join(s.SandboxState, "youki", name, file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				pids = append(pids, pid)
+			}
+		}
+		if err := s.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(pids) == 0 {
+		t.Fatal("no sandbox was found to check")
+	}
+	// pasta ends when the command it carries does, which is a moment after the stop.
+	deadline := time.Now().Add(5 * time.Second)
+	for _, pid := range pids {
+		for sandbox.Alive(pid) && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if sandbox.Alive(pid) {
+			t.Errorf("sandbox pid %d outlived the test that made it", pid)
+		}
 	}
 }

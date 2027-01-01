@@ -373,6 +373,15 @@ func start(t *testing.T, opts ...func(*settings)) *system {
 				t.Logf("remove the bwrap sandbox %s: %v", name, err)
 			}
 		}
+		// The same for a youki sandbox, which only a youki test makes.
+		if _, ok := youkiEngineTests.Load(t.Name()); ok {
+			runtimes := youki.NewYouki(shortHome)
+			for _, name := range s.sandboxesOwnedByTest() {
+				if err := runtimes.Remove(context.Background(), name); err != nil {
+					t.Logf("remove the youki sandbox %s: %v", name, err)
+				}
+			}
+		}
 		if bin := engineBinary(shortHome); bin != "" {
 			for _, name := range s.sandboxesOwnedByTest() {
 				cmd := exec.Command(bin, "rm", "--force", name)
