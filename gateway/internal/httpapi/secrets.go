@@ -256,6 +256,10 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, refusal, status)
 		return
 	}
+	if prompt.OneTime {
+		s.answerOneTime(w, ctl, prompt, body)
+		return
+	}
 	scope, meta, ok := s.acceptSecretAnswer(w, r, store, ctl, prompt, body)
 	if !ok {
 		ctl.ReleaseSecretRequest(prompt.RequestID)
@@ -290,15 +294,15 @@ func answerRefusal(caller control.Caller, prompt control.SecretPrompt, body secr
 	if refusal := actionRefusal(prompt, body.Action); refusal != "" {
 		return http.StatusBadRequest, refusal
 	}
-	if body.Scope == string(vault.Global) && !caller.Admin {
+	// A one-time value has no scope: it is never stored.
+	if !prompt.OneTime && body.Scope == string(vault.Global) && !caller.Admin {
 		return http.StatusForbidden, "only the admin can add or change global secrets"
 	}
 	return 0, ""
 }
 
-// actionRefusal is why this answer cannot store a value for this request. Neither a removal nor a
-// one-time request may fall through to the vault: a removal carries no value to store, and a
-// one-time value is never stored.
+// actionRefusal is why this answer does not fit the request. A removal may not fall through to
+// the vault: it carries no value to store.
 func actionRefusal(prompt control.SecretPrompt, action string) string {
 	switch {
 	case action != "" && action != "request" && action != "remove":
@@ -309,10 +313,45 @@ func actionRefusal(prompt control.SecretPrompt, action string) string {
 		return "this request is not a removal"
 	case prompt.Action == "remove":
 		return "this build cannot remove a secret from a request: cancel it"
-	case prompt.OneTime:
-		return "this build cannot deliver a one-time value: cancel the request"
 	}
 	return ""
+}
+
+// answerOneTime gives a one-time value to the proxy. The vault is never written and nothing
+// restarts.
+func (s *Server) answerOneTime(w http.ResponseWriter, ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) {
+	body.Scope = ""
+	_, hosts, refusal := answerTarget(ctl, prompt, body)
+	if refusal != "" {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		http.Error(w, refusal, http.StatusBadRequest)
+		return
+	}
+	result, recorded, err := ctl.AnswerOneTime(prompt, control.OneTimeAnswer{
+		Value:        body.Value,
+		Description:  answerDescription(prompt, body),
+		Hosts:        hosts,
+		Substitution: answerSubstitution(prompt, body),
+		Placeholder:  answerPlaceholder(prompt, body),
+		Format:       answerFormat(prompt, body),
+	})
+	if err != nil {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		secretFailure(w, err)
+		return
+	}
+	if !recorded {
+		unrecorded(w, ctl, prompt, "the request could not be answered: try again", "the request was already stopped")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"action":       "request",
+		"oneTime":      true,
+		"active":       true,
+		"placeholder":  result.Placeholder,
+		"hosts":        result.Hosts,
+		"substitution": result.Substitution,
+	})
 }
 
 // acceptSecretAnswer validates, preflights, stores and applies one card answer, writing any

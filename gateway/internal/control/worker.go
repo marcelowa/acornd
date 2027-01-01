@@ -402,6 +402,7 @@ func (c *Control) workerFailed(worker workerConn, err error) {
 	c.workerError = reason
 	c.mu.Unlock()
 	workerpool.Log("worker died: %s", reason)
+	c.dropOneTime(oneTimeGrant.delivered)
 	c.publish(protocol.Frame{Type: "state"})
 	// The supervisor restarts: work is committed before it is shown, so a fresh process
 	// resumes every run from its last commit.
@@ -552,6 +553,7 @@ func (c *Control) stopWorker() {
 // current process, and the new one is recovered the same way a supervised restart is.
 func (c *Control) RestartWorker(ctx context.Context) error {
 	c.stopWorker()
+	c.dropOneTime(oneTimeGrant.delivered)
 	if err := c.startWorker(ctx); err != nil {
 		select {
 		case c.workerExited <- struct{}{}:

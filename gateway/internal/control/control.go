@@ -372,6 +372,8 @@ type Control struct {
 	// only starts when no run is active; a prompt accepted during one waits, and a restart
 	// waits for an admitted prompt's run. It is not the worker's lifetime lock.
 	lifecycle sync.Mutex
+	// oneTime is the live one-time values: memory only.
+	oneTime oneTimeStore
 	// secretRestart marks a worker restart performed while applyPendingSecretRestart holds
 	// lifecycle. Recovery must not dispatch continuations from that path; the caller resumes
 	// them after releasing lifecycle.
@@ -527,6 +529,7 @@ func (c *Control) Policy(ctx context.Context, conversationID string) (json.RawMe
 }
 
 func (c *Control) Close() {
+	defer c.dropOneTime(func(oneTimeGrant) bool { return true })
 	// The loops stop first. A supervisor that sees its worker close takes that for a crash and
 	// restarts it from the settings this control was built from, so closing in the other order
 	// left a second worker running with the record that had just been replaced — over the same

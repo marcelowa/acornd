@@ -27,6 +27,13 @@ type Grant struct {
 	Headers bool
 	Query   bool
 	Body    bool
+	// ID names a single-use grant, so it can be claimed and revoked. Empty for a stored secret.
+	ID string
+	// SingleUse grants are spent by the first request that carries their placeholder.
+	SingleUse bool
+	// spent is why a finished single-use grant is still listed: its placeholder is refused rather
+	// than forwarded. A spent grant holds no value.
+	spent string
 }
 
 // verdict is what one request gets.
@@ -87,6 +94,8 @@ func (p places) any() bool { return p.header || p.query || p.body }
 // request can be refused on a host the secret does name.
 func (p places) refusal(grant Grant, host string) string {
 	switch {
+	case grant.spent != "":
+		return grant.spent
 	case !allowedHost(grant.Hosts, host):
 		return fmt.Sprintf("%s is not allowed to reach %s", grant.Name, host)
 	case p.header && !grant.Headers:

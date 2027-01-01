@@ -97,13 +97,17 @@ type AnsweredSecret struct {
 	ConversationID string `json:"conversationId"`
 	ToolCallID     string `json:"toolCallId"`
 	Name           string `json:"name"`
-	// Outcome is "saved" or "cancelled".
+	OneTime        bool   `json:"oneTime,omitempty"`
+	// Outcome is "saved" or "cancelled"; a one-time value is "active", then "used" or "unused".
 	Outcome string `json:"outcome"`
 }
 
 const (
 	outcomeSaved     = "saved"
 	outcomeCancelled = "cancelled"
+	outcomeActive    = "active"
+	outcomeUsed      = "used"
+	outcomeUnused    = "unused"
 	// answeredLimit bounds the file and every state snapshot. An older card is a plain tool
 	// block again.
 	answeredLimit = 200
@@ -225,6 +229,12 @@ func (c *Control) loadPending() {
 	c.pendingRequests = requests
 	c.pendingContinuations = continuations
 	c.answeredSecrets = document.Answered
+	// A one-time value lives in memory, so one still marked live did not survive.
+	for index := range c.answeredSecrets {
+		if c.answeredSecrets[index].Outcome == outcomeActive {
+			c.answeredSecrets[index].Outcome = outcomeUnused
+		}
+	}
 	c.pendingLoadErr = nil
 	c.pendingMu.Unlock()
 }
@@ -540,10 +550,10 @@ func (c *Control) answeredSnapshot() []AnsweredSecret {
 	return slices.Clone(c.answeredSecrets)
 }
 
-// rememberAnsweredLocked keeps how a card ended. Only a stored-secret request has a card, and
-// one whose tool call is unknown has no place to show the answer.
+// rememberAnsweredLocked keeps how a card ended. A removal has no card yet, and a request whose
+// tool call is unknown has no place to show the answer.
 func (c *Control) rememberAnsweredLocked(request pendingRequest, outcome string) {
-	if request.ToolCallID == "" || request.OneTime || actionOfRequest(request) != "request" {
+	if request.ToolCallID == "" || actionOfRequest(request) != "request" {
 		return
 	}
 	c.answeredSecrets = append(c.answeredSecrets, AnsweredSecret{
@@ -551,6 +561,7 @@ func (c *Control) rememberAnsweredLocked(request pendingRequest, outcome string)
 		ConversationID: request.ConversationID,
 		ToolCallID:     request.ToolCallID,
 		Name:           request.Name,
+		OneTime:        request.OneTime,
 		Outcome:        outcome,
 	})
 	if extra := len(c.answeredSecrets) - answeredLimit; extra > 0 {
@@ -566,8 +577,11 @@ func (c *Control) commitPendingResolution(requestID string, continuation *pendin
 		}
 		// Only a cancellation owes no continuation.
 		outcome := outcomeSaved
-		if continuation == nil {
+		switch {
+		case continuation == nil:
 			outcome = outcomeCancelled
+		case continuation.OneTime:
+			outcome = outcomeActive
 		}
 		c.rememberAnsweredLocked(*request, outcome)
 		delete(c.pendingRequests, requestID)
@@ -580,10 +594,27 @@ func (c *Control) commitPendingResolution(requestID string, continuation *pendin
 	})
 }
 
+// finishOneTimeAnswer records on the card what became of a one-time value.
+func (c *Control) finishOneTimeAnswer(requestID, outcome string) {
+	err := c.mutatePending(func() error {
+		for index, answered := range c.answeredSecrets {
+			if answered.RequestID == requestID && answered.Outcome == outcomeActive {
+				c.answeredSecrets[index].Outcome = outcome
+				return nil
+			}
+		}
+		return errNoPendingChange
+	})
+	if err != nil {
+		workerpool.Log("workspace %s: record a one-time secret: %v", c.opts.Workspace.Name, err)
+	}
+}
+
 // cancelPendingForConversation removes every pending request and every pending continuation for
 // one conversation (or the whole workspace when conversationID is empty). A request somebody is
 // answering goes too: their commit then finds nothing, so a stopped task is not started again.
 func (c *Control) cancelPendingForConversation(conversationID, reason string) {
+	c.dropOneTime(func(grant oneTimeGrant) bool { return grant.conversationID == conversationID })
 	removed, changed, err := c.takePendingForConversation(conversationID)
 	if err != nil {
 		if !errors.Is(err, errNoPendingChange) {
@@ -788,7 +819,17 @@ func (c *Control) sendContinuations(ctx context.Context, conversationID string) 
 	if len(items) == 0 {
 		return nil, nil
 	}
-	return items, c.promptLocked(ctx, Caller{Admin: true}, nil, conversationID, continuationPrompt(items), protocol.WhenBusyFollowUp, nil)
+	ids := make([]string, 0, len(items))
+	for index, item := range items {
+		ids = append(ids, item.ID)
+		if c.oneTimeEnded(item.ID) {
+			items[index].active = false
+		}
+	}
+	c.oneTimeSending(ids)
+	submission, err := c.submitLocked(ctx, Caller{Admin: true}, nil, conversationID, continuationPrompt(items), protocol.WhenBusyFollowUp, nil)
+	c.oneTimeSent(ids, submission)
+	return items, err
 }
 
 func (c *Control) continuationConversations() []string {

@@ -60,7 +60,7 @@ func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	})
 	answer := waitForSecretAnswer(t, worker, "s1")
 	if !answer.Cancelled || answer.Queued || !answer.OneTime ||
-		!strings.Contains(answer.Reason, "one-time secrets are not supported yet") {
+		!strings.Contains(answer.Reason, "One-time values are not supported on the environment engine") {
 		t.Fatalf("one-time answer = %+v", answer)
 	}
 	if pending := control.StateFor(Caller{}, "7").Pending; len(pending) != 0 {

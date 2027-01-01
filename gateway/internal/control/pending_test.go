@@ -96,7 +96,7 @@ func queueTestRequest(t *testing.T, control *Control, worker *fakeWorker, id, na
 		Placeholder:  "123456789", Format: "9 digits", OneTime: oneTime,
 	}
 	if oneTime {
-		// The worker's one-time asks are refused until something can deliver one, so the
+		// This control has no proxy, which a one-time ask needs, so the
 		// queue's own handling of such a record is tested by storing it directly.
 		if _, refusal := control.persistPendingRequest(frame, "request", true); refusal != "" {
 			t.Fatal(refusal)

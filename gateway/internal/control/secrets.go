@@ -254,22 +254,24 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	c.mu.Lock()
 	running := c.proxy
 	c.mu.Unlock()
-	if delivery != sandbox.DeliverySubstitute || len(delivered) == 0 {
+	// A live one-time value keeps the listener up even when no stored secret is left.
+	if delivery != sandbox.DeliverySubstitute || (len(delivered) == 0 && !c.hasOneTimeGrants()) {
 		if running != nil {
 			c.stopSecretsProxy()
 			return nil, true, nil
 		}
 		return nil, false, nil
 	}
-	grants := grantsForActive(delivered, c.activeSubstitutes())
 	if running != nil {
-		running.SetGrants(grants)
+		c.setProxyGrants(running, delivered)
 		return running, false, nil
 	}
+	grants := grantsForActive(delivered, c.activeSubstitutes())
 	dir := filepath.Join(c.opts.DataDir, "proxy")
 	name := c.opts.Workspace.Name
 	proxy, err := secretsproxy.New(dir, secretsproxy.Config{
 		Grants: grants,
+		Used:   c.oneTimeUsed,
 		Addr:   fmt.Sprintf("127.0.0.1:%d", proxyPort(c.opts.Workspace.Path)),
 		Logf: func(format string, args ...any) {
 			workerpool.Log("secrets %s: "+format, append([]any{name}, args...)...)
@@ -284,6 +286,7 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	c.mu.Lock()
 	c.proxy, c.proxyStop = proxy, stop
 	c.mu.Unlock()
+	c.setProxyGrants(proxy, delivered)
 	go func() {
 		// A proxy that stops is the control's own shutdown, not a failure to report here. Forget
 		// it afterwards, so the next change starts a listener instead of handing out a dead one.
@@ -377,7 +380,7 @@ func (c *Control) refreshProxyGrants(delivered []sandbox.Secret) {
 	proxy := c.proxy
 	c.mu.RUnlock()
 	if proxy != nil {
-		proxy.SetGrants(grantsForActive(delivered, c.activeSubstitutes()))
+		c.setProxyGrants(proxy, delivered)
 	}
 }
 
@@ -861,7 +864,7 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 		refusal = c.refuseSecretRequest(frame.ConversationID)
 	}
 	if refusal == "" && oneTime {
-		refusal = c.refuseOneTime()
+		refusal = c.refuseOneTimeRequest(frame)
 	}
 	var pending pendingRequest
 	if refusal == "" {
@@ -874,12 +877,6 @@ func (c *Control) handleSecretRequest(frame protocol.Frame) {
 	c.answerSecretQueued(worker, frame.ID, action, oneTime)
 	c.publish(secretRequestFrame(pending))
 	c.publish(protocol.Frame{Type: "state"})
-}
-
-// refuseOneTime says why a one-time ask cannot be served. Nothing can deliver such a value yet,
-// and a card for it would end with the value stored.
-func (c *Control) refuseOneTime() string {
-	return "one-time secrets are not supported yet, so ask for a stored secret instead"
 }
 
 func (c *Control) currentWorkerConn() workerConn {
@@ -1090,6 +1087,10 @@ type SecretResolution struct {
 	Hosts           []string
 	Substitution    *protocol.Substitution
 	Format          string
+
+	// activate installs a one-time grant once the answer is on file and before anything can
+	// send its continuation.
+	activate func()
 }
 
 // ResolveSecretClaim records the outcome for a request the caller already claimed through
@@ -1118,7 +1119,7 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 		return true
 	}
 	continuation := c.continuationFor(request, action, oneTime, outcome)
-	err := c.commitPendingResolution(request.ID, continuation)
+	err := c.commitAnswer(request.ID, continuation, outcome.activate)
 	if err != nil {
 		c.ReleaseSecretRequest(request.ID)
 		workerpool.Log("resolve secret request: %v", err)
@@ -1340,6 +1341,21 @@ func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome 
 		}
 	}
 	return event
+}
+
+// commitAnswer records an answer. A one-time grant is installed under the lock continuations are
+// sent under, so none can be sent between the record and its value.
+func (c *Control) commitAnswer(requestID string, continuation *pendingContinuation, activate func()) error {
+	if activate == nil {
+		return c.commitPendingResolution(requestID, continuation)
+	}
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	if err := c.commitPendingResolution(requestID, continuation); err != nil {
+		return err
+	}
+	activate()
+	return nil
 }
 
 // cancelSecrets cancels pending requests for one conversation when its run is stopped,

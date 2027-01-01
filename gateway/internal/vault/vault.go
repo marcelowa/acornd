@@ -485,6 +485,20 @@ func (s *Store) PreviewEntries(in Upsert) ([]Entry, error) {
 	return append([]Entry(nil), doc.Secrets...), nil
 }
 
+// TransientEntry validates a value that is never stored, such as a one-time secret, and returns
+// it in the shape of a workspace entry so it can join an effective set.
+func TransientEntry(in Upsert) (Entry, error) {
+	in, hosts, err := normalizeUpsert(in)
+	if err != nil {
+		return Entry{}, err
+	}
+	entry, err := newEntry(in, hosts)
+	if err != nil {
+		return Entry{}, err
+	}
+	return entry, validatePlaceholder(entry.Placeholder)
+}
+
 // applyUpsert changes one document in memory and refuses any placeholder conflict the change
 // would create in an affected effective set.
 func applyUpsert(doc *document, in Upsert, hosts []string) (Meta, error) {

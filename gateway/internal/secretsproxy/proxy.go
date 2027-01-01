@@ -44,6 +44,8 @@ type Config struct {
 	Addr string
 	// Logf reports what was refused. It is called with a name and a host, never a value.
 	Logf func(format string, args ...any)
+	// Used is told that a single-use grant has been spent, before its request is forwarded.
+	Used func(id, name, host string)
 	// Lookup resolves a host to its addresses. Nil uses the machine's resolver. It is a seam because
 	// the gate it feeds is the thing worth testing: a name that answers differently to a check and a
 	// dial is the attack this proxy is supposed to stop.
@@ -57,13 +59,17 @@ type Config struct {
 type Proxy struct {
 	mu     sync.RWMutex
 	grants []Grant
-	out    *pinner
-	token  []byte
-	logf   func(format string, args ...any)
-	ca     *CA
-	proxy  *goproxy.ProxyHttpServer
-	server *http.Server
-	listen net.Listener
+	// finished is every single-use grant id that was claimed or revoked, so a set built before
+	// that cannot bring it back.
+	finished map[string]bool
+	used     func(id, name, host string)
+	out      *pinner
+	token    []byte
+	logf     func(format string, args ...any)
+	ca       *CA
+	proxy    *goproxy.ProxyHttpServer
+	server   *http.Server
+	listen   net.Listener
 }
 
 // New loads the install's CA and binds one workspace's listener on 127.0.0.1.
@@ -92,7 +98,7 @@ func New(caDir string, cfg Config) (*Proxy, error) {
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
-	p := &Proxy{grants: cfg.Grants, token: []byte(token), logf: logf, ca: ca, out: newPinner(cfg)}
+	p := &Proxy{grants: cfg.Grants, finished: map[string]bool{}, used: cfg.Used, token: []byte(token), logf: logf, ca: ca, out: newPinner(cfg)}
 	p.proxy = p.build()
 	listen, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -156,15 +162,86 @@ func (p *Proxy) dial(ctx context.Context, network, addr string) (net.Conn, error
 }
 
 // SetGrants replaces the secrets this proxy will substitute. It is the rotation path: the next
-// request sees the new set, and a running command is not interrupted for it.
+// request sees the new set, and a running command is not interrupted for it. A finished
+// single-use grant stays refused until a new grant takes its placeholder.
 func (p *Proxy) SetGrants(grants []Grant) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.grants = grants
+	next := make([]Grant, 0, len(grants))
+	taken := map[string]bool{}
+	for _, grant := range grants {
+		if grant.ID == "" || !p.finished[grant.ID] {
+			next = append(next, grant)
+			taken[grant.Placeholder] = true
+		}
+	}
+	for _, grant := range p.grants {
+		if grant.spent != "" && !taken[grant.Placeholder] {
+			next = append(next, grant)
+		}
+	}
+	p.grants = next
 }
 
-// currentGrants is the set a request is decided against. A copy of the slice header is enough: the
-// grants themselves are never written after they are handed over.
+// Add hands the proxy one more grant beside those it has.
+func (p *Proxy) Add(grant Grant) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := make([]Grant, 0, len(p.grants)+1)
+	for _, other := range p.grants {
+		if other.spent == "" || other.Placeholder != grant.Placeholder {
+			next = append(next, other)
+		}
+	}
+	p.grants = append(next, grant)
+}
+
+// Revoke ends a single-use grant that was never spent: its value is forgotten and its placeholder
+// is refused from here on.
+func (p *Proxy) Revoke(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.finishLocked(id, "is no longer available")
+}
+
+// finishLocked turns one live single-use grant into a refusal. The slice is replaced rather than
+// written, because a request may still be reading the old one.
+func (p *Proxy) finishLocked(id, why string) bool {
+	for index, grant := range p.grants {
+		if grant.ID != id || grant.spent != "" {
+			continue
+		}
+		next := append([]Grant(nil), p.grants...)
+		grant.Value, grant.spent = "", grant.Name+" "+why
+		next[index] = grant
+		p.grants = next
+		p.finished[id] = true
+		return true
+	}
+	p.finished[id] = true
+	return false
+}
+
+// claim spends every single-use grant a request is about to use, all or none: of two requests
+// carrying one placeholder, only one gets the value.
+func (p *Proxy) claim(grants []Grant) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, grant := range grants {
+		if grant.SingleUse && p.finished[grant.ID] {
+			return grant.Name + " was already used", false
+		}
+	}
+	for _, grant := range grants {
+		if grant.SingleUse {
+			p.finishLocked(grant.ID, "was already used")
+		}
+	}
+	return "", true
+}
+
+// currentGrants is the set a request is decided against. A copy of the slice header is enough: a
+// handed-over slice is never written, only replaced.
 func (p *Proxy) currentGrants() []Grant {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -258,6 +335,16 @@ func (p *Proxy) substitute(req *http.Request, body *[]byte, grants []Grant) *htt
 	if _, err := p.out.resolve(req.Context(), host); err != nil {
 		p.logf("secrets: refused %s %s: %v", req.Method, host, err)
 		return refusal(req, http.StatusForbidden, err.Error())
+	}
+	// Spent before forwarding: an upstream that fails still saw the value.
+	if reason, ok := p.claim(grants); !ok {
+		p.logf("secrets: refused %s %s: %s", req.Method, host, reason)
+		return refusal(req, http.StatusForbidden, reason)
+	}
+	for _, grant := range grants {
+		if grant.SingleUse && p.used != nil {
+			p.used(grant.ID, grant.Name, host)
+		}
 	}
 	rewrite(req.Header, &req.URL.RawQuery, body, grants)
 	replaceBody(req, *body)

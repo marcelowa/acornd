@@ -130,7 +130,7 @@ func TestStopAndHideDropQueuedSecretRequests(t *testing.T) {
 	}
 }
 
-// One-time values cannot be delivered yet, so the tool is told why and nothing is queued.
+// An engine that cannot deliver a one-time value says so and queues nothing.
 func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
@@ -142,7 +142,7 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	root := c.waitForConversation("personal")
 	c.prompt("personal", root, "ask for a one-time code")
 	view := c.waitForText("personal", root, "the one-time request finished")
-	if result := view.lastToolResult(); !strings.Contains(result, "one-time secrets are not supported yet") {
+	if result := view.lastToolResult(); !strings.Contains(result, "One-time values are not supported on the environment engine") {
 		t.Errorf("the tool should say why:\n%s", result)
 	}
 	if pending := c.pendingSecrets("personal"); len(pending) != 0 {
