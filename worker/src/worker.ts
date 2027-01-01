@@ -71,8 +71,15 @@ export interface WorkerOptions {
 /** The edges of the process: what a test replaces with a fake. */
 export interface WorkerDeps {
 	openStorage(): Promise<Storage>;
-	/** `wake` asks control to start a stopped sandbox; a client that can be woken keeps it. */
-	openSandbox(wake: () => Promise<void>): Promise<SandboxClient>;
+	/**
+	 * `wake` asks control to start a stopped sandbox; a client that can be woken keeps it.
+	 * `takeWakeAnswer` settles a wake from a line of input before there is a `Worker` to receive
+	 * it, and leaves every other line to the caller.
+	 */
+	openSandbox(
+		wake: () => Promise<void>,
+		takeWakeAnswer: (line: string) => boolean,
+	): Promise<SandboxClient>;
 	/** The one way a frame leaves the process. */
 	write(frame: Frame): void;
 	now(): number;
@@ -197,7 +204,16 @@ export async function createWorker(options: WorkerOptions, deps: WorkerDeps): Pr
 		else pending.resolve();
 	}
 
-	const sandbox = await deps.openSandbox(wakeSandbox);
+	/** Reading the workspace's resources can need a wake, so its answer cannot wait for them. */
+	function takeWakeAnswer(line: string): boolean {
+		const parsed = parseCommand(line.trim());
+		if (!parsed.ok || parsed.command.type !== "sandbox_wake") return false;
+		answerSandboxWake(parsed.command.replyTo, parsed.command.error);
+		deps.write({ type: "response", id: parsed.command.id, ok: true });
+		return true;
+	}
+
+	const sandbox = await deps.openSandbox(wakeSandbox, takeWakeAnswer);
 
 	// Every resource folder this install reads: the user's, then the workspace's, each with the
 	// ecosystem's `.agents` before our own `.acornd`.
