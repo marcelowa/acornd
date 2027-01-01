@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { SecretAnswerInput } from "../bridge";
+import type { AnsweredSecret } from "../pendingSecrets";
 import type { WireSecretEvent } from "../wire";
 import { Button, Dot, Tag } from "./primitives";
 import { SecretInput } from "./SecretInput";
@@ -31,24 +32,33 @@ const noFill = {
 	"data-form-type": "other",
 } as const;
 
+const OUTCOMES: Record<AnsweredSecret["outcome"], string> = {
+	saved: "Saved",
+	cancelled: "Cancelled",
+	active: "Active",
+	used: "Used",
+	unused: "Not used",
+};
+
 /** What stays of an answered request. */
 export function SecretAnswered({
 	name,
 	outcome,
+	oneTime = false,
 }: {
 	name: string;
-	outcome: "saved" | "cancelled";
+	outcome: AnsweredSecret["outcome"];
+	oneTime?: boolean | undefined;
 }) {
 	return (
 		<div className="tool secret-card" data-testid="secret-answered" dir="ltr">
 			<div className="tool-head">
-				<Dot tone={outcome === "saved" ? "ok" : "idle"} />
+				<Dot tone={outcome === "cancelled" || outcome === "unused" ? "idle" : "ok"} />
 				<span className="cmd">secret</span>
 				<span className="args">{name}</span>
 				<span className="spacer" />
-				<span className="secret-card-outcome">
-					{outcome === "saved" ? "Saved" : "Cancelled"}
-				</span>
+				{oneTime ? <Tag>one-time</Tag> : null}
+				<span className="secret-card-outcome">{OUTCOMES[outcome]}</span>
 			</div>
 		</div>
 	);
@@ -70,6 +80,8 @@ export function SecretCard({
 	const id = useId();
 	const name = request.name ?? "a secret";
 	const existing = request.existing === true;
+	// Never stored, so it has no scope to choose.
+	const oneTime = request.oneTime === true;
 	const defaultPlaceholder = `$ACORND_${request.name ?? "NAME"}`;
 	const [description, setDescription] = useState(request.description ?? "");
 	const [value, setValue] = useState(() => typed?.get(request.requestId) ?? "");
@@ -139,6 +151,7 @@ export function SecretCard({
 			data-testid="secret-request-card"
 			data-secret-request={request.requestId}
 			aria-label={`Set ${name}`}
+			data-one-time={oneTime ? "true" : undefined}
 			dir="ltr"
 			noValidate
 			onSubmit={(event) => {
@@ -151,6 +164,7 @@ export function SecretCard({
 				<span className="cmd">secret</span>
 				<span className="args">{name}</span>
 				<span className="spacer" />
+				{oneTime ? <Tag tone="warn">one-time</Tag> : null}
 				<Tag tone="warn">Needs a secret</Tag>
 			</div>
 			<div className="secret-card-body">
@@ -169,7 +183,13 @@ export function SecretCard({
 							}}
 						/>
 						<Button type="submit" variant="primary" disabled={!valid || saving}>
-							{saving ? "Saving…" : "Save secret"}
+							{oneTime
+								? saving
+									? "Sending…"
+									: "Use once"
+								: saving
+									? "Saving…"
+									: "Save secret"}
 						</Button>
 					</div>
 				</div>
@@ -230,29 +250,33 @@ export function SecretCard({
 						<p className="secret-note">Commands can read this value.</p>
 					</div>
 				)}
-				<div className="secret-field">
-					<span className="secret-label">where</span>
-					{admin ? (
-						<div className="secret-scope" role="group" aria-label="Secret scope">
-							{(["workspace", "global"] as const).map((option) => (
-								<button
-									type="button"
-									key={option}
-									className={`btn btn-sm${scope === option ? " on" : ""}`}
-									aria-pressed={scope === option}
-									onClick={() => setScope(option)}
-								>
-									{option === "workspace" ? "This workspace" : "Every workspace"}
-								</button>
-							))}
-						</div>
-					) : (
-						<span className="secret-card-text">This workspace</span>
-					)}
-					{scope === "global" ? (
-						<p className="secret-note">Every workspace will be able to use it.</p>
-					) : null}
-				</div>
+				{oneTime ? null : (
+					<div className="secret-field">
+						<span className="secret-label">where</span>
+						{admin ? (
+							<div className="secret-scope" role="group" aria-label="Secret scope">
+								{(["workspace", "global"] as const).map((option) => (
+									<button
+										type="button"
+										key={option}
+										className={`btn btn-sm${scope === option ? " on" : ""}`}
+										aria-pressed={scope === option}
+										onClick={() => setScope(option)}
+									>
+										{option === "workspace"
+											? "This workspace"
+											: "Every workspace"}
+									</button>
+								))}
+							</div>
+						) : (
+							<span className="secret-card-text">This workspace</span>
+						)}
+						{scope === "global" ? (
+							<p className="secret-note">Every workspace will be able to use it.</p>
+						) : null}
+					</div>
+				)}
 				{substitutes ? (
 					<details
 						className="secret-card-options"

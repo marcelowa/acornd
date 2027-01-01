@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
 import { SecretCard } from "../components/SecretCard";
@@ -16,7 +16,13 @@ import { wireFixtures } from "../storybook/fixtures";
 import type { WireSecretEvent } from "../wire";
 
 function request(requestId: string, extra: Partial<WireSecretEvent> = {}): WireSecretEvent {
-	return { kind: "request", requestId, conversationId: "7", queued: true, ...extra };
+	return {
+		kind: "request",
+		requestId,
+		conversationId: "7",
+		queued: true,
+		...extra,
+	};
 }
 
 const nothing = async (): Promise<void> => undefined;
@@ -54,9 +60,9 @@ describe("pending secret data", () => {
 		}
 	});
 
-	it("never offers the stored-secret card for a one-time or remove request", () => {
+	it("never offers a value card for a remove request", () => {
 		expect(answerableSecret(request("a"))).toBe(true);
-		expect(answerableSecret(request("a", { oneTime: true }))).toBe(false);
+		expect(answerableSecret(request("a", { oneTime: true }))).toBe(true);
 		expect(answerableSecret(request("a", { action: "remove" }))).toBe(false);
 	});
 });
@@ -80,11 +86,39 @@ describe("the card for queued requests", () => {
 	});
 });
 
+describe("the one-time card", () => {
+	it("has no scope to choose and sends the value once", async () => {
+		const onAnswer = vi.fn(async () => undefined);
+		render(
+			<SecretCard
+				request={request("a", {
+					name: "OTP",
+					description: "a code",
+					oneTime: true,
+				})}
+				onAnswer={onAnswer}
+				onCancel={nothing}
+			/>,
+		);
+		expect(screen.getByText("one-time")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "This workspace" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Save secret" })).toBeNull();
+		fireEvent.change(screen.getByTestId("secret-request-value"), {
+			target: { value: "123" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Use once" }));
+		await waitFor(() =>
+			expect(onAnswer).toHaveBeenCalledWith("a", expect.objectContaining({ value: "123" })),
+		);
+	});
+});
+
 describe("answered requests", () => {
 	it("reads State.answeredSecrets and skips malformed records", () => {
 		const state = parseWorkspaceState(wireFixtures.state, "home");
 		expect(state.answeredSecrets.map((item) => [item.name, item.outcome])).toEqual([
 			["NPM_TOKEN", "saved"],
+			["OTP_CODE", "used"],
 		]);
 		expect(parseAnsweredSecrets([null, { requestId: "a", outcome: "saved" }])).toEqual([]);
 	});
@@ -102,9 +136,21 @@ describe("answered requests", () => {
 		]);
 		expect(answeredFrom(undefined, "saved")).toEqual([]);
 		expect(answeredFrom({ ...asked, toolCallId: undefined }, "saved")).toEqual([]);
-		expect(answeredFrom({ ...asked, oneTime: true }, "saved")).toEqual([]);
 		const once = mergeAnsweredSecrets([], answeredFrom(asked, "saved"));
 		expect(mergeAnsweredSecrets(once, answeredFrom(asked, "saved"))).toEqual(once);
+	});
+
+	it("moves a one-time value from active to how it ended, never back", () => {
+		const asked = request("a", {
+			name: "OTP",
+			toolCallId: "c1",
+			oneTime: true,
+		});
+		const active = answeredFrom(asked, "saved");
+		expect(active[0]).toMatchObject({ oneTime: true, outcome: "active" });
+		const used = mergeAnsweredSecrets(active, [{ ...active[0]!, outcome: "used" }]);
+		expect(used.map((item) => item.outcome)).toEqual(["used"]);
+		expect(mergeAnsweredSecrets(used, active)).toEqual(used);
 	});
 });
 

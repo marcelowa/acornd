@@ -309,6 +309,9 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 		AnsweredSecrets: []AnsweredSecret{{
 			RequestID: "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a12", ConversationID: "7",
 			ToolCallID: "call_0", Name: "NPM_TOKEN", Outcome: "saved",
+		}, {
+			RequestID: "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a13", ConversationID: "7",
+			ToolCallID: "call_1", Name: "OTP_CODE", OneTime: true, Outcome: "used",
 		}},
 		Agents: []protocol.AgentSummary{{
 			Name: "general", Description: "d", Source: "built-in", Layer: "global",

@@ -308,6 +308,14 @@
 			"toolCallId": "call_0",
 			"name": "NPM_TOKEN",
 			"outcome": "saved"
+		},
+		{
+			"requestId": "8b1c5f0e-2f7a-4a9d-9a1f-2d6e8c4b7a13",
+			"conversationId": "7",
+			"toolCallId": "call_1",
+			"name": "OTP_CODE",
+			"oneTime": true,
+			"outcome": "used"
 		}
 	],
 	"agents": [
