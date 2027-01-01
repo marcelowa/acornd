@@ -20,7 +20,7 @@ import {
 	type SandboxEngine,
 } from "./sandbox.ts";
 import { parseSecrets, type SecretInfo } from "./secrets.ts";
-import { createWorker } from "./worker.ts";
+import { createWorker, type Worker } from "./worker.ts";
 
 interface Args {
 	workspace: string;
@@ -137,7 +137,23 @@ async function sandboxEngine(name: string): Promise<SandboxEngine | undefined> {
 const args = parseArgs(process.argv.slice(2));
 await mkdir(dirname(args.storage), { recursive: true });
 
-const worker = await createWorker(
+// Input is read from the start: starting can wait on a sandbox wake, whose answer arrives here.
+// Everything else is held until the worker has started.
+let worker: Worker | undefined = undefined;
+let takeWakeAnswer: (line: string) => boolean = () => false;
+const held: string[] = [];
+let ended = false;
+const lines = createInterface({ input: process.stdin, terminal: false });
+lines.on("line", (line) => {
+	if (worker !== undefined) worker.receive(line);
+	else if (!takeWakeAnswer(line)) held.push(line);
+});
+lines.on("close", () => {
+	if (worker !== undefined) worker.end();
+	else ended = true;
+});
+
+const created = await createWorker(
 	{
 		workspace: args.workspace,
 		home: args.home,
@@ -148,14 +164,16 @@ const worker = await createWorker(
 	},
 	{
 		openStorage: () => openNodeSqliteStorage(args.storage),
-		openSandbox: (wake) => openSandboxForWorkspace(args, wake),
+		openSandbox: (wake, answer) => {
+			takeWakeAnswer = answer;
+			return openSandboxForWorkspace(args, wake);
+		},
 		write: emit,
 		now: Date.now,
 		exit: () => process.exit(0),
 	},
 );
-await worker.start();
-
-const lines = createInterface({ input: process.stdin, terminal: false });
-lines.on("line", (line) => worker.receive(line));
-lines.on("close", () => worker.end());
+await created.start();
+worker = created;
+for (const line of held) worker.receive(line);
+if (ended) worker.end();

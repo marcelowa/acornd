@@ -181,9 +181,7 @@ const sandboxWakeTimeout = 2 * time.Minute
 func (c *Control) answerSandboxWake(frame protocol.Frame) {
 	ctx, cancel := context.WithTimeout(context.Background(), sandboxWakeTimeout)
 	defer cancel()
-	c.lifecycle.Lock()
-	state := c.provisionSandbox(ctx)
-	c.lifecycle.Unlock()
+	state := c.provisionForWake(ctx)
 
 	c.mu.Lock()
 	c.sandbox = state
@@ -202,6 +200,18 @@ func (c *Control) answerSandboxWake(frame protocol.Frame) {
 	}); err != nil {
 		workerpool.Log("answer sandbox wake: %v", err)
 	}
+}
+
+// provisionForWake waits out a secret restart, except a worker restart: that one holds
+// lifecycle until its new worker has answered, and the worker may be waiting for this wake.
+func (c *Control) provisionForWake(ctx context.Context) SandboxState {
+	if !c.secretRestart.Load() {
+		c.lifecycle.Lock()
+		defer c.lifecycle.Unlock()
+	}
+	c.wakeMu.Lock()
+	defer c.wakeMu.Unlock()
+	return c.provisionSandbox(ctx)
 }
 
 // sandboxRefusal is why there is no sandbox, when there is not one: an engine this build has
