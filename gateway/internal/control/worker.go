@@ -111,6 +111,12 @@ func (c *Control) startWorkerLocked(ctx context.Context) error {
 	if len(command) == 0 {
 		command = defaultWorkerCommand
 	}
+	// The whole start is one step for Close, so the worker it launches is there to be closed.
+	ctx, done, err := c.beginStart(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
 	// The sandbox is made first, because the worker is told to use it and refuses to run
 	// anything without it. A failure is a state, not a stop: the workspace opens, the tools
 	// say what is missing, and the rest of the product works.

@@ -88,6 +88,8 @@ Lock order inside `control` (comments in `workspaces.go` and `hub.go`): the regi
 then `Workspaces.mu`, then a `Control`'s `mu`, then the update hub's `mu`. Never the reverse.
 `lockorder_test.go` holds one of these edges. A `Control`'s queue has its own order: `lifecycle`,
 then `pendingWriteMu`, then `pendingMu`.
+Every path that starts a sandbox asks `beginStart` first, so `Close` can cancel it and wait for it
+before it stops the sandbox. A new such path has to do the same.
 
 ## Who may call the console
 

@@ -701,6 +701,11 @@ func (c *Control) applyRestart(ctx context.Context, manager *sandbox.Manager) bo
 }
 
 func (c *Control) restartSandboxForSecrets(ctx context.Context, manager *sandbox.Manager, delivery sandbox.Delivery) bool {
+	ctx, done, err := c.beginStart(ctx)
+	if err != nil {
+		return false
+	}
+	defer done()
 	resolved := c.resolveSecrets(delivery)
 	policy := c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome)
 	policy.Secrets = resolved.delivered

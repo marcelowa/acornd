@@ -174,6 +174,42 @@ func (c *Control) recordProvisionedSecrets(ctx context.Context, manager *sandbox
 // back. It covers a start, not an install: a worker only exists after the first provision.
 const sandboxWakeTimeout = 2 * time.Minute
 
+// beginStart admits one sandbox start, which Close cancels and waits for. The returned
+// function ends it. A closing control admits none.
+func (c *Control) beginStart(ctx context.Context) (context.Context, func(), error) {
+	c.startsMu.Lock()
+	defer c.startsMu.Unlock()
+	if c.closing.Err() != nil {
+		return nil, nil, errClosed
+	}
+	c.starts.Add(1)
+	ctx, cancel := context.WithCancel(ctx)
+	unhook := context.AfterFunc(c.closing, cancel)
+	return ctx, func() {
+		unhook()
+		cancel()
+		c.starts.Done()
+	}, nil
+}
+
+// endStarts refuses new sandbox starts and waits for those in progress, for no longer than
+// startsWait.
+func (c *Control) endStarts() {
+	c.startsMu.Lock()
+	c.beginClosing()
+	c.startsMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		c.starts.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(c.startsWait):
+		workerpool.Log("a sandbox was still starting for %s after %s: stopping it", c.opts.Workspace.Name, c.startsWait)
+	}
+}
+
 // answerSandboxWake starts a sandbox the engine stopped for being idle, then tells the
 // worker to attach. The worker cannot start it itself: a substitute secret's stored config
 // names a host variable whose value lives in this process's vault, and a start from the
@@ -211,6 +247,12 @@ func (c *Control) provisionForWake(ctx context.Context) SandboxState {
 	}
 	c.wakeMu.Lock()
 	defer c.wakeMu.Unlock()
+	// After the locks: a wake still waiting for one has started nothing for Close to wait for.
+	ctx, done, err := c.beginStart(ctx)
+	if err != nil {
+		return SandboxState{Problem: err.Error()}
+	}
+	defer done()
 	return c.provisionSandbox(ctx)
 }
 
