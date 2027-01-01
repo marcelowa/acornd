@@ -55,7 +55,7 @@ removed when the token allows it; otherwise the apply names the dashboard step.
 func remoteStatus(argv []string) {
 	flags := flag.NewFlagSet("remote status", flag.ContinueOnError)
 	dataDir := flags.String("data-dir", "", "the acornd folder (default: ~/.acornd)")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		os.Exit(2)
 	}
 	dir, err := resolveDataDir(*dataDir)
@@ -99,7 +99,7 @@ func remoteApply(argv []string) {
 	hostname := flags.String("hostname", "", "the hostname the console answers on")
 	zoneName := flags.String("zone", "", "the Cloudflare zone the hostname belongs to")
 	token := flags.String("token", "", "the Cloudflare API token (default: ACORND_CLOUDFLARE_TOKEN)")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		os.Exit(2)
 	}
 	dir, err := resolveDataDir(*dataDir)

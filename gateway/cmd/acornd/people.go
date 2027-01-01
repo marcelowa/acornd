@@ -210,10 +210,12 @@ type modelsRequest struct {
 func parseModels(verb string, argv []string) modelsRequest {
 	flags := flag.NewFlagSet(verb, flag.ContinueOnError)
 	dataDir := flags.String("data-dir", "", "the acornd folder (default: ~/.acornd)")
-	if err := flags.Parse(argv); err != nil {
+	// Flags are taken on either side of the email, so that none is ever saved as a model (#221).
+	flagArgs, positional := splitFlags(argv, map[string]bool{"data-dir": true})
+	if err := flags.Parse(flagArgs); err != nil {
 		os.Exit(2)
 	}
-	if flags.NArg() < 1 {
+	if len(positional) < 1 {
 		fmt.Fprintf(os.Stderr, "acornd: %s needs one email address, and any models after it\n", verb)
 		os.Exit(2)
 	}
@@ -221,5 +223,5 @@ func parseModels(verb string, argv []string) modelsRequest {
 	if err != nil {
 		logFatal(err)
 	}
-	return modelsRequest{book: book, address: flags.Arg(0), models: flags.Args()[1:]}
+	return modelsRequest{book: book, address: positional[0], models: positional[1:]}
 }
