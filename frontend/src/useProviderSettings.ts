@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopBridge, errorSentence } from "./bridge";
 import type { DefaultsState, ProviderAuthPayload, ProviderAuthType, ProviderInfo } from "./bridge";
-import { parseDefaultsState } from "./slice8Data";
 import { loadProviders, settingsKeys, type ProviderBase } from "./settings/loaders";
 import { useSettingsResource } from "./settings/settingsCache";
 import {
@@ -41,9 +40,6 @@ export interface ProviderSettings {
 	setDefaultModel: (provider: string, modelId: string) => Promise<void>;
 	setDefaultThinking: (level: string) => Promise<void>;
 	setDefaultAgent: (definition: string) => Promise<void>;
-	setWorkspaceDefaultModel: (provider: string, modelId: string) => Promise<void>;
-	setWorkspaceDefaultThinking: (level: string) => Promise<void>;
-	setWorkspaceDefaultAgent: (definition: string) => Promise<void>;
 	openUrl: (url: string) => Promise<void>;
 	clearActionError: () => void;
 }
@@ -75,13 +71,6 @@ export function useProviderSettings(
 		(value: Record<string, string[]>): void => {
 			if (data === null) return;
 			setResourceData({ ...data, allowlist: value });
-		},
-		[data, setResourceData],
-	);
-	const setDefaultsState = useCallback(
-		(value: DefaultsState): void => {
-			if (data === null) return;
-			setResourceData({ ...data, defaultsState: value });
 		},
 		[data, setResourceData],
 	);
@@ -350,49 +339,6 @@ export function useProviderSettings(
 		[runDefaultCommand],
 	);
 
-	const runWorkspaceDefaultCommand = useCallback(
-		async (command: () => Promise<unknown>): Promise<void> => {
-			setActionError(null);
-			const generation = generationRef.current;
-			try {
-				const raw = await command();
-				if (generation !== generationRef.current) return;
-				const next = parseDefaultsState(raw);
-				await reloadAll(false);
-				if (generation !== generationRef.current) return;
-				setDefaultsState(next);
-			} catch (caught) {
-				if (generation !== generationRef.current) return;
-				setActionError(errorSentence(caught));
-			}
-		},
-		[reloadAll, setDefaultsState],
-	);
-
-	const setWorkspaceDefaultModel = useCallback(
-		(provider: string, modelId: string) =>
-			runWorkspaceDefaultCommand(() =>
-				desktopBridge().setWorkspaceDefaultModel(workspace, provider, modelId),
-			),
-		[runWorkspaceDefaultCommand, workspace],
-	);
-
-	const setWorkspaceDefaultThinking = useCallback(
-		(level: string) =>
-			runWorkspaceDefaultCommand(() =>
-				desktopBridge().setWorkspaceDefaultThinking(workspace, level),
-			),
-		[runWorkspaceDefaultCommand, workspace],
-	);
-
-	const setWorkspaceDefaultAgent = useCallback(
-		(definition: string) =>
-			runWorkspaceDefaultCommand(() =>
-				desktopBridge().setWorkspaceDefaultAgent(workspace, definition),
-			),
-		[runWorkspaceDefaultCommand, workspace],
-	);
-
 	const openUrl = useCallback(async (url: string): Promise<void> => {
 		setActionError(null);
 		try {
@@ -434,9 +380,6 @@ export function useProviderSettings(
 		setDefaultModel,
 		setDefaultThinking,
 		setDefaultAgent,
-		setWorkspaceDefaultModel,
-		setWorkspaceDefaultThinking,
-		setWorkspaceDefaultAgent,
 		openUrl,
 		clearActionError: useCallback(() => setActionError(null), []),
 	};

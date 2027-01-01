@@ -512,7 +512,7 @@ test("web bridge claims, uploads, downloads, and opens settings and runs", async
 	await page.goto("/settings");
 	await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 	await expect(page.getByTestId("settings")).toBeVisible();
-	await expect(page.getByTestId("defaults-effective-model")).toContainText("anthropic / sonnet");
+	await expect(page.getByTestId("default-model-select")).toHaveValue(/^anthropic\/sonnet/);
 	await page.getByRole("button", { name: /People/ }).click();
 	await expect(page.getByText("ada@example.com")).toBeVisible();
 	await page.getByTestId("web-sign-out").click();

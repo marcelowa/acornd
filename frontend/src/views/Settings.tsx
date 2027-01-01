@@ -16,21 +16,18 @@ import {
 } from "../providerData";
 import { useProviderSettings, type ProviderSettings } from "../useProviderSettings";
 import { RealAccountPane } from "../settings/RealAccountPane";
-import { RealAgentsPane } from "../settings/RealAgentsPane";
 import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
 import { RealRemotePane } from "../settings/RealRemotePane";
 import { RealSecretsPane } from "../settings/RealSecretsPane";
 import { RealUpdatesPane } from "../settings/RealUpdatesPane";
-import { GeneralExtras } from "../settings/GeneralExtras";
+import { ThemeSection } from "../settings/ThemeSection";
 import { PaneLoading } from "../settings/RealPaneShared";
 import { paneKey, paneSnapshot, preloadPane, type SettingsPaneId } from "../settings/loaders";
 import { useSettingsCache } from "../settings/settingsCache";
 import { captureScrollState, restoreScrollState, type ScrollState } from "../lib/scrollMemory";
-import { deriveScopeChain, formatTraceContributes } from "../settings/settingsData";
 import type { ThemeChoice } from "../preferences";
 import { useSettingsWorkspace } from "../workspaceScope";
-import type { SetupPane } from "../settings/setupData";
 
 type Pane = SettingsPaneId;
 
@@ -127,13 +124,6 @@ const initialProviders: Provider[] = [
 	},
 ];
 
-const agents = [
-	{ name: "general", layer: "built-in", source: "built-in" },
-	{ name: "reviewer", layer: "global", source: "agents/reviewer.md" },
-	{ name: "tester", layer: "workspace", source: ".acornd/agents/tester.md" },
-	{ name: "writer", layer: "global", source: "agents/writer.md" },
-];
-
 interface SecretRow {
 	name: string;
 	scope: "workspace" | "install";
@@ -147,7 +137,7 @@ const initialSecrets: SecretRow[] = [
 	{ name: "OPENAI_API_KEY", scope: "install", delivery: "env", hosts: "api.openai.com" },
 ];
 
-type RealCountKey = "agents" | "secrets" | "people" | "updates";
+type RealCountKey = "secrets" | "people" | "updates";
 
 export function Settings({
 	initialPane,
@@ -172,7 +162,6 @@ export function Settings({
 		const known: readonly string[] = [
 			"defaults",
 			"models",
-			"agents",
 			"secrets",
 			"people",
 			"account",
@@ -189,7 +178,6 @@ export function Settings({
 	const [tick, setTick] = useState(0);
 	const [connectTarget, setConnectTarget] = useState<ProviderInfo | null>(null);
 	const [realCounts, setRealCounts] = useState<Record<RealCountKey, string | undefined>>({
-		agents: undefined,
 		secrets: undefined,
 		people: undefined,
 		updates: undefined,
@@ -290,10 +278,6 @@ export function Settings({
 			current[key] === value ? current : { ...current, [key]: value },
 		);
 	}, []);
-	const countAgents = useCallback(
-		(value: string | undefined) => setRealCount("agents", value),
-		[setRealCount],
-	);
 	const countSecrets = useCallback(
 		(value: string | undefined) => setRealCount("secrets", value),
 		[setRealCount],
@@ -308,7 +292,6 @@ export function Settings({
 	);
 	useEffect(() => {
 		setRealCounts({
-			agents: undefined,
 			secrets: undefined,
 			people: undefined,
 			updates: undefined,
@@ -345,12 +328,6 @@ export function Settings({
 							label="Models & providers"
 							active={pane === "models"}
 							onClick={() => selectPane("models")}
-						/>
-						<SideItem
-							label="Agents"
-							count={realMode ? realCounts.agents : "4"}
-							active={pane === "agents"}
-							onClick={() => selectPane("agents")}
 						/>
 						<div className="sgroup">Access</div>
 						<SideItem
@@ -405,16 +382,8 @@ export function Settings({
 							realMode ? (
 								<RealDefaultsPane
 									settings={settings}
-									admin={admin}
-									gatewayId={gatewayId}
-									workspace={workspace}
 									themeChoice={themeChoice}
 									onThemeChange={onThemeChange}
-									onOpenPane={(target) => {
-										if (target === "models") selectPane("models");
-										else if (target === "remote") selectPane("remote");
-										else if (admin) selectPane("people");
-									}}
 								/>
 							) : (
 								<DefaultsPane />
@@ -439,17 +408,6 @@ export function Settings({
 								/>
 							) : (
 								<ModelsPane />
-							)
-						) : null}
-						{visiblePane === "agents" ? (
-							realMode ? (
-								<RealAgentsPane
-									gatewayId={gatewayId}
-									workspace={workspace}
-									onCount={countAgents}
-								/>
-							) : (
-								<AgentsPane />
 							)
 						) : null}
 						{visiblePane === "secrets" ? (
@@ -581,18 +539,18 @@ function DefaultsPane() {
 		<>
 			<PaneHead title="Defaults" />
 			<div className="pane-b">
-				<div className="card">
+				<div className="card defaults-fields">
 					<h3 className="card-h">Install defaults</h3>
 					<div className="frow">
-						<span className="field-label">Default model</span>
+						<span className="field-label">Model</span>
 						<div className="select">
 							<span className="mono">anthropic / sonnet-4.5</span>
 							<span className="tri" />
 						</div>
 					</div>
 					<div className="frow">
-						<span className="field-label">Default thinking</span>
-						<div className="seg" style={{ width: 220 }}>
+						<span className="field-label">Thinking</span>
+						<div className="seg">
 							{["off", "low", "medium", "high"].map((level) => (
 								<button
 									type="button"
@@ -605,7 +563,7 @@ function DefaultsPane() {
 						</div>
 					</div>
 					<div className="frow">
-						<span className="field-label">Default agent</span>
+						<span className="field-label">Agent</span>
 						<div className="select">
 							<span className="mono">general</span>
 							<span className="tri" />
@@ -907,23 +865,14 @@ function RealStatusStrips({ settings }: { settings: ProviderSettings }) {
 
 export function RealDefaultsPane({
 	settings,
-	admin = true,
-	gatewayId,
 	themeChoice,
 	onThemeChange,
-	onOpenPane,
 }: {
 	settings: ProviderSettings;
-	admin?: boolean | undefined;
-	gatewayId?: string | undefined;
-	workspace?: string | undefined;
 	themeChoice?: ThemeChoice | undefined;
 	onThemeChange?: ((choice: ThemeChoice) => void) | undefined;
-	onOpenPane?: ((pane: SetupPane) => void) | undefined;
 }) {
 	const state = settings.state;
-	const defaults = settings.defaultsState;
-	const scope = defaults !== null ? deriveScopeChain(defaults) : null;
 	const choices = allowedModelChoices(settings.providers, settings.allowlist);
 	const installModel = state?.installDefaults.model;
 	const resolvedModel = state?.defaultModel;
@@ -958,62 +907,6 @@ export function RealDefaultsPane({
 	const agentValue = state?.installDefaults.agent || state?.defaultAgent || "general";
 	const agentNames = state?.agents.map((agent) => agent.name) ?? [];
 	const agentOptions = [...new Set([...agentNames, ...(agentValue === "" ? [] : [agentValue])])];
-	const workspaceDefaults = defaults?.workspaceDefaults ?? state?.workspaceDefaults;
-	const workspaceModel = workspaceDefaults?.model;
-	const workspaceThinking = workspaceDefaults?.thinking ?? "";
-	const workspaceAgent = workspaceDefaults?.agent ?? "";
-	const workspaceHasOverride =
-		workspaceModel !== undefined || workspaceThinking !== "" || workspaceAgent !== "";
-	const workspaceSummary = workspaceHasOverride
-		? [
-				workspaceModel !== undefined
-					? `${workspaceModel.provider} / ${workspaceModel.modelId}`
-					: "inherit",
-				workspaceThinking !== "" ? workspaceThinking : "inherit",
-				workspaceAgent !== "" ? workspaceAgent : "inherit",
-			].join(" · ")
-		: "inherit";
-	const workspaceModelKey = workspaceModel
-		? `${workspaceModel.provider}/${workspaceModel.modelId}`
-		: "";
-	const workspaceModelOptions = choices.map((choice) => ({
-		value: `${choice.provider.id}/${choice.model.id}`,
-		label: `${choice.provider.id} / ${choice.model.id}`,
-	}));
-	if (
-		workspaceModel !== undefined &&
-		!workspaceModelOptions.some((option) => option.value === workspaceModelKey)
-	) {
-		workspaceModelOptions.unshift({
-			value: workspaceModelKey,
-			label: `${workspaceModel.provider} / ${workspaceModel.modelId}`,
-		});
-	}
-	const workspaceModelTarget =
-		defaults?.workspaceDefaults.model ??
-		defaults?.defaultModel ??
-		installModel ??
-		resolvedModel;
-	const workspaceModelInfo =
-		workspaceModelTarget === undefined
-			? undefined
-			: settings.providers
-					.find((item) => item.id === workspaceModelTarget.provider)
-					?.models.find((model) => model.id === workspaceModelTarget.modelId);
-	const workspaceLevels =
-		workspaceModelInfo?.thinkingLevels !== undefined &&
-		workspaceModelInfo.thinkingLevels.length > 0
-			? workspaceModelInfo.thinkingLevels
-			: ["off", "low", "medium", "high"];
-	const workspaceAgentNames =
-		defaults?.agents.map((agent) => agent.name) ??
-		state?.agents.map((agent) => agent.name) ??
-		[];
-	const workspaceAgentOptions = [
-		...new Set([...workspaceAgentNames, ...(workspaceAgent === "" ? [] : [workspaceAgent])]),
-	];
-	const originTone = (origin: string): "ok" | "warn" | "mute" =>
-		origin === "install" ? "ok" : origin === "workspace" ? "warn" : "mute";
 	const hasModel = choices.length > 0 && modelValue !== "";
 
 	return (
@@ -1021,320 +914,85 @@ export function RealDefaultsPane({
 			<PaneHead title="Defaults" />
 			<div className="pane-b">
 				<RealStatusStrips settings={settings} />
-				<GeneralExtras
-					settings={settings}
-					admin={admin}
-					gatewayId={gatewayId}
-					themeChoice={themeChoice}
-					onThemeChange={onThemeChange}
-					onOpenPane={(target) => onOpenPane?.(target)}
-				/>
+				<ThemeSection themeChoice={themeChoice} onThemeChange={onThemeChange} />
 				{settings.loading && state === null ? (
 					<PaneLoading testId="settings-loading" />
 				) : state === null ? null : (
-					<>
-						<div className="card">
-							<h3 className="card-h">Install defaults</h3>
-							<div className="frow">
-								<span className="field-label">Default model</span>
-								<select
-									className="gw-input mono"
-									value={modelValue}
-									disabled={choices.length === 0}
-									onChange={(event) => {
-										const raw = event.target.value;
-										const slash = raw.indexOf("/");
-										if (slash <= 0) return;
-										void settings.setDefaultModel(
-											raw.slice(0, slash),
-											raw.slice(slash + 1),
-										);
-									}}
-									aria-label="Default model"
-									data-testid="default-model-select"
-								>
-									{choices.length === 0 ? (
-										<option value="">No allowed models</option>
-									) : (
-										<>
-											{modelValue === "" ? (
-												<option value="">none</option>
-											) : null}
-											{choices.map((choice) => {
-												const value = `${choice.provider.id}/${choice.model.id}`;
-												return (
-													<option key={value} value={value}>
-														{choice.provider.id} / {choice.model.id}
-													</option>
-												);
-											})}
-										</>
-									)}
-								</select>
-							</div>
-							<div className="frow">
-								<span className="field-label">Default thinking</span>
-								<div className="seg" style={{ width: 220 }}>
-									{levels.map((level) => (
-										<button
-											type="button"
-											key={level}
-											className={level === thinkingValue ? "on" : ""}
-											disabled={!hasModel}
-											onClick={() => void settings.setDefaultThinking(level)}
-											data-testid={`default-thinking-${level}`}
-										>
-											{level}
-										</button>
-									))}
-								</div>
-							</div>
-							<div className="frow">
-								<span className="field-label">Default agent</span>
-								<select
-									className="gw-input mono"
-									value={agentValue}
-									disabled={agentNames.length === 0}
-									onChange={(event) => {
-										if (event.target.value !== "")
-											void settings.setDefaultAgent(event.target.value);
-									}}
-									aria-label="Default agent"
-									data-testid="default-agent-select"
-								>
-									{agentOptions.map((name) => (
-										<option key={name} value={name}>
-											{name}
-										</option>
-									))}
-								</select>
+					<div className="card defaults-fields">
+						<h3 className="card-h">Install defaults</h3>
+						<div className="frow">
+							<span className="field-label">Model</span>
+							<select
+								className="gw-input mono"
+								value={modelValue}
+								disabled={choices.length === 0}
+								onChange={(event) => {
+									const raw = event.target.value;
+									const slash = raw.indexOf("/");
+									if (slash <= 0) return;
+									void settings.setDefaultModel(
+										raw.slice(0, slash),
+										raw.slice(slash + 1),
+									);
+								}}
+								aria-label="Model"
+								data-testid="default-model-select"
+							>
+								{choices.length === 0 ? (
+									<option value="">No allowed models</option>
+								) : (
+									<>
+										{modelValue === "" ? <option value="">none</option> : null}
+										{choices.map((choice) => {
+											const value = `${choice.provider.id}/${choice.model.id}`;
+											return (
+												<option key={value} value={value}>
+													{choice.provider.id} / {choice.model.id}
+												</option>
+											);
+										})}
+									</>
+								)}
+							</select>
+						</div>
+						<div className="frow">
+							<span className="field-label">Thinking</span>
+							<div className="seg">
+								{levels.map((level) => (
+									<button
+										type="button"
+										key={level}
+										className={level === thinkingValue ? "on" : ""}
+										disabled={!hasModel}
+										onClick={() => void settings.setDefaultThinking(level)}
+										data-testid={`default-thinking-${level}`}
+									>
+										{level}
+									</button>
+								))}
 							</div>
 						</div>
-						{scope !== null && defaults !== null ? (
-							<>
-								<h2 className="gal-sub">Scope chain</h2>
-								<div className="card" data-testid="defaults-scope-chain">
-									<div className="grid2">
-										<div data-testid="defaults-effective">
-											<h3 className="card-h">Effective</h3>
-											<div
-												className="kv"
-												data-testid="defaults-effective-model"
-											>
-												<span className="k">model</span>
-												<span className="v mono">
-													{scope.effective.model}
-												</span>
-												<Tag
-													tone={originTone(scope.effective.origins.model)}
-												>
-													<span data-testid="defaults-origin-model">
-														{scope.effective.origins.model}
-													</span>
-												</Tag>
-											</div>
-											<div
-												className="kv"
-												data-testid="defaults-effective-thinking"
-											>
-												<span className="k">thinking</span>
-												<span className="v">
-													{scope.effective.thinking}
-												</span>
-												<Tag
-													tone={originTone(
-														scope.effective.origins.thinking,
-													)}
-												>
-													<span data-testid="defaults-origin-thinking">
-														{scope.effective.origins.thinking}
-													</span>
-												</Tag>
-											</div>
-											<div
-												className="kv"
-												data-testid="defaults-effective-agent"
-											>
-												<span className="k">agent</span>
-												<span className="v">{scope.effective.agent}</span>
-												<Tag
-													tone={originTone(scope.effective.origins.agent)}
-												>
-													<span data-testid="defaults-origin-agent">
-														{scope.effective.origins.agent}
-													</span>
-												</Tag>
-											</div>
-										</div>
-										<div>
-											<div data-testid="defaults-install-layer">
-												<h3 className="card-h">Install layer</h3>
-												<div
-													className="kv"
-													data-testid="defaults-install-model"
-												>
-													<span className="k">model</span>
-													<span className="v mono">
-														{scope.install.model}
-													</span>
-												</div>
-												<div
-													className="kv"
-													data-testid="defaults-install-thinking"
-												>
-													<span className="k">thinking</span>
-													<span className="v">
-														{scope.install.thinking}
-													</span>
-												</div>
-												<div
-													className="kv"
-													data-testid="defaults-install-agent"
-												>
-													<span className="k">agent</span>
-													<span className="v">{scope.install.agent}</span>
-												</div>
-											</div>
-											<div
-												data-testid="defaults-workspace-layer"
-												style={{ marginTop: 18 }}
-											>
-												<h3 className="card-h">Workspace layer</h3>
-												<div
-													className="kv"
-													data-testid="defaults-workspace-summary"
-												>
-													<span className="k">workspace</span>
-													<span className="v">{workspaceSummary}</span>
-												</div>
-												<div className="frow">
-													<span className="field-label">
-														Workspace model
-													</span>
-													<select
-														className="gw-input mono"
-														value={workspaceModelKey}
-														disabled={
-															workspaceModelOptions.length === 0
-														}
-														onChange={(event) => {
-															const raw = event.target.value;
-															const slash = raw.indexOf("/");
-															if (slash > 0) {
-																void settings.setWorkspaceDefaultModel(
-																	raw.slice(0, slash),
-																	raw.slice(slash + 1),
-																);
-															} else if (raw === "") {
-																void settings.setWorkspaceDefaultModel(
-																	"",
-																	"",
-																);
-															}
-														}}
-														aria-label="Workspace default model"
-														data-testid="workspace-default-model"
-													>
-														<option value="">—</option>
-														{workspaceModelOptions.map((option) => (
-															<option
-																key={option.value}
-																value={option.value}
-															>
-																{option.label}
-															</option>
-														))}
-													</select>
-												</div>
-												<div className="frow">
-													<span className="field-label">
-														Workspace thinking
-													</span>
-													<div className="seg" style={{ width: 220 }}>
-														{workspaceLevels.map((level) => (
-															<button
-																type="button"
-																key={level}
-																className={
-																	level === workspaceThinking
-																		? "on"
-																		: ""
-																}
-																onClick={() =>
-																	void settings.setWorkspaceDefaultThinking(
-																		level,
-																	)
-																}
-																data-testid={`workspace-default-thinking-${level}`}
-															>
-																{level}
-															</button>
-														))}
-													</div>
-												</div>
-												<div className="frow">
-													<span className="field-label">
-														Workspace agent
-													</span>
-													<select
-														className="gw-input mono"
-														value={workspaceAgent}
-														disabled={
-															workspaceAgentOptions.length === 0
-														}
-														onChange={(event) =>
-															void settings.setWorkspaceDefaultAgent(
-																event.target.value,
-															)
-														}
-														aria-label="Workspace default agent"
-														data-testid="workspace-default-agent"
-													>
-														<option value="">—</option>
-														{workspaceAgentOptions.map((name) => (
-															<option key={name} value={name}>
-																{name}
-															</option>
-														))}
-													</select>
-												</div>
-											</div>
-										</div>
-									</div>
-								</div>
-								<h2 className="gal-sub">Layer trace</h2>
-								<div className="card" data-testid="defaults-layer-trace">
-									{defaults.defaults.length === 0 ? (
-										<div className="dim">none</div>
-									) : (
-										defaults.defaults.map((trace, index) => {
-											const contributes =
-												trace.contributes === undefined
-													? ""
-													: formatTraceContributes(trace.contributes);
-											return (
-												<div
-													className="trace-row"
-													key={`${trace.layer}-${trace.path}-${index}`}
-													data-testid={`defaults-trace-${index}`}
-												>
-													<Tag tone="mute">
-														{trace.layer !== "" ? trace.layer : "—"}
-													</Tag>
-													<span className="mono">
-														{trace.path !== "" ? trace.path : "—"}
-													</span>
-													{contributes !== "" ? (
-														<span>{contributes}</span>
-													) : null}
-												</div>
-											);
-										})
-									)}
-								</div>
-							</>
-						) : null}
-					</>
+						<div className="frow">
+							<span className="field-label">Agent</span>
+							<select
+								className="gw-input mono"
+								value={agentValue}
+								disabled={agentNames.length === 0}
+								onChange={(event) => {
+									if (event.target.value !== "")
+										void settings.setDefaultAgent(event.target.value);
+								}}
+								aria-label="Agent"
+								data-testid="default-agent-select"
+							>
+								{agentOptions.map((name) => (
+									<option key={name} value={name}>
+										{name}
+									</option>
+								))}
+							</select>
+						</div>
+					</div>
 				)}
 			</div>
 		</>
@@ -1754,99 +1412,6 @@ export function RealModelsPane({
 					</div>
 				</div>
 			)}
-		</>
-	);
-}
-
-function AgentsPane() {
-	const [selected, setSelected] = useState("general");
-	const current = agents.find((agent) => agent.name === selected) ?? agents[0]!;
-	return (
-		<>
-			<PaneHead title="Agents">
-				<Button className="btn-sm">Reload from disk</Button>
-			</PaneHead>
-			<div
-				className="pane-b"
-				style={{ display: "flex", gap: 0, padding: 0, overflow: "hidden" }}
-			>
-				<div className="mproviders" style={{ width: 240 }}>
-					<div className="grp" style={{ padding: "10px 10px 6px" }}>
-						Definitions
-					</div>
-					{agents.map((agent) => (
-						<button
-							type="button"
-							key={agent.name}
-							className={`pitem${selected === agent.name ? " on" : ""}`}
-							onClick={() => setSelected(agent.name)}
-						>
-							<div className="nm">{agent.name}</div>
-							<div className="st">{agent.layer}</div>
-						</button>
-					))}
-				</div>
-				<div className="pane-b">
-					<div className="row" style={{ marginBottom: 14 }}>
-						<div style={{ fontSize: 16, fontWeight: 600 }}>{current.name}</div>
-						<Tag>{current.layer}</Tag>
-						<span className="mono dim" style={{ fontSize: 11.5 }}>
-							{current.source}
-						</span>
-					</div>
-					<div className="grid2">
-						<div className="card">
-							<h3 className="card-h">Resolved</h3>
-							<div className="kv">
-								<span className="k">model</span>
-								<span className="v">inherit install</span>
-							</div>
-							<div className="kv">
-								<span className="k">thinking</span>
-								<span className="v">medium</span>
-							</div>
-							<div className="kv">
-								<span className="k">guard</span>
-								<span className="v">no secrets in messages</span>
-							</div>
-							<div className="kv">
-								<span className="k">guard</span>
-								<span className="v">read-only outside workspace</span>
-							</div>
-						</div>
-						<div className="card">
-							<h3 className="card-h">Delegation</h3>
-							<div className="kv">
-								<span className="k">may send</span>
-								<span className="v">child · peer</span>
-							</div>
-							<div className="kv">
-								<span className="k">max agents</span>
-								<span className="v">4</span>
-							</div>
-							<div className="kv">
-								<span className="k">max depth</span>
-								<span className="v">2</span>
-							</div>
-						</div>
-					</div>
-					<h2 className="gal-sub">Layer trace</h2>
-					<div className="card">
-						<div className="trace-row">
-							<Tag tone="mute">built-in</Tag>
-							<span>general</span>
-						</div>
-						<div className="trace-row">
-							<Tag tone="mute">global</Tag>
-							<span className="mono">agents/{current.name}.md</span>
-						</div>
-						<div className="trace-row">
-							<Tag tone="mute">workspace</Tag>
-							<span className="mono">.acornd/agents/{current.name}.md</span>
-						</div>
-					</div>
-				</div>
-			</div>
 		</>
 	);
 }

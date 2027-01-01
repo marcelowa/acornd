@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DefaultsState, Person, SecretsAnswer, UpdateStatus } from "../bridge";
+import type { Person, SecretsAnswer, UpdateStatus } from "../bridge";
 import {
-	deriveScopeChain,
-	formatTraceContributes,
 	normaliseSecretNameInput,
 	parseHostsInput,
 	personMayRun,
@@ -66,86 +64,7 @@ describe("settings slice 8 helpers", () => {
 		expect(updateRunSummary({ runsActive: true, runs: [] })).toBe("Runs are active");
 	});
 
-	it("derives effective, install and workspace scope values with origins", () => {
-		const state: DefaultsState = {
-			workspaceDefaults: {
-				model: { provider: "openai", modelId: "gpt-5.2" },
-				thinking: "high",
-			},
-			installDefaults: {
-				model: { provider: "anthropic", modelId: "sonnet-4.5" },
-				thinking: "medium",
-				agent: "general",
-			},
-			defaultModel: { provider: "openai", modelId: "gpt-5.2", thinkingLevel: "high" },
-			defaultThinking: "high",
-			defaultAgent: "general",
-			origins: { model: "workspace", thinking: "workspace", agent: "install" },
-			defaults: [],
-			agents: [],
-			skills: [],
-			admin: true,
-			canMakeRoom: true,
-		};
-		expect(deriveScopeChain(state)).toEqual({
-			effective: {
-				model: "openai / gpt-5.2",
-				thinking: "high",
-				agent: "general",
-				origins: {
-					model: "workspace",
-					thinking: "workspace",
-					agent: "install",
-				},
-			},
-			install: {
-				model: "anthropic / sonnet-4.5",
-				thinking: "medium",
-				agent: "general",
-			},
-			workspace: {
-				model: "openai / gpt-5.2",
-				thinking: "high",
-				agent: "inherit",
-			},
-		});
-		const empty = deriveScopeChain({
-			...state,
-			workspaceDefaults: {},
-			defaultModel: undefined,
-			defaultThinking: "",
-			defaultAgent: "",
-			origins: {},
-			installDefaults: {},
-		});
-		expect(empty.effective).toEqual({
-			model: "none",
-			thinking: "none",
-			agent: "none",
-			origins: { model: "none", thinking: "none", agent: "none" },
-		});
-		expect(empty.install).toEqual({
-			model: "none",
-			thinking: "none",
-			agent: "none",
-		});
-		expect(empty.workspace).toEqual({
-			model: "inherit",
-			thinking: "inherit",
-			agent: "inherit",
-		});
-	});
-
-	it("formats trace contributions and parses list inputs", () => {
-		expect(
-			formatTraceContributes({
-				model: "anthropic/sonnet-4.5",
-				thinking: "medium",
-				agent: "general",
-			}),
-		).toBe("model anthropic/sonnet-4.5 · thinking medium · agent general");
-		expect(formatTraceContributes(undefined)).toBe("");
-		expect(formatTraceContributes(["a", "b"])).toBe("a, b");
+	it("parses list inputs", () => {
 		expect(parseHostsInput("api.github.com, registry.npmjs.org, ")).toEqual([
 			"api.github.com",
 			"registry.npmjs.org",

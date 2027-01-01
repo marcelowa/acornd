@@ -1346,6 +1346,29 @@ button.chip:hover {
 }
 
 /* ---------- shared window pages ---------- */
+.defaults-fields {
+	margin-top: 16px;
+}
+.defaults-fields .seg {
+	width: 220px;
+}
+.compact .defaults-fields .frow {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	padding: 10px 0;
+}
+.compact .defaults-fields .seg {
+	width: 100%;
+}
+.compact .defaults-fields .seg button {
+	min-height: 40px;
+}
+.compact .defaults-fields .frow .gw-input {
+	flex: none;
+	width: 100%;
+	min-height: 44px;
+}
 .spacer {
 	flex: 1;
 }
@@ -4578,12 +4601,10 @@ button.chip:hover {
 	min-height: 36px;
 	height: 36px;
 }
-.compact .settings-models-split,
-.compact .settings-agents-split {
+.compact .settings-models-split {
 	flex-direction: column !important;
 }
-.compact .settings-models-split .mproviders,
-.compact .settings-agents-split .mproviders {
+.compact .settings-models-split .mproviders {
 	width: auto !important;
 	max-height: 172px;
 	border-right: 0;
@@ -4595,12 +4616,10 @@ button.chip:hover {
 	overflow-x: auto;
 	flex-wrap: nowrap;
 }
-.compact .settings-models-split .mproviders .grp,
-.compact .settings-agents-split .mproviders .grp {
+.compact .settings-models-split .mproviders .grp {
 	display: none;
 }
-.compact .settings-models-split .pitem,
-.compact .settings-agents-split .pitem {
+.compact .settings-models-split .pitem {
 	width: auto;
 	min-width: 136px;
 	min-height: 44px;
@@ -6321,7 +6340,8 @@ html.preview-fixture .think-copy {
 	min-height: 40px;
 	height: auto;
 }
-.settings.touch-targets .gw-input {
+.settings.touch-targets .gw-input,
+.settings.touch-targets .defaults-fields .seg button {
 	min-height: 40px;
 }
 .people-actions {

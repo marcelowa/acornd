@@ -116,12 +116,12 @@ output says the installed version is refused and gives this guidance.
 
 ### First run
 
-The console shows a **Getting started** card until these steps are answered:
+Set a new install up in this order:
 
 1. Claim the install with the `/setup#` link or code `acornd start` printed, choosing a password or
    passkey.
 2. **Settings > Providers**: paste a provider key, then tick the models this install may use.
-3. **Settings > General > Defaults**: choose the model a new conversation starts with.
+3. **Settings > Defaults**: choose the model a new conversation starts with.
 4. Optional: **Settings > Remote** to put the console behind Cloudflare Tunnel.
 5. Optional: **Settings > People** to invite others with a one-time link.
 
