@@ -237,7 +237,7 @@ export class SupervisorClient implements SandboxClient {
 			// out of it — a dev server a command starts is not an API call.
 			env["HTTPS_PROXY"] = proxy.url;
 			env["HTTP_PROXY"] = proxy.url;
-			env["NO_PROXY"] = "127.0.0.1,localhost,::1";
+			env["NO_PROXY"] = "127.0.0.1,localhost,::1,0.0.0.0,10.0.2.15";
 			// Node ignores the system bundle and reads its own list from here; everything else reads
 			// the bundle at the path this names.
 			env["NODE_EXTRA_CA_CERTS"] = proxy.bundle;

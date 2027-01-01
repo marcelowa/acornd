@@ -23,7 +23,11 @@ import (
 // caFile holds the key and the certificate in one file. One file rather than two: a key without
 // its certificate is a CA no client can trust and no code can use, and two files are two writes
 // that a crash can land between.
-const caFile = "ca.pem"
+const caFile = "ca-v2.pem"
+
+// exposedCAFile is the name the CA had while its key was copied into sandboxes' trust bundles. Its
+// key is not trusted again: a new CA is made under caFile and this one is deleted.
+const exposedCAFile = "ca.pem"
 
 // maxCAFile is the largest a CA file may be before it is not one: a 2048-bit RSA key and a
 // certificate are under 4 KiB, and refusing early beats parsing whatever a full disk left behind.
@@ -45,6 +49,9 @@ func LoadOrCreateCA(dir string) (*CA, error) {
 	path := filepath.Join(dir, caFile)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("secrets proxy: preparing the CA folder: %w", err)
+	}
+	if err := os.Remove(filepath.Join(dir, exposedCAFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("secrets proxy: deleting the exposed CA: %w", err)
 	}
 	ca, err := readCA(path)
 	switch {

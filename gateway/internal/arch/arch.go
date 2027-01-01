@@ -45,6 +45,9 @@ var Allowed = map[string][]string{
 	// it: cmd/acornd registers the drivers into sandbox's table before anything can choose one (bwrap/register.go).
 	"internal/control": {
 		"internal/layout",
+		// The list of private ranges a sandbox's routes refuse, handed to the secrets proxy, which
+		// dials outside those routes and must refuse the same (ADR 0031).
+		"internal/netns",
 		"internal/protocol",
 		"internal/sandbox",
 		"internal/secretsproxy",

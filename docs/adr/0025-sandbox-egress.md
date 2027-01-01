@@ -103,3 +103,8 @@ given the machine's networks is given its resolver too.
 - `TestAMicroVMSandboxCannotReachPrivateNetworks` and
   `TestAMicroVMSandboxWithTheGrantReachesPrivateNetworks` — the microVM peers of the bwrap pair:
   a listener on this machine's private address, and both answers asserted against a real engine.
+
+## Amendment — 2027-01-01: two cloud services on public addresses
+
+`168.63.129.16/32` (Azure's platform services) and `192.0.0.192/32` (Oracle Cloud's metadata
+service) are refused with the ranges above. The secrets proxy refuses the same list (ADR 0031).

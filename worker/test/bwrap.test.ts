@@ -242,7 +242,7 @@ test("a workspace with a proxy puts it in the environment its commands get", asy
 		expect(env?.["HTTPS_PROXY"]).toBe(proxy.url);
 		expect(env?.["HTTP_PROXY"]).toBe(proxy.url);
 		// The sandbox's own loopback is not an API call.
-		expect(env?.["NO_PROXY"]).toBe("127.0.0.1,localhost,::1");
+		expect(env?.["NO_PROXY"]).toBe("127.0.0.1,localhost,::1,0.0.0.0,10.0.2.15");
 		// Node reads its own root list from here; the bundle is the one the CA was added to.
 		expect(env?.["NODE_EXTRA_CA_CERTS"]).toBe(proxy.bundle);
 		// The credential is the proxy's, not a secret's: no value is anywhere in the environment.

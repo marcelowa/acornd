@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 	"github.com/marcelowa/acornd/gateway/internal/supervise"
 )
 
@@ -32,6 +33,10 @@ func supervisorCommand(argv []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Before serving, so no command runs against a bundle that is still being written.
+	if err := sandbox.InstallTrust(sandbox.GuestCACert, sandbox.GuestCASeed, sandbox.GuestCABundle); err != nil {
+		log.Printf("sandbox-supervisor: trusting the secrets proxy: %v", err)
+	}
 	server := supervise.New(*socket, "", *idle).WithLogger(log.Printf)
 	if err := server.Serve(ctx); err != nil {
 		log.Fatalf("sandbox-supervisor: %v", err)

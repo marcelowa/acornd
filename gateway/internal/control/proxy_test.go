@@ -1,12 +1,17 @@
 package control
 
 import (
+	"bytes"
 	"context"
+	"encoding/pem"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,8 +79,8 @@ func TestASubstituteEngineGetsAProxyForItsSecrets(t *testing.T) {
 	}
 }
 
-// Nothing to serve, nothing listening: an environment engine substitutes host-side or not at all,
-// and a vault that resolved to nothing has no grant to hand over.
+// An environment engine substitutes nothing and a workspace with its network off has no way to
+// reach a listener, so neither gets one. A workspace with no secrets does: issue #211.
 func TestAProxyIsOnlyStartedWhenThereIsSomethingToSubstitute(t *testing.T) {
 	t.Parallel()
 	control := proxyControl(t)
@@ -87,7 +92,6 @@ func TestAProxyIsOnlyStartedWhenThereIsSomethingToSubstitute(t *testing.T) {
 		secrets  []sandbox.Secret
 	}{
 		{"an environment engine", sandbox.DeliveryEnvironment, delivered},
-		{"no secrets", sandbox.DeliverySubstitute, nil},
 	} {
 		proxy, err := control.startSecretsProxy(one.delivery, one.secrets)
 		if err != nil {
@@ -96,6 +100,15 @@ func TestAProxyIsOnlyStartedWhenThereIsSomethingToSubstitute(t *testing.T) {
 		if proxy != nil {
 			t.Errorf("%s: there is nothing to serve, so nothing should listen", one.why)
 		}
+	}
+	control.opts.Workspace.Network = NetworkOff
+	if proxy, err := control.startSecretsProxy(sandbox.DeliverySubstitute, delivered); err != nil || proxy != nil {
+		t.Errorf("network off: proxy = %v, %v", proxy, err)
+	}
+	control.opts.Workspace.Network = ""
+	t.Cleanup(control.stopSecretsProxy)
+	if proxy, err := control.startSecretsProxy(sandbox.DeliverySubstitute, nil); err != nil || proxy == nil {
+		t.Errorf("no secrets: proxy = %v, %v", proxy, err)
 	}
 }
 
@@ -223,16 +236,69 @@ func TestAFirstProxyAndANewNameNeedARestartButARotationDoesNot(t *testing.T) {
 		t.Fatal("a name the worker did not start with needs a restart")
 	}
 
-	// Removing the last proxy closes the listener and restarts the workspace that still points at
-	// it, so a command already running cannot keep using the removed grants.
+	// Removing the last secret keeps the listener and swaps its grants at once, so a running
+	// command cannot keep using them; only the worker's names are owed a restart.
 	clearRestart()
 	if err := control.applyProxySecrets(ctx, sandboxSecrets{}, true); err != nil {
 		t.Fatalf("remove every secret: %v", err)
 	}
 	if !control.SecretsRestart() {
-		t.Fatal("removing the last proxy needs a restart")
+		t.Fatal("removing the last name needs a restart")
 	}
-	if control.proxy != nil {
-		t.Fatal("the listener should be closed with the last grant")
+	if control.SecretsRestartKind() == restartWorkerSandboxKind || control.proxy == nil {
+		t.Errorf("the listener should stay: kind %q", control.SecretsRestartKind())
+	}
+}
+
+// The sandbox recognises the proxy's CA by name, so the name it looks for has to be the one the
+// proxy signs with.
+func TestTheSandboxRemovesAnOlderCAOfTheProxy(t *testing.T) {
+	t.Parallel()
+	certificate := func() []byte {
+		dir := t.TempDir()
+		if _, err := secretsproxy.LoadOrCreateCA(dir); err != nil {
+			t.Fatal(err)
+		}
+		combined, err := os.ReadFile(secretsproxy.CAPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(combined)
+		return pem.EncodeToMemory(block)
+	}
+	old, current := certificate(), certificate()
+	dir := t.TempDir()
+	certFile, bundle := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "bundle.crt")
+	if err := os.WriteFile(certFile, current, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundle, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.InstallTrust(certFile, certFile, bundle); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(bundle); err != nil || !bytes.Equal(got, current) {
+		t.Errorf("bundle = %q, %v", got, err)
+	}
+}
+
+// An address of the machine's own IPv6 network is a LAN neighbour that no private range names.
+func TestTheMachinesIPv6NetworksAreRefused(t *testing.T) {
+	t.Parallel()
+	address := func(cidr string) net.Addr {
+		ip, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		network.IP = ip
+		return network
+	}
+	got := ipv6Networks([]net.Addr{
+		address("2001:db8:1:2::5/64"), address("192.168.1.5/24"), address("fe80::1/64"), address("2001:db8::1/16"),
+	})
+	want := []netip.Prefix{netip.MustParsePrefix("2001:db8:1:2::/64")}
+	if !slices.Equal(got, want) {
+		t.Errorf("networks = %v, want %v", got, want)
 	}
 }

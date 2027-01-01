@@ -1048,10 +1048,15 @@ func (b *Bwrap) mountArgs(config bwrapConfig) []string {
 	for _, path := range config.ReadOnly {
 		argv = append(argv, "--ro-bind", path, path)
 	}
-	if config.SecretProxy != nil {
-		// After the root, so the bind lands in the image the sandbox actually has. Read-only: the
-		// bundle is the install's, and a workspace that could write it could trust itself.
-		argv = append(argv, "--ro-bind", config.SecretProxy.BundleFile, sandbox.GuestCABundle)
+	if proxy := config.SecretProxy; proxy != nil {
+		// After the root, so the binds land in the image the sandbox actually has.
+		if proxy.CertFile != "" && (config.RootMode == "overlay" || config.Rootfs != "") {
+			argv = append(argv, "--ro-bind", proxy.CertFile, sandbox.GuestCACert,
+				"--ro-bind", proxy.BundleFile, sandbox.GuestCASeed)
+		} else {
+			// The machine's root is read-only: nothing installs there, so the bundle is bound whole.
+			argv = append(argv, "--ro-bind", proxy.BundleFile, sandbox.GuestCABundle)
+		}
 	}
 	return append(argv,
 		"--bind", config.DataDir, guestHome(config),

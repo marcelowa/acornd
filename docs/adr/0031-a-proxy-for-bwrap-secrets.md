@@ -75,7 +75,7 @@ as text — which is not a leak, because the placeholder is not the value — an
 rejects it. A host that does have a grant is intercepted, and there a foreign secret's placeholder
 *is* refused.
 
-**The CA is the install's, not the workspace's.** One file, `<dir>/ca.pem`, mode `0600`, holding the
+**The CA is the install's, not the workspace's.** One file, `<dir>/ca-v2.pem`, mode `0600`, holding the
 key and the certificate; created once, with `os.Link` so a second gateway starting at the same
 moment reads the first one's file instead of replacing it. A file that is over 64 KiB, readable by
 other users, or not a CA is **refused**, not regenerated: what is on disk is what the workspaces
@@ -227,7 +227,7 @@ can read every secret", which is the failure the vault was built to end.
   `github.com/elazarl/goproxy` v1.9.2, with `golang.org/x/net` and `golang.org/x/text` behind it.
   The library's defaults were checked and overridden: its transport skips TLS verification and reads
   the environment's proxy settings, and both are wrong for a secret's destination.
-- **A trust anchor exists on the machine.** `<home>/proxy/ca.pem` signs certificates for every
+- **A trust anchor exists on the machine.** `<home>/proxy/ca-v2.pem` signs certificates for every
   workspace; anyone who can read it can impersonate any host to every sandbox. `0600` and a refusal
   on a wider mode are the guard.
 - **One listener per workspace**, and therefore one port per workspace in pasta's argv. A workspace
@@ -279,3 +279,46 @@ one-time value never starts a listener, but a live one keeps the listener up.
 Starting the first listener or stopping the last one changes the sandbox's arguments, so the
 restart owed is reported as `worker-sandbox` (ADR 0021), not `worker`. It stays so while it is
 owed, even if a later change needs less.
+
+## Amendment — 2027-01-01: every workspace with network access has the proxy (issue #211)
+
+A one-time value needs a proxy that is already running, so a workspace with no stored secret
+could not take one. The proxy now runs for every bwrap and youki workspace with its network on,
+with or without secrets. This replaces "a one-time value never starts a listener" above, and the
+restart owed when the first secret appears or the last one is removed: the listener stays, and
+only the worker restarts for the changed names. A workspace with its network off, and the
+microsandbox and environment engines, are unchanged. A sandbox booted before this is restarted
+once; its disk is kept.
+
+Running it everywhere changes what the proxy must not break:
+
+- **Private networks.** The proxy dials from the machine, outside the sandbox's routes. It
+  refuses the machine's loopback always, and the ranges ADR 0025 refuses unless the workspace
+  was granted private networks. The check is on the address being connected to, and on the IPv4
+  address a `64:ff9b::/96` or `2002::/16` one carries. Without the grant it also refuses the
+  machine's own public IPv6 networks, as they are when the proxy starts. The proxy also
+  no longer tunnels through the gateway's own `HTTPS_PROXY`.
+- **The token.** It is asked for only where a secret's host is reached. A request to any other
+  host is forwarded without it, because Chromium reads `HTTPS_PROXY` and drops its password.
+  Anything on the machine that can reach the port can use it as a forwarder to such hosts, within
+  the rules above; no value is behind that.
+- **The trust bundle.** It is no longer bound over `/etc/ssl/certs/ca-certificates.crt`: that
+  made `update-ca-certificates`, and so installing `ca-certificates`, fail. The certificate and a
+  starting bundle are bound beside it, and the supervisor writes the system bundle as a real
+  file, keeping the roots the sandbox already has. A sandbox on the machine's read-only root
+  keeps the bind.
+- **The CA's key.** The bundle was built from the whole of `ca.pem`, which put the private key
+  inside every sandbox with a secret. Only the certificate goes in now, and the exposed CA is
+  replaced without anyone asking: the CA is `ca-v2.pem`, and `ca.pem` is deleted when a proxy
+  next starts. A sandbox records which certificate it booted with and is restarted for another
+  one, and the supervisor removes every other `Acornd Workspace Proxy CA` from the system bundle.
+  A copy the sandbox made elsewhere, such as a Java keystore, is not touched.
+- **https without CONNECT.** An `https://` URL in an ordinary request was opened by the proxy and
+  filled in with no token asked. It is refused: https arrives as CONNECT.
+- **One list per request.** The token check and the substitution read the same grants, so a
+  secret added while a request is arriving is not filled into it.
+- **Plain HTTP** is forwarded with the client's own `Accept-Encoding`, and with no secrets the
+  body is streamed rather than held.
+
+A command's `NO_PROXY` covers loopback, `0.0.0.0` and the sandbox's own address. A name that only
+the machine's or the sandbox's `/etc/hosts` knows can resolve differently through the proxy.

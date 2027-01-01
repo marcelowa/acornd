@@ -284,15 +284,13 @@ func youkiMounts(config youkiConfig) []ociMount {
 	for _, path := range readonly {
 		mounts = append(mounts, ociMount{Destination: path, Type: "bind", Source: path, Options: []string{"rbind", "ro"}})
 	}
-	if config.SecretProxy != nil {
-		// After the root, so the bind lands in the image the sandbox actually has. Read-only:
-		// the bundle is the install's, and a workspace that could write it could trust itself.
-		mounts = append(mounts, ociMount{
-			Destination: sandbox.GuestCABundle,
-			Type:        "bind",
-			Source:      config.SecretProxy.BundleFile,
-			Options:     []string{"rbind", "ro"},
-		})
+	if proxy := config.SecretProxy; proxy != nil {
+		// After the root, so the binds land in the image the sandbox actually has. The
+		// supervisor writes the system bundle from them (sandbox.InstallTrust).
+		mounts = append(mounts,
+			ociMount{Destination: sandbox.GuestCACert, Type: "bind", Source: proxy.CertFile, Options: []string{"rbind", "ro"}},
+			ociMount{Destination: sandbox.GuestCASeed, Type: "bind", Source: proxy.BundleFile, Options: []string{"rbind", "ro"}},
+		)
 	}
 	return append(mounts,
 		ociMount{Destination: guestRootHome, Type: "bind", Source: config.DataDir, Options: []string{"rbind", "rw"}},
