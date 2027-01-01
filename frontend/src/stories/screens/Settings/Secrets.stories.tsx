@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { App } from "../../../App";
-import { clickTestId, waitForAnyTestId, waitForTestId } from "../../../storybook/play";
+import { clickTestId, waitForTestId } from "../../../storybook/play";
 import {
 	envEngines,
 	fillTestId,
@@ -8,7 +8,6 @@ import {
 	secretsMultiLocationFixture,
 	secretsOverriddenFixture,
 	secretsRestartFixture,
-	secretsSingleSecretFixture,
 	secretsStory,
 	waitForCondition,
 	waitForText,
@@ -85,7 +84,7 @@ export const SecretsList: Story = {
 	name: "Secrets: List — own, global and inherited rows",
 	parameters: secretsStory(),
 	play: async () => {
-		await waitForAnyTestId(["secrets-table", "secrets-cards"]);
+		await waitForTestId("secrets-cards");
 		await waitForText("GITHUB_TOKEN");
 	},
 };
@@ -104,7 +103,7 @@ export const SecretsEnvDelivery: Story = {
 	name: "Secrets: Env delivery — env tags and locations",
 	parameters: secretsStory({ slice8: { engines: envEngines } }),
 	play: async () => {
-		await waitForAnyTestId(["secrets-table", "secrets-cards"]);
+		await waitForTestId("secrets-cards");
 		await waitForText("GITHUB_TOKEN");
 	},
 };
@@ -125,7 +124,6 @@ export const SecretsAddForm: Story = {
 		await clickTestId("secret-add");
 		await waitForTestId("secret-form");
 		await waitForText("Add a secret to this workspace");
-		await scrollIntoViewTestId("secret-form");
 	},
 };
 
@@ -136,7 +134,6 @@ export const SecretsAddGlobalForm: Story = {
 		await clickTestId("secret-add-global");
 		await waitForTestId("secret-form");
 		await waitForText("Add a global secret");
-		await scrollIntoViewTestId("secret-form");
 	},
 };
 
@@ -147,7 +144,6 @@ export const SecretsOverrideForm: Story = {
 		await clickTestId("secret-override-GITHUB_TOKEN");
 		await waitForTestId("secret-form");
 		await waitForText("Override GITHUB_TOKEN here");
-		await scrollIntoViewTestId("secret-form");
 	},
 };
 
@@ -158,7 +154,6 @@ export const SecretsRotateForm: Story = {
 		await clickTestId("secret-rotate-NPM_TOKEN");
 		await waitForTestId("secret-rotate-form-NPM_TOKEN");
 		await waitForText("Replace NPM_TOKEN");
-		await scrollIntoViewTestId("secret-rotate-form-NPM_TOKEN");
 	},
 };
 
@@ -189,7 +184,6 @@ export const SecretsQueryWarning: Story = {
 		await clickTestId("secret-sub-query");
 		await clickTestId("secret-sub-body");
 		await waitForTestId("secret-query-body-warning");
-		await scrollIntoViewTestId("secret-form");
 	},
 };
 
@@ -211,16 +205,5 @@ export const SecretsForgetRestart: Story = {
 		await waitForTestId("secret-delete-confirm-NPM_TOKEN");
 		await waitForText("worker will restart");
 		await scrollIntoViewTestId("secret-delete-confirm-NPM_TOKEN");
-	},
-};
-
-export const SecretsCopyName: Story = {
-	name: "Secrets: Copy name — compact card Copy, wide table row",
-	parameters: secretsStory({
-		slice8: { secrets: secretsSingleSecretFixture },
-	}),
-	play: async () => {
-		await waitForAnyTestId(["secrets-table", "secrets-cards"]);
-		await waitForTestId("secret-row-NPM_TOKEN");
 	},
 };

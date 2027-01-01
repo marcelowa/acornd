@@ -32,7 +32,7 @@ describe("Settings Account and Devices navigation", () => {
 		await user.click(screen.getByRole("button", { name: "Account" }));
 		expect(await screen.findByTestId("account-password-form")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Devices" }));
-		expect(await screen.findByTestId("devices-table")).toBeInTheDocument();
+		expect(await screen.findByTestId("devices-cards")).toBeInTheDocument();
 		expect(screen.getByText("current")).toBeInTheDocument();
 	});
 
@@ -49,7 +49,7 @@ describe("Settings Account and Devices navigation", () => {
 		await screen.findByTestId("settings-pane-devices");
 		await user.click(screen.getByTestId("settings-pane-devices"));
 		expect(await screen.findByTestId("settings-devices")).toBeInTheDocument();
-		expect(await screen.findByTestId("devices-table")).toBeInTheDocument();
+		expect(await screen.findByTestId("devices-cards")).toBeInTheDocument();
 	});
 
 	it("marks the wide settings screen for touch targets when the input is coarse", async () => {

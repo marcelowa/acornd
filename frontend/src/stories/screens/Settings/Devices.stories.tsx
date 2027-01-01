@@ -75,11 +75,11 @@ export const DevicesError: Story = {
 	},
 };
 
-export const DevicesTable: Story = {
-	name: "Devices: Table — This computer current, Phone",
+export const DevicesCards: Story = {
+	name: "Devices: Cards — This computer current, Phone",
 	parameters: storyParameters(settingsRoute("devices")),
 	play: async () => {
-		await waitForTestId("devices-table");
+		await waitForTestId("devices-cards");
 		await waitForText("device-row-dev-this", "current");
 	},
 };
@@ -98,7 +98,7 @@ export const DevicesConfirmOne: Story = {
 	name: "Devices: Sign out one — Sign out Phone? dialog",
 	parameters: storyParameters(settingsRoute("devices")),
 	play: async () => {
-		await waitForTestId("devices-table");
+		await waitForTestId("devices-cards");
 		await clickTestId("device-sign-out-dev-other");
 		await waitForText("device-confirm-dialog", "Sign out Phone?");
 	},
@@ -112,7 +112,7 @@ export const DevicesConfirmOneError: Story = {
 		},
 	}),
 	play: async () => {
-		await waitForTestId("devices-table");
+		await waitForTestId("devices-cards");
 		await clickTestId("device-sign-out-dev-other");
 		await clickTestId("device-confirm-submit");
 		await waitForText("device-confirm-error", "gateway: that session could not be ended");
@@ -127,7 +127,7 @@ export const DevicesActionError: Story = {
 		},
 	}),
 	play: async () => {
-		await waitForTestId("devices-table");
+		await waitForTestId("devices-cards");
 		await clickTestId("device-sign-out-dev-other");
 		await clickTestId("device-confirm-submit");
 		await waitForText("device-confirm-error", "gateway: that session could not be ended");
@@ -140,7 +140,7 @@ export const DevicesConfirmAll: Story = {
 	name: "Devices: Sign out all — Sign out every device? dialog",
 	parameters: storyParameters(settingsRoute("devices")),
 	play: async () => {
-		await waitForTestId("devices-table");
+		await waitForTestId("devices-cards");
 		await clickTestId("devices-sign-out-all");
 		await waitForText("device-confirm-dialog", "This browser will be signed out too.");
 	},

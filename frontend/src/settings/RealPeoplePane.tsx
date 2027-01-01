@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { PeopleAnswer, Person, PersonLinkAnswer } from "../bridge";
 import { CopyButton } from "../components/CopyButton";
@@ -11,6 +11,7 @@ import {
 } from "./settingsData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
 import { loadPeople, settingsKeys, type PeopleBook } from "./loaders";
+import { SettingsCard, SettingsCards } from "./SettingsCard";
 import { usePaneResource } from "./usePaneResource";
 
 interface LinkNotice {
@@ -311,229 +312,173 @@ export function RealPeoplePane({
 						<code className="mono">acornd people claim you@example.com</code>
 					</div>
 				) : (
-					<div className="card table-card" style={{ padding: 0 }}>
-						<table className="mtbl" data-testid="people-table">
-							<thead>
-								<tr>
-									<th>Email</th>
-									<th>Role</th>
-									<th>State</th>
-									<th>Models</th>
-									<th>Can create</th>
-									<th />
-								</tr>
-							</thead>
-							<tbody>
-								{people.map((person) => {
-									const revoked = person.state === "revoked";
-									const admin = person.role === "admin";
-									const credentialLine = personCredentialLine(person);
-									return (
-										<Fragment key={person.email}>
-											<tr
-												data-testid={`person-row-${person.email}`}
-												data-state={person.state}
-											>
-												<td>
-													<div style={{ color: "var(--fg)" }}>
-														{(person.name ?? "") === ""
-															? person.email
-															: person.name}
-													</div>
-													{(person.name ?? "") === "" ? null : (
-														<div
-															className="mono dim"
-															style={{ fontSize: 11 }}
-														>
-															{person.email}
-														</div>
-													)}
-													<div
-														className="dim"
-														style={{ fontSize: 11, marginTop: 3 }}
-													>
-														{personSummaryLine(person)}
-													</div>
-													{credentialLine !== "" ? (
-														<div
-															className="dim person-credential"
-															data-testid={`person-credential-${person.email}`}
-														>
-															{credentialLine}
-														</div>
-													) : null}
-													{person.link !== undefined ? (
-														<div
-															className="dim"
-															data-testid={`person-link-state-${person.email}`}
-														>
-															{personLinkLine(person.link)}
-														</div>
-													) : null}
-												</td>
-												<td>
-													<Tag tone={admin ? "ok" : "mute"}>
-														{person.role}
-													</Tag>
-												</td>
-												<td>
-													<Tag
-														tone={
-															person.state === "active"
-																? "ok"
-																: "warn"
+					<SettingsCards testId="people-cards">
+						{people.map((person) => {
+							const revoked = person.state === "revoked";
+							const admin = person.role === "admin";
+							const credentialLine = personCredentialLine(person);
+							const named = (person.name ?? "") !== "";
+							return (
+								<SettingsCard
+									key={person.email}
+									data-testid={`person-row-${person.email}`}
+									data-state={person.state}
+									title={named ? person.name : person.email}
+									tags={
+										<>
+											<Tag tone={admin ? "ok" : "mute"}>{person.role}</Tag>
+											<Tag tone={person.state === "active" ? "ok" : "warn"}>
+												{person.state}
+											</Tag>
+										</>
+									}
+									facts={[
+										["Models", personMayRun(person)],
+										[
+											"Can create",
+											admin || revoked ? (
+												"—"
+											) : (
+												<div className="row" style={{ gap: 8 }}>
+													<button
+														type="button"
+														className={`tgl${person.can_create === true ? " on" : ""}`}
+														aria-pressed={person.can_create === true}
+														aria-label={`Can create ${person.email}`}
+														disabled={busy !== null}
+														onClick={() =>
+															void mutate(
+																`canCreate:${person.email}`,
+																() =>
+																	desktopBridge().setPersonCanCreate(
+																		person.email,
+																		person.can_create !== true,
+																	),
+															)
 														}
+														data-testid={`person-can-create-${person.email}`}
 													>
-														{person.state}
-													</Tag>
-												</td>
-												<td className="mono">{personMayRun(person)}</td>
-												<td>
-													{admin || revoked ? (
-														<span className="dim">—</span>
-													) : (
-														<div className="row" style={{ gap: 8 }}>
-															<button
-																type="button"
-																className={`tgl${person.can_create === true ? " on" : ""}`}
-																aria-pressed={
-																	person.can_create === true
-																}
-																aria-label={`Can create ${person.email}`}
-																disabled={busy !== null}
-																onClick={() =>
-																	void mutate(
-																		`canCreate:${person.email}`,
-																		() =>
-																			desktopBridge().setPersonCanCreate(
-																				person.email,
-																				person.can_create !==
-																					true,
-																			),
-																	)
-																}
-																data-testid={`person-can-create-${person.email}`}
-															>
-																<i />
-															</button>
-															<span className="dim">
-																{person.can_create === true
-																	? "can make rooms"
-																	: "no"}
-															</span>
-														</div>
-													)}
-												</td>
-												<td>
-													<div className="people-actions">
-														{revoked ? (
-															<Button
-																className="btn-sm"
-																aria-label={`Restore ${person.email}`}
-																disabled={busy !== null}
-																onClick={() =>
-																	void mutate(
-																		`state:${person.email}`,
-																		() =>
-																			desktopBridge().restorePerson(
-																				person.email,
-																			),
-																	)
-																}
-																data-testid={`person-restore-${person.email}`}
-															>
-																Restore
-															</Button>
-														) : (
-															<>
-																{person.state === "invited" ? (
-																	<Button
-																		className="btn-sm"
-																		aria-label={`Create invite link for ${person.email}`}
-																		disabled={busy !== null}
-																		onClick={() =>
-																			createLink(
-																				person,
-																				"invite",
-																			)
-																		}
-																		data-testid={`person-invite-${person.email}`}
-																	>
-																		Create invite link
-																	</Button>
-																) : null}
-																{person.state === "active" ? (
-																	<Button
-																		className="btn-sm"
-																		aria-label={`Create reset link for ${person.email}`}
-																		disabled={busy !== null}
-																		onClick={() =>
-																			createLink(
-																				person,
-																				"reset",
-																			)
-																		}
-																		data-testid={`person-reset-${person.email}`}
-																	>
-																		Create reset link
-																	</Button>
-																) : null}
-																<Button
-																	className="btn-sm"
-																	aria-label={`End sessions for ${person.email}`}
-																	disabled={busy !== null}
-																	onClick={() => {
-																		setActionError(null);
-																		setLinkNotice(null);
-																		setConfirmEnd(person);
-																	}}
-																	data-testid={`person-sessions-${person.email}`}
-																>
-																	End sessions
-																</Button>
-																{admin ? null : (
-																	<>
-																		<Button
-																			className="btn-sm"
-																			aria-label={`Models for ${person.email}`}
-																			disabled={busy !== null}
-																			onClick={() =>
-																				openModels(person)
-																			}
-																			data-testid={`person-models-${person.email}`}
-																		>
-																			Models…
-																		</Button>
-																		<Button
-																			className="btn-sm"
-																			aria-label={`Revoke ${person.email}`}
-																			disabled={busy !== null}
-																			onClick={() =>
-																				void mutate(
-																					`state:${person.email}`,
-																					() =>
-																						desktopBridge().revokePerson(
-																							person.email,
-																						),
-																				)
-																			}
-																			data-testid={`person-revoke-${person.email}`}
-																		>
-																			Revoke
-																		</Button>
-																	</>
-																)}
-															</>
-														)}
-													</div>
-												</td>
-											</tr>
-										</Fragment>
-									);
-								})}
-							</tbody>
-						</table>
-					</div>
+														<i />
+													</button>
+													<span className="dim">
+														{person.can_create === true
+															? "can make rooms"
+															: "no"}
+													</span>
+												</div>
+											),
+										],
+									]}
+									actions={
+										revoked ? (
+											<Button
+												className="btn-sm"
+												aria-label={`Restore ${person.email}`}
+												disabled={busy !== null}
+												onClick={() =>
+													void mutate(`state:${person.email}`, () =>
+														desktopBridge().restorePerson(person.email),
+													)
+												}
+												data-testid={`person-restore-${person.email}`}
+											>
+												Restore
+											</Button>
+										) : (
+											<>
+												{person.state === "invited" ? (
+													<Button
+														className="btn-sm"
+														aria-label={`Create invite link for ${person.email}`}
+														disabled={busy !== null}
+														onClick={() => createLink(person, "invite")}
+														data-testid={`person-invite-${person.email}`}
+													>
+														Create invite link
+													</Button>
+												) : null}
+												{person.state === "active" ? (
+													<Button
+														className="btn-sm"
+														aria-label={`Create reset link for ${person.email}`}
+														disabled={busy !== null}
+														onClick={() => createLink(person, "reset")}
+														data-testid={`person-reset-${person.email}`}
+													>
+														Create reset link
+													</Button>
+												) : null}
+												<Button
+													className="btn-sm"
+													aria-label={`End sessions for ${person.email}`}
+													disabled={busy !== null}
+													onClick={() => {
+														setActionError(null);
+														setLinkNotice(null);
+														setConfirmEnd(person);
+													}}
+													data-testid={`person-sessions-${person.email}`}
+												>
+													End sessions
+												</Button>
+												{admin ? null : (
+													<>
+														<Button
+															className="btn-sm"
+															aria-label={`Models for ${person.email}`}
+															disabled={busy !== null}
+															onClick={() => openModels(person)}
+															data-testid={`person-models-${person.email}`}
+														>
+															Models…
+														</Button>
+														<Button
+															className="btn-sm"
+															aria-label={`Revoke ${person.email}`}
+															disabled={busy !== null}
+															onClick={() =>
+																void mutate(
+																	`state:${person.email}`,
+																	() =>
+																		desktopBridge().revokePerson(
+																			person.email,
+																		),
+																)
+															}
+															data-testid={`person-revoke-${person.email}`}
+														>
+															Revoke
+														</Button>
+													</>
+												)}
+											</>
+										)
+									}
+								>
+									{named ? (
+										<div className="set-card-note mono">{person.email}</div>
+									) : null}
+									<div className="set-card-note">{personSummaryLine(person)}</div>
+									{credentialLine !== "" ? (
+										<div
+											className="set-card-note"
+											data-testid={`person-credential-${person.email}`}
+										>
+											{credentialLine}
+										</div>
+									) : null}
+									{person.link !== undefined ? (
+										<div
+											className="set-card-note"
+											data-testid={`person-link-state-${person.email}`}
+										>
+											{personLinkLine(person.link)}
+										</div>
+									) : null}
+								</SettingsCard>
+							);
+						})}
+					</SettingsCards>
 				)}
 			</div>
 			{editing !== undefined ? (

@@ -2251,6 +2251,41 @@ button.chip:hover {
 	box-shadow: var(--shadow);
 	z-index: 41;
 }
+.pdlg.set-form-dlg {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	width: 520px;
+}
+.set-form-dlg > form {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+}
+.set-form-dlg .pdlg-body {
+	min-height: 0;
+	overflow-y: auto;
+}
+/* The body scrolls in a sheet, so its rows must keep their height instead of overlapping. */
+.set-form-dlg .pdlg-body > * {
+	flex-shrink: 0;
+}
+.set-form-dlg .pdlg-body > .frow {
+	flex-direction: column;
+	align-items: stretch;
+	gap: var(--space-1);
+}
+.set-form-dlg .frow > .field-label,
+.set-form-dlg .frow .gw-input {
+	flex: none;
+}
+.set-form-dlg .frow > .field-label {
+	width: auto;
+}
+.set-form-dlg .frow .gw-input {
+	width: 100%;
+}
 .pdlg-head {
 	display: flex;
 	align-items: center;
@@ -5055,6 +5090,7 @@ button.chip:hover {
 }
 /* The root step-up dialog lives outside the compact shell, so it shares the same sheet rules. */
 .compact .pdlg,
+.compact .pdlg.set-form-dlg,
 .pdlg.pdlg-sheet {
 	position: fixed;
 	left: 0;
@@ -6312,24 +6348,6 @@ html.preview-fixture .think-copy {
 .settings.touch-targets .defaults-fields .seg button {
 	min-height: 40px;
 }
-.people-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 5px;
-	justify-content: flex-end;
-}
-.people-actions .btn {
-	height: auto;
-	min-height: 26px;
-	padding: 3px 10px;
-	white-space: normal;
-}
-.compact .compact-pane .people-actions {
-	justify-content: flex-start;
-}
-.person-credential {
-	margin-top: var(--space-1);
-}
 .account-actions {
 	margin-top: var(--space-3);
 }
@@ -6362,16 +6380,55 @@ html.preview-fixture .think-copy {
 .devices-toolbar {
 	margin-bottom: var(--space-3);
 }
-.device-name {
+.set-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+	gap: var(--space-3);
+	margin-bottom: var(--space-3);
+}
+.set-card {
 	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
+	flex-direction: column;
 	gap: var(--space-2);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.set-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--space-2);
+}
+.set-card-title {
+	flex: 1 1 140px;
+	min-width: 0;
 	color: var(--fg);
 }
-.device-client {
-	font-size: var(--text-micro);
-	margin-top: var(--space-1);
+.set-card-note {
+	font-size: var(--text-meta);
+	color: var(--fg-faint);
+}
+.set-card-facts {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-2);
+	margin: 0;
+	font-size: var(--text-meta);
+}
+.set-card-facts dt {
+	color: var(--fg-faint);
+}
+.set-card-facts dd {
+	margin: 0;
+	color: var(--fg-dim);
+}
+.set-card-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+	margin-top: auto;
+	padding-top: var(--space-2);
 }
 .settings-progress {
 	position: absolute;
@@ -6501,75 +6558,6 @@ html.preview-fixture .think-copy {
 	overflow-y: auto;
 	padding: 12px;
 }
-.compact .msecret-list {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin-bottom: 10px;
-	min-width: 0;
-}
-.compact .msecret-card {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 0;
-	padding: 10px 12px;
-}
-.compact .msecret-top {
-	display: flex;
-	align-items: flex-start;
-	flex-wrap: wrap;
-	gap: 6px;
-	min-width: 0;
-}
-.compact .msecret-top .info {
-	flex: 1;
-	min-width: 0;
-}
-.compact .msecret-top .info .nm {
-	font-size: 13px;
-	color: var(--fg);
-	overflow-wrap: anywhere;
-}
-.compact .msecret-meta {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	font-size: 11.5px;
-	color: var(--fg-faint);
-	overflow-wrap: anywhere;
-}
-.compact .msecret-facts {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
-	min-width: 0;
-}
-.compact .msecret-mask {
-	flex: none;
-	font-size: 13px;
-	letter-spacing: 1px;
-	color: var(--fg-dim);
-}
-.compact .msecret-facts .mbtn {
-	min-height: 32px;
-	height: 32px;
-	padding: 0 8px;
-	font-size: 11.5px;
-}
-.compact .msecret-card .mperson-meta {
-	font-size: 11px;
-	color: var(--fg-faint);
-}
-.compact .msecret-card .secret-actions {
-	justify-content: flex-start;
-}
-.compact .msecret-card .secret-actions .btn-sm {
-	min-height: 36px;
-	height: 36px;
-}
-
 .sr-only {
 	position: absolute;
 	width: 1px;

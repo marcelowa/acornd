@@ -114,12 +114,6 @@ export const secretsMultiLocationFixture: SecretsAnswer = (() => {
 	return rebuildSecrets(workspace, global, own);
 })();
 
-export const secretsSingleSecretFixture: SecretsAnswer = (() => {
-	const workspace = clone(defaultSlice8Secrets.workspace);
-	const own = [defaultSecret(defaultSlice8Secrets.own, "NPM_TOKEN")];
-	return rebuildSecrets(workspace, [], own);
-})();
-
 export const envEngines = defaultSlice8Engines.map((engine) =>
 	engine.name === "bwrap" ? { ...engine, substitutes: false } : { ...engine },
 );

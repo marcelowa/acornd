@@ -275,9 +275,9 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 }) => {
 	await openSettings(page);
 	await page.getByRole("button", { name: /Secrets/ }).click();
-	const table = page.getByTestId("secrets-table");
-	await expect(table).toBeVisible();
-	await expect(table.locator("thead")).toContainText("Locations");
+	const cards = page.getByTestId("secrets-cards");
+	await expect(cards).toBeVisible();
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("Locations");
 	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
 		"inherited from global",
 	);
@@ -316,7 +316,7 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 	await page.getByTestId("secret-cancel").click();
 
 	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
-	await expect(page.getByTestId("secret-form")).toContainText("Override GITHUB_TOKEN here");
+	await expect(page.getByTestId("secret-dialog")).toContainText("Override GITHUB_TOKEN here");
 	await expect(page.getByTestId("secret-name")).toBeDisabled();
 	await expect(page.getByTestId("secret-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
 	await expect(page.getByTestId("secret-format")).toHaveValue("ghp_ prefix");
@@ -387,8 +387,8 @@ test("an environment engine hides placeholder fields, shows env delivery and omi
 		},
 	});
 	await page.getByRole("button", { name: /Secrets/ }).click();
-	const table = page.getByTestId("secrets-table");
-	await expect(table.locator("thead")).toContainText("Locations");
+	const cards = page.getByTestId("secrets-cards");
+	await expect(cards).toContainText("Locations");
 	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("env");
 	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).not.toContainText("substitute");
 	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
@@ -596,22 +596,23 @@ for (const scenario of settingsAxisCases) {
 		});
 		if (scenario.layout === "compact") {
 			await page.getByTestId("settings-pane-secrets").click();
-			await expect(page.getByTestId("secrets-cards")).toBeVisible();
-			await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
 		} else {
 			await page.getByRole("button", { name: /Secrets/ }).click();
-			await expect(page.getByTestId("secrets-table")).toBeVisible();
-			await expect(page.getByTestId("secrets-table").locator("thead")).toContainText(
-				"Locations",
-			);
-			await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
 		}
+		await expect(page.getByTestId("secrets-cards")).toBeVisible();
+		await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
 		await page.getByTestId("secret-add").click();
 		await expect(page.getByTestId("secret-placeholder")).toBeVisible();
 		await expect(page.getByTestId("secret-format")).toBeVisible();
 		await page.getByTestId("secret-sub-query").check();
 		await expect(page.getByTestId("secret-query-body-warning")).toBeVisible();
 		await page.getByTestId("secret-cancel").click();
+		await page.getByTestId("secret-add-global").click();
+		await expect(page.getByTestId("secret-dialog")).toBeInViewport({ ratio: 1 });
+		await expect(page.getByTestId("secret-save")).toBeInViewport();
+		await page.keyboard.press("Escape");
+		await expect(page.getByTestId("secret-dialog")).toHaveCount(0);
+		await expect(page.getByTestId("secrets-cards")).toBeVisible();
 		const state = await page.evaluate(async () => {
 			const bridge = window.__ACORND_TEST_BRIDGE__;
 			if (bridge === undefined) throw new Error("missing test bridge");

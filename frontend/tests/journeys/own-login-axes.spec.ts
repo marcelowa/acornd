@@ -126,7 +126,7 @@ test("wide touch settings uses touch targets for People, Account and Devices", a
 	expect(await heightOf(page, "account-passkey-add")).toBeGreaterThanOrEqual(40);
 
 	await page.getByRole("button", { name: "Devices", exact: true }).click();
-	await expect(page.getByTestId("devices-table")).toBeVisible();
+	await expect(page.getByTestId("devices-cards")).toBeVisible();
 	expect(await heightOf(page, "devices-sign-out-all")).toBeGreaterThanOrEqual(40);
 	expect(await heightOf(page, "device-sign-out-dev-phone")).toBeGreaterThanOrEqual(40);
 });
@@ -162,7 +162,7 @@ test("compact pointer settings keeps compact layout without touch classes", asyn
 	await backToSettingsList(page);
 	await page.getByTestId("settings-pane-devices").click();
 	await expect(page.getByTestId("settings-devices")).toBeVisible();
-	await expect(page.getByTestId("devices-table")).toBeVisible();
+	await expect(page.getByTestId("devices-cards")).toBeVisible();
 });
 
 test("compact touch settings uses touch sizing for People, Account, Devices and step-up", async ({
@@ -195,7 +195,7 @@ test("compact touch settings uses touch sizing for People, Account, Devices and 
 	await backToSettingsList(page);
 	await page.getByTestId("settings-pane-devices").click();
 	await expect(page.getByTestId("settings-devices")).toBeVisible();
-	await expect(page.getByTestId("devices-table")).toBeVisible();
+	await expect(page.getByTestId("devices-cards")).toBeVisible();
 	await expect(page.getByTestId("device-row-dev-desktop")).toContainText("current");
 	expect(await heightOf(page, "devices-sign-out-all")).toBeGreaterThanOrEqual(40);
 });

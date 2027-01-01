@@ -108,7 +108,7 @@ describe("Devices pane", () => {
 		expect(other).toHaveTextContent("Phone");
 		expect(other).toHaveTextContent("mobile");
 		expect(other).not.toHaveTextContent("current");
-		expect(screen.getByTestId("devices-table").textContent ?? "").not.toContain("hash");
+		expect(screen.getByTestId("devices-cards").textContent ?? "").not.toContain("hash");
 
 		const user = userEvent.setup();
 		await user.click(within(other).getByTestId("device-sign-out-dev-phone"));

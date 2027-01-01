@@ -4,6 +4,7 @@ import type { SessionDevice, SessionDevicesAnswer } from "../bridge";
 import { Button, Tag } from "../components/primitives";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
 import { loadDevices, settingsKeys } from "./loaders";
+import { SettingsCard, SettingsCards } from "./SettingsCard";
 import { usePaneResource } from "./usePaneResource";
 
 type ConfirmTarget = { kind: "device"; device: SessionDevice } | { kind: "all" };
@@ -136,65 +137,41 @@ export function RealDevicesPane({ gatewayId }: { gatewayId: string | undefined }
 								No devices are signed in.
 							</div>
 						) : (
-							<div className="card table-card" style={{ padding: 0 }}>
-								<table className="mtbl" data-testid="devices-table">
-									<thead>
-										<tr>
-											<th>Device</th>
-											<th>Last seen</th>
-											<th>Expires</th>
-											<th />
-										</tr>
-									</thead>
-									<tbody>
-										{devices.map((device) => (
-											<tr
-												key={device.id}
-												data-testid={`device-row-${device.id}`}
-												data-current={device.current ? "true" : "false"}
+							<SettingsCards testId="devices-cards">
+								{devices.map((device) => (
+									<SettingsCard
+										key={device.id}
+										data-testid={`device-row-${device.id}`}
+										data-current={device.current ? "true" : "false"}
+										title={deviceName(device)}
+										tags={device.current ? <Tag tone="ok">current</Tag> : null}
+										facts={[
+											["Last seen", device.last_seen || "—"],
+											["Expires", device.expires_at || "—"],
+										]}
+										actions={
+											<Button
+												className="btn-sm"
+												disabled={busy !== null}
+												onClick={() => {
+													setActionError(null);
+													setConfirm({ kind: "device", device });
+												}}
+												data-testid={`device-sign-out-${device.id}`}
 											>
-												<td>
-													<div className="device-name">
-														<span>{deviceName(device)}</span>
-														{device.current ? (
-															<Tag tone="ok">current</Tag>
-														) : null}
-													</div>
-													<div
-														className="mono dim device-client"
-														data-testid={`device-client-${device.id}`}
-													>
-														{device.client}
-													</div>
-												</td>
-												<td className="mono">{device.last_seen || "—"}</td>
-												<td className="mono">{device.expires_at || "—"}</td>
-												<td>
-													<div
-														className="row"
-														style={{ justifyContent: "flex-end" }}
-													>
-														<Button
-															className="btn-sm"
-															disabled={busy !== null}
-															onClick={() => {
-																setActionError(null);
-																setConfirm({
-																	kind: "device",
-																	device,
-																});
-															}}
-															data-testid={`device-sign-out-${device.id}`}
-														>
-															Sign out this device
-														</Button>
-													</div>
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
+												Sign out this device
+											</Button>
+										}
+									>
+										<div
+											className="set-card-note mono"
+											data-testid={`device-client-${device.id}`}
+										>
+											{device.client}
+										</div>
+									</SettingsCard>
+								))}
+							</SettingsCards>
 						)}
 					</>
 				)}

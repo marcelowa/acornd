@@ -200,12 +200,7 @@ export function CompactSettingsPane({
 					/>
 				) : null}
 				{visiblePane === "secrets" ? (
-					<RealSecretsPane
-						gatewayId={gatewayId}
-						workspace={workspace}
-						onCount={report}
-						compact
-					/>
+					<RealSecretsPane gatewayId={gatewayId} workspace={workspace} onCount={report} />
 				) : null}
 				{visiblePane === "people" && admin ? (
 					<RealPeoplePane gatewayId={gatewayId} workspace={workspace} onCount={report} />
