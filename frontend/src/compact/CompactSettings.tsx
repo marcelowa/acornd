@@ -3,9 +3,7 @@ import { errorSentence } from "../bridge";
 import type { ProviderInfo } from "../bridge";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
 import type { ThemeChoice } from "../preferences";
-import type { SetupPane } from "../settings/setupData";
 import { RealAccountPane } from "../settings/RealAccountPane";
-import { RealAgentsPane } from "../settings/RealAgentsPane";
 import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
 import { RealRemotePane } from "../settings/RealRemotePane";
@@ -30,7 +28,6 @@ export type CompactSettingsPane = SettingsPaneId;
 export const COMPACT_PANE_TITLES: Record<CompactSettingsPane, string> = {
 	defaults: "Defaults",
 	models: "Models & providers",
-	agents: "Agents",
 	secrets: "Secrets",
 	people: "People",
 	account: "Account",
@@ -89,7 +86,6 @@ export function CompactSettingsList({
 			<div className="mcard" style={{ marginTop: 0 }}>
 				{link("defaults", "Defaults", counts.defaults)}
 				{link("models", "Models & providers", counts.models)}
-				{link("agents", "Agents", counts.agents)}
 			</div>
 			<div className="msec-h">Access</div>
 			<div className="mcard" style={{ marginTop: 0 }}>
@@ -153,7 +149,6 @@ export function CompactSettingsPane({
 	workspace,
 	themeChoice,
 	onThemeChange,
-	onOpenPane,
 	onOpenReleases,
 	onCount,
 }: {
@@ -162,7 +157,6 @@ export function CompactSettingsPane({
 	workspace: string;
 	themeChoice?: ThemeChoice | undefined;
 	onThemeChange?: ((choice: ThemeChoice) => void) | undefined;
-	onOpenPane?: ((pane: SetupPane) => void) | undefined;
 	onOpenReleases?: (() => void) | undefined;
 	onCount?: ((pane: CompactSettingsPane, value: string | undefined) => void) | undefined;
 }) {
@@ -184,12 +178,8 @@ export function CompactSettingsPane({
 				{visiblePane === "defaults" ? (
 					<RealDefaultsPane
 						settings={settings}
-						admin={admin}
-						gatewayId={gatewayId}
-						workspace={workspace}
 						themeChoice={themeChoice}
 						onThemeChange={onThemeChange}
-						onOpenPane={onOpenPane}
 					/>
 				) : null}
 				{visiblePane === "models" ? (
@@ -208,9 +198,6 @@ export function CompactSettingsPane({
 							setConnectTarget(provider);
 						}}
 					/>
-				) : null}
-				{visiblePane === "agents" ? (
-					<RealAgentsPane gatewayId={gatewayId} workspace={workspace} onCount={report} />
 				) : null}
 				{visiblePane === "secrets" ? (
 					<RealSecretsPane gatewayId={gatewayId} workspace={workspace} onCount={report} />
@@ -391,7 +378,6 @@ export function CompactSettingsScreen({
 						workspace={workspace}
 						themeChoice={themeChoice}
 						onThemeChange={onThemeChange}
-						onOpenPane={(target) => onOpenPane(target)}
 						onOpenReleases={onOpenReleases}
 						onCount={onCount}
 					/>

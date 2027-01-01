@@ -79,6 +79,34 @@ function holdBridgeMethod(method: HeldBridgeMethod): void {
 	mutable[method] = () => new Promise<never>(() => {});
 }
 
+function renderSlowSessionProbe() {
+	const bridge = window.__ACORND_TEST_BRIDGE__;
+	if (bridge !== undefined) {
+		const original = bridge.probeGateway.bind(bridge);
+		let calls = 0;
+		bridge.probeGateway = (address: string) => {
+			calls += 1;
+			if (bridge.kind === "web" && calls === 1) return original(address);
+			return new Promise<never>(() => {});
+		};
+	}
+	return <App />;
+}
+
+function renderSessionProbeError() {
+	const bridge = window.__ACORND_TEST_BRIDGE__;
+	if (bridge !== undefined) {
+		const original = bridge.probeGateway.bind(bridge);
+		let calls = 0;
+		bridge.probeGateway = (address: string) => {
+			calls += 1;
+			if (bridge.kind === "web" && calls === 1) return original(address);
+			return Promise.reject(new Error("No answer from this address"));
+		};
+	}
+	return <App />;
+}
+
 export const PasswordTooShort: Story = {
 	name: "Account: Password error — at least 12 characters",
 	parameters: storyParameters(settingsRoute("account")),
@@ -255,5 +283,63 @@ export const PasskeysUnavailable: Story = {
 	}),
 	play: async () => {
 		await waitForText("account-passkeys-unavailable", "HTTPS or localhost");
+	},
+};
+
+export const SessionChecking: Story = {
+	name: "Session: Checking — Checking who this browser is…",
+	parameters: storyParameters(settingsRoute("account")),
+	render: renderSlowSessionProbe,
+	play: async () => {
+		await waitForText("settings-session", "Checking who this browser is…");
+	},
+};
+
+export const SessionToken: Story = {
+	name: "Session: Token — Signed in with the install token.",
+	parameters: storyParameters(settingsRoute("account"), {
+		gateways: [
+			{
+				id: "coding",
+				name: "coding",
+				address: "https://coding.tailed76ef.ts.net",
+				state: "connected",
+				email: "",
+			},
+		],
+		session: { email: "" },
+	}),
+	play: async () => {
+		await waitForText("settings-session", "Signed in with the install token.");
+	},
+};
+
+export const SessionSignedOut: Story = {
+	name: "Session: Signed out — This browser is not signed in.",
+	parameters: storyParameters(settingsRoute("account")),
+	play: async () => {
+		await waitForText("settings-session", "Signed in as marcelo@waisman.dev.");
+		await clickTestId("settings-sign-out");
+		await waitForText("settings-session", "This browser is not signed in.");
+	},
+};
+
+export const SessionError: Story = {
+	name: "Session: Error — No answer from this address",
+	parameters: storyParameters(settingsRoute("account")),
+	render: renderSessionProbeError,
+	play: async () => {
+		await waitForText("settings-session-error", "No answer from this address");
+	},
+};
+
+export const SessionSignOutBusy: Story = {
+	name: "Session: Signing out — Signing out…",
+	parameters: storyParameters(settingsRoute("account")),
+	play: async () => {
+		await waitForText("settings-session", "Signed in as marcelo@waisman.dev.");
+		holdBridgeMethod("signOut");
+		await clickTestId("settings-sign-out");
+		await waitForText("settings-sign-out", "Signing out…");
 	},
 };

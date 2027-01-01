@@ -394,6 +394,30 @@ describe("mobile gateway list", () => {
 		expect(calls("mobile_gateway_set")).toEqual([]);
 	});
 
+	it.each([
+		["the Back button", () => userEvent.click(screen.getByRole("button", { name: "Back" }))],
+		["native back", pressNativeBack],
+	])("goes back at once on %s, without a connecting screen", async (_, back) => {
+		const { historyBack } = await openList(savedList(HOME, LAB));
+		// A probe that never answers: Back must not wait for one.
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => new Promise<Response>(() => {})),
+		);
+		await back();
+		expect(historyBack).toHaveBeenCalledTimes(1);
+		expect(screen.queryByTestId("mobile-gateway-opening")).not.toBeInTheDocument();
+		expect(screen.getByTestId("mobile-gateways")).toBeInTheDocument();
+	});
+
+	it("does not go back to the page of a gateway the list found down", async () => {
+		const { user, historyBack } = await openList(savedList(HOME, LAB), new Set([HOME]));
+		await waitFor(() => expect(screen.getByTestId(homeRow)).toHaveTextContent("offline"));
+		await user.click(screen.getByRole("button", { name: "Back" }));
+		expect(await screen.findByTestId("mobile-gateway-unreachable")).toBeInTheDocument();
+		expect(historyBack).not.toHaveBeenCalled();
+	});
+
 	it("opens the new gateway, not the old page, after the active one is forgotten", async () => {
 		const { user, historyBack, navigate } = await openList(savedList(HOME, LAB));
 		await user.click(screen.getByTestId("edit-gateway-home.example.ts.net"));

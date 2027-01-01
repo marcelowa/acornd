@@ -118,7 +118,7 @@ test.describe("web host against a real gateway", () => {
 		await page.goto(`${base}/settings`);
 		await page.waitForFunction(() => document.documentElement.dataset.ready === "1");
 		await expect(page.getByTestId("settings")).toBeVisible();
-		await expect(page.getByTestId("defaults-effective-model")).toContainText("faux / faux-1", {
+		await expect(page.getByTestId("default-model-select")).toHaveValue("faux/faux-1", {
 			timeout: 15_000,
 		});
 		await page.getByRole("button", { name: /People/ }).click();

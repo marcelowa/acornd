@@ -381,7 +381,7 @@ test("settings keeps the previous pane and scroll while loading, caches panes, a
 		providerCatalog: makeCatalog(),
 		providerAllowlist: { anthropic: ["sonnet-4.5", "opus-4.5"] },
 		providerState: makeProviderState(),
-		slice8: { delayMs: { workspaceAgents: 400 } },
+		slice8: { delayMs: { listSecrets: 400 } },
 	});
 	await openApp(page, "/?view=settings");
 	await expect(page.getByTestId("default-model-select")).toBeVisible();
@@ -391,24 +391,24 @@ test("settings keeps the previous pane and scroll while loading, caches panes, a
 	});
 	const scrollBefore = await pane.evaluate((element) => element.scrollTop);
 	const heightBefore = (await pane.boundingBox())?.height ?? 0;
-	await page.getByRole("button", { name: /Agents/ }).click();
+	await page.getByRole("button", { name: /Secrets/ }).click();
 	await expect(page.getByTestId("settings-progress")).toBeVisible();
 	await expect(page.getByText("Install defaults")).toBeVisible();
-	await expect(page.getByTestId("agents-loading")).toHaveCount(0);
+	await expect(page.getByTestId("secrets-loading")).toHaveCount(0);
 	expect((await pane.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
 		Math.min(heightBefore, 280),
 	);
 	expect(await pane.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
+	await expect(page.getByTestId("secret-add")).toBeVisible();
 	await expect(page.getByTestId("settings-progress")).toHaveCount(0);
 	await page.getByRole("button", { name: /Defaults/ }).click();
 	await expect(page.getByTestId("default-model-select")).toBeVisible();
 	expect(await pane.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
-	const agentCalls = (await callsWith(page, "workspace_agents")).length;
-	await page.getByRole("button", { name: /Agents/ }).click();
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
+	const secretCalls = (await callsWith(page, "list_secrets")).length;
+	await page.getByRole("button", { name: /Secrets/ }).click();
+	await expect(page.getByTestId("secret-add")).toBeVisible();
 	await expect(page.getByTestId("settings-progress")).toHaveCount(0);
-	expect((await callsWith(page, "workspace_agents")).length).toBe(agentCalls);
+	expect((await callsWith(page, "list_secrets")).length).toBe(secretCalls);
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await installFakeGateway(page, {
@@ -534,7 +534,7 @@ test("compact contextual menus open next to their button, flip near the bottom a
 	expect(rowMenu!.y).toBeLessThan(844 - 150);
 });
 
-test("compact header shares its width with the gateway chip, and gateways stay in settings", async ({
+test("compact sessions header has no gateway switcher, and gateways stay in settings", async ({
 	page,
 }) => {
 	const first = conversation("c1", "Header session");
@@ -548,24 +548,17 @@ test("compact header shares its width with the gateway chip, and gateways stay i
 		"/",
 	);
 	await page.getByTestId("compact-sessions").click();
-	const chip = page.getByTestId("compact-gateway-chip");
-	await expect(chip).toContainText("coding");
+	await expect(page.getByTestId("compact-gateway-chip")).toHaveCount(0);
 	const workspace = page.getByTestId("compact-workspace-switcher");
 	const settings = page.getByTestId("settings-open");
 	const close = page.getByTestId("compact-sessions-close");
-	expect(await page.getByTestId("compact-sessions-menu").count()).toBe(0);
 	const workspaceBox = await workspace.boundingBox();
 	const settingsBox = await settings.boundingBox();
 	const closeBox = await close.boundingBox();
 	expect(workspaceBox).not.toBeNull();
 	expect(settingsBox).not.toBeNull();
 	expect(closeBox).not.toBeNull();
-	const chipBox = await chip.boundingBox();
-	expect(chipBox).not.toBeNull();
-	expect(chipBox!.height).toBeGreaterThanOrEqual(40);
-	expect(workspaceBox!.width).toBeGreaterThan(chipBox!.width);
-	expect(chipBox!.x).toBeGreaterThanOrEqual(workspaceBox!.x + workspaceBox!.width - 1);
-	expect(settingsBox!.x).toBeGreaterThanOrEqual(chipBox!.x + chipBox!.width - 1);
+	expect(settingsBox!.x).toBeGreaterThanOrEqual(workspaceBox!.x + workspaceBox!.width - 1);
 	expect(closeBox!.x).toBeLessThan(workspaceBox!.x);
 
 	await workspace.click();
@@ -573,11 +566,6 @@ test("compact header shares its width with the gateway chip, and gateways stay i
 	await expect(sheet).toBeVisible();
 	await expect(page.getByTestId("workspace-switch-gateway")).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await chip.click();
-	await expect(page.getByTestId("gateways")).toBeVisible();
-	await expect(page.getByTestId("gateway-row-coding")).toBeVisible();
-	await page.getByRole("button", { name: "Back" }).click();
-
 	await page.getByTestId("settings-open").click();
 	await expect(page.getByTestId("settings")).toBeVisible();
 	await expect(page.getByTestId("settings-gateways")).toBeVisible();

@@ -1,6 +1,5 @@
 import { desktopBridge } from "../bridge";
 import type {
-	AgentsData,
 	DefaultsState,
 	PeopleAnswer,
 	ProviderInfo,
@@ -16,7 +15,6 @@ import {
 	parseProviderCatalog,
 } from "../providerData";
 import {
-	parseAgentsData,
 	parseDefaultsState,
 	parsePeopleAnswer,
 	parseSecretsAnswer,
@@ -29,7 +27,6 @@ import type { SettingsCacheStore } from "./settingsCache";
 export type SettingsPaneId =
 	| "defaults"
 	| "models"
-	| "agents"
 	| "secrets"
 	| "people"
 	| "account"
@@ -57,7 +54,6 @@ export interface PeopleBook {
 export interface SettingsCounts {
 	defaults?: string | undefined;
 	models?: string | undefined;
-	agents?: string | undefined;
 	secrets?: string | undefined;
 	people?: string | undefined;
 	account?: string | undefined;
@@ -74,8 +70,6 @@ export interface CountsResource {
 export const settingsKeys = {
 	providers: (gatewayId: string | undefined, workspace: string): string =>
 		`providers\u0000${gatewayId ?? ""}\u0000${workspace}`,
-	agents: (gatewayId: string | undefined, workspace: string): string =>
-		`agents\u0000${gatewayId ?? ""}\u0000${workspace}`,
 	secrets: (gatewayId: string | undefined, workspace: string): string =>
 		`secrets\u0000${gatewayId ?? ""}\u0000${workspace}`,
 	people: (gatewayId: string | undefined, workspace: string): string =>
@@ -100,10 +94,6 @@ export async function loadProviders(workspace: string): Promise<ProviderBase> {
 		state: parseInstallSettingsState(stateRaw),
 		defaultsState: parseDefaultsState(stateRaw),
 	};
-}
-
-export function loadAgents(workspace: string): Promise<AgentsData> {
-	return desktopBridge().workspaceAgents(workspace);
 }
 
 export async function loadSecrets(workspace: string): Promise<SecretsResource> {
@@ -151,7 +141,6 @@ export async function loadCounts(workspace: string): Promise<CountsResource> {
 		desktopBridge().providerCatalog(workspace),
 		desktopBridge().providerAllowlist(),
 		desktopBridge().loadWorkspace(workspace),
-		desktopBridge().workspaceAgents(workspace),
 		desktopBridge().listSecrets(workspace),
 		desktopBridge().listPeople(),
 		desktopBridge().remoteStatus(),
@@ -159,8 +148,7 @@ export async function loadCounts(workspace: string): Promise<CountsResource> {
 	]);
 	const next: SettingsCounts = {};
 	let admin = false;
-	const [catalogRaw, allowRaw, stateRaw, agentsRaw, secretsRaw, peopleRaw, remoteRaw, updateRaw] =
-		results;
+	const [catalogRaw, allowRaw, stateRaw, secretsRaw, peopleRaw, remoteRaw, updateRaw] = results;
 	if (catalogRaw?.status === "fulfilled" && allowRaw?.status === "fulfilled") {
 		const catalog = parseProviderCatalog(catalogRaw.value);
 		const allow = parseProviderAllowlist(allowRaw.value);
@@ -194,10 +182,6 @@ export async function loadCounts(workspace: string): Promise<CountsResource> {
 			next.defaults = `${provider} / ${modelId}`;
 		}
 	}
-	if (agentsRaw?.status === "fulfilled") {
-		const agents = parseAgentsData(agentsRaw.value);
-		next.agents = String(agents.agents.length);
-	}
 	if (secretsRaw?.status === "fulfilled") {
 		next.secrets = String(secretCount(parseSecretsAnswer(secretsRaw.value)));
 	}
@@ -225,8 +209,6 @@ export function paneKey(pane: SettingsPaneId, context: PaneContext): string {
 		case "defaults":
 		case "models":
 			return settingsKeys.providers(context.gatewayId, context.workspace);
-		case "agents":
-			return settingsKeys.agents(context.gatewayId, context.workspace);
 		case "secrets":
 			return settingsKeys.secrets(context.gatewayId, context.workspace);
 		case "people":
@@ -256,8 +238,6 @@ export function preloadPane(
 		case "defaults":
 		case "models":
 			return store.ensure(key, () => loadProviders(context.workspace));
-		case "agents":
-			return store.ensure(key, () => loadAgents(context.workspace));
 		case "secrets":
 			return store.ensure(key, () => loadSecrets(context.workspace));
 		case "people":

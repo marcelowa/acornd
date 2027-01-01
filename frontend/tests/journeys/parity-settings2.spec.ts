@@ -181,14 +181,6 @@ test("settings scope every workspace call to the active non-personal workspace, 
 	page,
 }) => {
 	await openSettings(page, {}, "/?view=settings&workspace=acornd");
-	await page.getByRole("button", { name: /Agents/ }).click();
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
-	expect(
-		(await callsWith(page, "workspace_agents")).some(
-			(call) => (call.args[0] as { workspace?: string }).workspace === "acornd",
-		),
-	).toBe(true);
-
 	await page.getByRole("button", { name: /Secrets/ }).click();
 	await expect(page.getByTestId("secret-add")).toBeVisible();
 	expect(
@@ -196,18 +188,6 @@ test("settings scope every workspace call to the active non-personal workspace, 
 			(call) => (call.args[0] as { workspace?: string }).workspace === "acornd",
 		),
 	).toBe(true);
-
-	await page.getByRole("button", { name: /Defaults/ }).click();
-	await page.getByTestId("workspace-default-model").selectOption("openai/gpt-5.2");
-	await expect
-		.poll(async () =>
-			(await callsWith(page, "set_workspace_default_model")).some(
-				(call) =>
-					(call.args[0] as { workspace?: string; provider?: string }).workspace ===
-						"acornd" && (call.args[0] as { provider?: string }).provider === "openai",
-			),
-		)
-		.toBe(true);
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await installFakeGateway(page, {
@@ -228,19 +208,6 @@ test("settings scope every workspace call to the active non-personal workspace, 
 			(call) => (call.args[0] as { workspace?: string }).workspace === "acornd",
 		),
 	).toBe(true);
-	await page.getByRole("button", { name: "Back" }).click();
-	await page.getByTestId("settings-pane-defaults").click();
-	await expect(page.getByTestId("defaults-effective-model")).toBeVisible();
-	await page.getByTestId("workspace-default-thinking-high").click();
-	await expect
-		.poll(async () =>
-			(await callsWith(page, "set_workspace_default_thinking")).some(
-				(call) =>
-					(call.args[0] as { workspace?: string; level?: string }).workspace ===
-						"acornd" && (call.args[0] as { level?: string }).level === "high",
-			),
-		)
-		.toBe(true);
 });
 
 test("people tab is admin-only, the empty book names the claim command and models use catalog checkboxes", async ({
@@ -467,39 +434,10 @@ test("a refused placeholder change keeps the editor fields and shows the server 
 	await expect(page.getByTestId("secret-value")).toHaveValue("override-value");
 });
 
-test("general settings show the checklist, persist the theme and follow the system, and sign out the gateway", async ({
+test("general settings persist the theme and follow the system, and Account signs out the gateway", async ({
 	page,
 }) => {
-	const noModel = makeDefaults({
-		installDefaults: {},
-		workspaceDefaults: {},
-		defaultModel: null,
-		defaultThinking: "",
-		defaultAgent: "",
-	});
-	await openSettings(page, {
-		providerCatalog: {
-			providers: [
-				{
-					id: "openai",
-					name: "OpenAI",
-					authenticated: false,
-					authTypes: ["api_key"],
-					models: [{ id: "gpt-5.2", name: "gpt-5.2" }],
-				},
-			],
-		},
-		providerAllowlist: {},
-		providerState: makeState(noModel),
-	});
-	await expect(page.getByTestId("settings-setup")).toBeVisible();
-	await expect(page.getByTestId("setup-step-provider")).toContainText("Add a provider key");
-	await page.getByTestId("setup-open-provider").click();
-	await expect(page.getByTestId("provider-search")).toBeVisible();
-	await page.getByRole("button", { name: /Defaults/ }).click();
-	await page.getByTestId("setup-open-remote").click();
-	await expect(page.getByTestId("remote-status")).toBeVisible();
-	await page.getByRole("button", { name: /Defaults/ }).click();
+	await openSettings(page);
 
 	await page.getByTestId("theme-light").click();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -516,6 +454,7 @@ test("general settings show the checklist, persist the theme and follow the syst
 	await page.emulateMedia({ colorScheme: "light" });
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
+	await page.getByRole("button", { name: "Account", exact: true }).click();
 	await expect(page.getByTestId("settings-session")).toContainText(
 		"Signed in as marcelo@waisman.dev.",
 	);
@@ -539,22 +478,8 @@ test("general settings show the checklist, persist the theme and follow the syst
 	await openApp(page, "/?view=settings");
 	await page.getByTestId("settings-pane-defaults").click();
 	await expect(page.getByTestId("settings-theme")).toBeVisible();
-	await expect(page.getByTestId("settings-session")).toBeVisible();
 	await page.getByTestId("theme-dark").click();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-});
-
-test("general settings hide the checklist once every step is answered", async ({ page }) => {
-	await openSettings(page, {
-		slice8: {
-			people: [
-				{ email: "a@example.com", role: "member", state: "active" },
-				{ email: "b@example.com", role: "member", state: "active" },
-			],
-		},
-		remote: { status: { configured: true, restartRequired: false } },
-	});
-	await expect(page.getByTestId("settings-setup")).toHaveCount(0);
 });
 
 test("provider search, single-method auto-start, copy controls and Try again", async ({ page }) => {

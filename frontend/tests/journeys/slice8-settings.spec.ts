@@ -154,176 +154,21 @@ async function openPane(page: Page, name: string | RegExp) {
 	await page.getByRole("button", { name }).click();
 }
 
-test("defaults show the real scope chain and edit workspace defaults", async ({ page }) => {
-	const defaults = makeDefaults({
-		workspaceDefaults: { thinking: "low" },
-		defaultModel: {
-			provider: "anthropic",
-			modelId: "sonnet-4.5",
-			thinkingLevel: "low",
-		},
-		defaultThinking: "low",
-		defaultsOrigin: { model: "install", thinking: "workspace", agent: "install" },
-		defaults: [
-			{
-				layer: "install",
-				path: "/home/marcelo/.config/acornd/defaults.json",
-				contributes: {
-					model: "anthropic/sonnet-4.5",
-					thinking: "medium",
-					agent: "general",
-				},
-			},
-			{
-				layer: "workspace",
-				path: "/home/marcelo/acornd/workspaces/personal/.acornd/defaults.json",
-				contributes: { thinking: "low" },
-			},
-		],
-	});
-	await openSettings(page, {
-		providerState: makeState(defaults),
-		slice8: { defaultsState: defaults },
-	});
-	await expect(page.getByTestId("default-model-select")).toHaveValue("anthropic/sonnet-4.5");
-	await expect(page.getByTestId("defaults-effective")).toContainText("anthropic / sonnet-4.5");
-	await expect(page.getByTestId("defaults-origin-model")).toHaveText("install");
-	await expect(page.getByTestId("defaults-origin-thinking")).toHaveText("workspace");
-	await expect(page.getByTestId("defaults-origin-agent")).toHaveText("install");
-	await expect(page.getByTestId("defaults-install-layer")).toContainText("medium");
-	await expect(page.getByTestId("defaults-workspace-layer")).toContainText("low");
-	await expect(page.getByTestId("defaults-workspace-layer")).toContainText("inherit");
-	await expect(page.getByTestId("defaults-trace-0")).toContainText(
-		"/home/marcelo/.config/acornd/defaults.json",
-	);
-	await expect(page.getByTestId("defaults-trace-0")).toContainText("model anthropic/sonnet-4.5");
-	await expect(page.getByTestId("workspace-default-model")).toHaveValue("");
-	await expect(page.getByTestId("workspace-default-thinking-low")).toHaveClass(/\bon\b/);
-
-	await page.getByTestId("workspace-default-model").selectOption("openai/gpt-5.2");
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page)).some(
-				(call) =>
-					call.method === "set_workspace_default_model" &&
-					call.args[0] !== null &&
-					typeof call.args[0] === "object" &&
-					(call.args[0] as Record<string, unknown>).workspace === "personal" &&
-					(call.args[0] as Record<string, unknown>).provider === "openai" &&
-					(call.args[0] as Record<string, unknown>).modelId === "gpt-5.2",
-			),
-		)
-		.toBe(true);
-	await expect(page.getByTestId("defaults-effective-model")).toContainText("openai / gpt-5.2");
-	await expect(page.getByTestId("defaults-origin-model")).toHaveText("workspace");
-
-	await page.getByTestId("workspace-default-thinking-high").click();
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page)).some(
-				(call) =>
-					call.method === "set_workspace_default_thinking" &&
-					call.args[0] !== null &&
-					typeof call.args[0] === "object" &&
-					(call.args[0] as Record<string, unknown>).workspace === "personal" &&
-					(call.args[0] as Record<string, unknown>).level === "high",
-			),
-		)
-		.toBe(true);
-	await expect(page.getByTestId("defaults-effective-thinking")).toContainText("high");
-	await expect(page.getByTestId("defaults-origin-thinking")).toHaveText("workspace");
-
-	await page.getByTestId("workspace-default-agent").selectOption("reviewer");
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page)).some(
-				(call) =>
-					call.method === "set_workspace_default_agent" &&
-					call.args[0] !== null &&
-					typeof call.args[0] === "object" &&
-					(call.args[0] as Record<string, unknown>).workspace === "personal" &&
-					(call.args[0] as Record<string, unknown>).definition === "reviewer",
-			),
-		)
-		.toBe(true);
-	await expect(page.getByTestId("defaults-effective-agent")).toContainText("reviewer");
-	await expect(page.getByTestId("defaults-origin-agent")).toHaveText("workspace");
-	await expect(page.getByTestId("defaults-workspace-summary")).toContainText(
-		"openai / gpt-5.2 · high · reviewer",
-	);
-});
-
-test("agents show real definitions, resolved fields, traces and reload", async ({ page }) => {
+test("defaults pick the model, thinking level and agent for the install", async ({ page }) => {
 	await openSettings(page);
-	await openPane(page, "Agents");
-	await expect(page.getByTestId("agent-row-general")).toContainText("built-in");
-	await expect(page.getByTestId("agent-row-reviewer")).toContainText("global");
-	await expect(page.getByTestId("agent-row-reviewer")).toContainText("agents/reviewer.md");
-	await expect(page.getByTestId("agent-detail")).toContainText("go-tests");
-	await expect(page.getByTestId("agent-detail")).toContainText("never delete the workspace root");
-	await expect(page.getByTestId("agent-instructions")).toContainText(
-		"You are the general agent.",
-	);
-	await expect(page.getByTestId("agent-layer-trace")).toContainText("built-in");
-	await expect(page.getByTestId("agent-layer-trace")).toContainText(
-		"/home/marcelo/.config/acornd/defaults.json",
-	);
-	await expect(page.getByText("Delegation")).toHaveCount(0);
-	await expect(page.getByText("max agents")).toHaveCount(0);
-	await expect(page.getByText("tester", { exact: true })).toHaveCount(0);
-	await expect(page.getByText("writer", { exact: true })).toHaveCount(0);
-
-	await page.getByTestId("agent-row-reviewer").click();
-	await expect(page.getByTestId("agent-detail")).toContainText(
-		"Reads a diff and writes notes, never edits.",
-	);
-	await expect(page.getByTestId("agent-detail")).toContainText("high");
-	await expect(page.getByTestId("agent-resolved")).toContainText("edit");
-	await expect(page.getByTestId("agent-resolved")).toContainText("write");
-	await expect(page.getByTestId("agent-guards")).toContainText("git push");
-	await expect(page.getByTestId("agent-guards")).toContainText("never push from a review agent");
-	await expect(page.getByTestId("agent-instructions")).toContainText(
-		"Review diffs and report findings without editing files.",
-	);
-	await expect(page.getByText("Layer trace")).toBeVisible();
-	await expect(page.getByTestId("agent-layer-trace")).toContainText("agents/reviewer.md");
-	await expect(page.getByTestId("agent-layer-trace")).toContainText(
-		"model sonnet-4.5 · thinking high",
-	);
-
-	let calls = await fakeGatewayCalls(page);
-	expect(calls.some((call) => call.method === "workspace_agents")).toBe(true);
-	expect(
-		(await page
-			.getByRole("button", { name: /Agents/ })
-			.locator(".cnt")
-			.textContent()) ?? "",
-	).toBe("2");
-
-	await page.getByTestId("agents-reload").click();
+	await expect(page.getByTestId("default-model-select")).toHaveValue("anthropic/sonnet-4.5");
+	await page.getByTestId("default-model-select").selectOption("openai/gpt-5.2");
+	await page.getByTestId("default-thinking-high").click();
+	await page.getByTestId("default-agent-select").selectOption("reviewer");
 	await expect
-		.poll(
-			async () =>
-				(await fakeGatewayCalls(page)).filter((call) => call.method === "reload_agents")
-					.length,
-		)
-		.toBe(1);
-	calls = await fakeGatewayCalls(page);
-	const reloadIndex = calls.findIndex((call) => call.method === "reload_agents");
-	const afterReload = calls.findIndex(
-		(call, index) => index > reloadIndex && call.method === "workspace_agents",
-	);
-	expect(reloadIndex).toBeGreaterThanOrEqual(0);
-	expect(afterReload).toBeGreaterThan(reloadIndex);
-	expect(
-		calls.filter(
-			(call) =>
-				call.method === "reload_agents" &&
-				call.args[0] !== null &&
-				typeof call.args[0] === "object" &&
-				(call.args[0] as Record<string, unknown>).workspace === "personal",
-		).length,
-	).toBe(1);
+		.poll(async () => (await fakeGatewayCalls(page)).map((call) => call.method))
+		.toEqual(
+			expect.arrayContaining([
+				"set_install_default_model",
+				"set_install_default_thinking",
+				"set_install_default_agent",
+			]),
+		);
 });
 
 test("secrets list real rows, add, rotate and delete with exact calls", async ({ page }) => {
@@ -863,27 +708,27 @@ test("a pane keeps the previous content while loading and shows an error with re
 }) => {
 	await openSettings(page, {
 		slice8: {
-			delayMs: { workspaceAgents: 300 },
-			errors: { workspaceAgents: "gateway: agents unavailable" },
+			delayMs: { listSecrets: 300 },
+			errors: { listSecrets: "gateway: secrets unavailable" },
 		},
 	});
 	const body = page.locator(".settings .pane-b");
 	const heightBefore = (await body.boundingBox())?.height ?? 0;
-	await openPane(page, "Agents");
+	await openPane(page, /Secrets/);
 	await expect(page.getByTestId("settings-progress")).toBeVisible();
 	await expect(page.getByText("Install defaults")).toBeVisible();
-	await expect(page.getByTestId("agents-loading")).toHaveCount(0);
-	await expect(page.getByTestId("agents-error")).toContainText("gateway: agents unavailable");
-	await expect(page.getByRole("button", { name: /Agents/ }).locator(".cnt")).toHaveCount(0);
+	await expect(page.getByTestId("secrets-loading")).toHaveCount(0);
+	await expect(page.getByTestId("secrets-error")).toContainText("gateway: secrets unavailable");
+	await expect(page.getByRole("button", { name: /Secrets/ }).locator(".cnt")).toHaveCount(0);
 	const heightAfter = (await page.locator(".settings .pane-b").boundingBox())?.height ?? 0;
 	expect(heightAfter).toBeGreaterThanOrEqual(Math.min(heightBefore, 300));
-	await page.getByTestId("agents-retry").click();
+	await page.getByTestId("secrets-retry").click();
 	await expect
 		.poll(
 			async () =>
-				(await fakeGatewayCalls(page)).filter((call) => call.method === "workspace_agents")
+				(await fakeGatewayCalls(page)).filter((call) => call.method === "list_secrets")
 					.length,
 		)
 		.toBe(2);
-	await expect(page.getByTestId("agents-error")).toContainText("gateway: agents unavailable");
+	await expect(page.getByTestId("secrets-error")).toContainText("gateway: secrets unavailable");
 });

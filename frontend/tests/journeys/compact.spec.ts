@@ -291,7 +291,6 @@ test("compact sessions lists, searches, shows hidden, restores and starts a new 
 	await expect(page.getByTestId("transcript")).toContainText("Beta transcript");
 
 	await page.getByTestId("compact-sessions").click();
-	await expect(page.getByTestId("compact-gateway-chip")).toContainText("coding");
 	await page.getByTestId("compact-workspace-switcher").click();
 	await expect(page.getByTestId("workspace-sheet")).toBeVisible();
 	await expect(page.getByTestId("workspace-switch-gateway")).toHaveCount(0);
@@ -524,19 +523,14 @@ test("compact settings list opens real panes with counts and actions", async ({ 
 	);
 	await expect(page.getByTestId("settings")).toBeVisible();
 	await expect(page.getByTestId("settings-pane-defaults")).toBeVisible();
-	await expect(page.getByTestId("settings-pane-agents")).toContainText("Agents");
+	await expect(page.getByTestId("settings-pane-agents")).toHaveCount(0);
 	await page.getByTestId("settings-pane-defaults").click();
 	await expect(page.getByTestId("settings-defaults")).toBeVisible();
-	await expect(page.getByTestId("defaults-effective-model")).toBeVisible();
+	await expect(page.getByTestId("default-model-select")).toBeVisible();
 	await page.getByRole("button", { name: "Back" }).click();
 	await page.getByTestId("settings-pane-models").click();
 	await expect(page.getByTestId("settings-models")).toBeVisible();
 	await expect(page.getByTestId("provider-select-anthropic")).toBeVisible();
-	await page.getByRole("button", { name: "Back" }).click();
-	await page.getByTestId("settings-pane-agents").click();
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
-	await page.getByTestId("agent-row-reviewer").click();
-	await expect(page.getByTestId("agent-detail")).toContainText("reviewer");
 	await page.getByRole("button", { name: "Back" }).click();
 	await page.getByTestId("settings-pane-secrets").click();
 	await expect(page.getByTestId("secret-add")).toBeVisible();

@@ -1,7 +1,6 @@
-import type { AgentSummaryView, AgentsData, SecretMeta, SecretsAnswer } from "../../../bridge";
+import type { SecretMeta, SecretsAnswer } from "../../../bridge";
 import {
 	defaultGateways,
-	defaultSlice8AgentsData,
 	defaultSlice8Engines,
 	defaultSlice8Secrets,
 	type FakeGatewayOptions,
@@ -14,7 +13,7 @@ function clone<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
 }
 
-/** Story fixture shared by the Agents and Secrets settings panes across all host axes. */
+/** Story fixture for the Secrets settings pane across all host axes. */
 export function baseFixture(overrides: FakeGatewayOptions = {}): FakeGatewayOptions {
 	return {
 		gateways: defaultGateways,
@@ -24,7 +23,7 @@ export function baseFixture(overrides: FakeGatewayOptions = {}): FakeGatewayOpti
 	};
 }
 
-function settingsStoryOptions(pane: "agents" | "secrets", fixture: FakeGatewayOptions) {
+function settingsStoryOptions(pane: "secrets", fixture: FakeGatewayOptions) {
 	return {
 		storybook: {
 			fixture,
@@ -35,39 +34,9 @@ function settingsStoryOptions(pane: "agents" | "secrets", fixture: FakeGatewayOp
 	};
 }
 
-export function agentsStory(overrides: FakeGatewayOptions = {}) {
-	return settingsStoryOptions("agents", baseFixture(overrides));
-}
-
 export function secretsStory(overrides: FakeGatewayOptions = {}) {
 	return settingsStoryOptions("secrets", baseFixture(overrides));
 }
-
-function generalAgent(): AgentSummaryView {
-	const agent = defaultSlice8AgentsData.agents.find((item) => item.name === "general");
-	if (agent === undefined) throw new Error("default agent fixture is missing general");
-	return clone(agent);
-}
-
-export const agentsEmptySectionsData: AgentsData = (() => {
-	const general = generalAgent();
-	return {
-		defaults: [],
-		skills: [],
-		agents: [
-			{
-				...general,
-				resolved: {
-					...general.resolved,
-					skills: [],
-					guards: [],
-					layers: [],
-					instructions: undefined,
-				},
-			},
-		],
-	};
-})();
 
 function defaultSecret(list: SecretMeta[], name: string): SecretMeta {
 	const secret = list.find((item) => item.name === name);
