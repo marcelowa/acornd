@@ -198,7 +198,7 @@ interface InputCapabilities {
   P3 on 2026-12-19; compact journeys and dark/light snapshots cover the paths.
 - One screen at a time, stack navigation, no multi-window.
 - Console header: sessions button, title + workspace, `Inspector` chip, `···` session menu.
-- Sessions replaces the rail: full-screen list with workspace switcher, gateway chip, search,
+- Sessions replaces the rail: full-screen list with workspace switcher, search,
   Hidden filter, New session.
 - Overlays become bottom sheets: session menu (Rename, Compact…, Hide, Stop run), model/effort
   picker, agent picker, Inspector (Run / Usage / This session).

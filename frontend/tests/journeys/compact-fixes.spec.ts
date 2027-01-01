@@ -533,7 +533,7 @@ test("compact contextual menus open next to their button, flip near the bottom a
 	expect(rowMenu!.y).toBeLessThan(844 - 150);
 });
 
-test("compact header shares its width with the gateway chip, and gateways stay in settings", async ({
+test("compact sessions header has no gateway switcher, and gateways stay in settings", async ({
 	page,
 }) => {
 	const first = conversation("c1", "Header session");
@@ -547,24 +547,17 @@ test("compact header shares its width with the gateway chip, and gateways stay i
 		"/",
 	);
 	await page.getByTestId("compact-sessions").click();
-	const chip = page.getByTestId("compact-gateway-chip");
-	await expect(chip).toContainText("coding");
+	await expect(page.getByTestId("compact-gateway-chip")).toHaveCount(0);
 	const workspace = page.getByTestId("compact-workspace-switcher");
 	const settings = page.getByTestId("settings-open");
 	const close = page.getByTestId("compact-sessions-close");
-	expect(await page.getByTestId("compact-sessions-menu").count()).toBe(0);
 	const workspaceBox = await workspace.boundingBox();
 	const settingsBox = await settings.boundingBox();
 	const closeBox = await close.boundingBox();
 	expect(workspaceBox).not.toBeNull();
 	expect(settingsBox).not.toBeNull();
 	expect(closeBox).not.toBeNull();
-	const chipBox = await chip.boundingBox();
-	expect(chipBox).not.toBeNull();
-	expect(chipBox!.height).toBeGreaterThanOrEqual(40);
-	expect(workspaceBox!.width).toBeGreaterThan(chipBox!.width);
-	expect(chipBox!.x).toBeGreaterThanOrEqual(workspaceBox!.x + workspaceBox!.width - 1);
-	expect(settingsBox!.x).toBeGreaterThanOrEqual(chipBox!.x + chipBox!.width - 1);
+	expect(settingsBox!.x).toBeGreaterThanOrEqual(workspaceBox!.x + workspaceBox!.width - 1);
 	expect(closeBox!.x).toBeLessThan(workspaceBox!.x);
 
 	await workspace.click();
@@ -572,11 +565,6 @@ test("compact header shares its width with the gateway chip, and gateways stay i
 	await expect(sheet).toBeVisible();
 	await expect(page.getByTestId("workspace-switch-gateway")).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await chip.click();
-	await expect(page.getByTestId("gateways")).toBeVisible();
-	await expect(page.getByTestId("gateway-row-coding")).toBeVisible();
-	await page.getByRole("button", { name: "Back" }).click();
-
 	await page.getByTestId("settings-open").click();
 	await expect(page.getByTestId("settings")).toBeVisible();
 	await expect(page.getByTestId("settings-gateways")).toBeVisible();

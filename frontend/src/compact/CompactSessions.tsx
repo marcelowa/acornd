@@ -105,19 +105,6 @@ export function CompactSessions({
 					<span>{workspaceTitle}</span>
 					<span className="tri" />
 				</button>
-				{capabilities.multiGateway ? (
-					<button
-						type="button"
-						className="mchip mono compact-gateway-chip"
-						title="Switch gateway"
-						onClick={openGateways}
-						data-testid="compact-gateway-chip"
-					>
-						<Dot tone={gatewayTone} />
-						<span>{gatewayRow?.name ?? "No gateway"}</span>
-						<span className="tri" />
-					</button>
-				) : null}
 				<button
 					type="button"
 					className="micon"
