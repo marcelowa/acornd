@@ -218,18 +218,29 @@ func writeScript(t *testing.T, body string) string {
 // The supervisor reports every state change, so a screen can say "connecting" before "connected" and
 // "restarting" when the process dies, without reading a log.
 func TestTheSupervisorReportsWhatItIsDoing(t *testing.T) {
-	script := writeScript(t, "#!/bin/sh\necho 'INF Registered tunnel connection connIndex=0'\nsleep 0.15\nexit 1\n")
+	// The connector lives until "connected" has been reported, and the run ends at "restarting", so no step
+	// depends on how fast this machine starts a process. The deadline only ends a run that reports neither.
+	script := writeScript(t, "#!/bin/sh\necho 'INF Registered tunnel connection connIndex=0'\nwhile [ ! -e \"$1\" ]; do sleep 0.01; done\nexit 1\n")
+	reported := filepath.Join(t.TempDir(), "connected")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	var mu sync.Mutex
 	var seen []Status
 	supervisor := &Supervisor{Path: script, Command: func(ctx context.Context, path, token string) *exec.Cmd {
-		return exec.CommandContext(ctx, path)
+		return exec.CommandContext(ctx, path, reported)
 	}, Report: func(status Status) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen = append(seen, status)
+		switch status.State {
+		case StateConnected:
+			if err := os.WriteFile(reported, nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		case StateRestarting:
+			cancel()
+		}
 	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	defer cancel()
 	if err := supervisor.Run(ctx); err != nil {
 		t.Fatalf("run: %v", err)
 	}
