@@ -9,9 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/marcelowa/acornd/gateway/internal/remote"
 )
 
 // typed is one command line, the exit it should have, and what it should say on either stream.
@@ -40,7 +37,8 @@ func typeAll(t *testing.T, dir string, steps []typed) {
 
 // Everything `remote` says before it would reach Cloudflare, and what it reports from the record.
 func TestRemoteSaysWhatIsRecordedAndRefusesAnIncompleteApply(t *testing.T) {
-	t.Parallel()
+	// Not parallel: a token in the developer's own shell would send the last apply to Cloudflare.
+	t.Setenv("ACORND_CLOUDFLARE_TOKEN", "")
 	notSandbox(t)
 	dir := t.TempDir()
 	apply := func(args ...string) []string {
@@ -54,13 +52,13 @@ func TestRemoteSaysWhatIsRecordedAndRefusesAnIncompleteApply(t *testing.T) {
 		{args: apply("--hostname", "console.other.dev", "--zone", "acornd.app"), code: 1, want: []string{"is not in acornd.app"}},
 		// The label is completed before the token is asked for, so the person reads the name first.
 		{args: apply("--hostname", "console", "--zone", "acornd.app", "--token", ""), code: 1,
-			want: []string{"console.acornd.app", remote.ErrNoToken.Error()}},
+			want: []string{"console.acornd.app", "needs a Cloudflare API token"}},
 	})
 
-	if err := remote.Save(dir, remote.Setup{
-		Desired: remote.Desired{Hostname: "console.acornd.app", ZoneID: "zone-1", AccountID: "account-1"},
-		State:   remote.State{TunnelID: "tunnel-1"},
-	}, time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)); err != nil {
+	// The record as an apply that died after the tunnel leaves it.
+	record := `{"desired":{"hostname":"console.acornd.app","zone_id":"zone-1","account_id":"account-1"},
+		"state":{"tunnel_id":"tunnel-1"},"updated":"2026-11-01T12:00:00Z"}`
+	if err := os.WriteFile(filepath.Join(dir, "remote.json"), []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	typeAll(t, dir, []typed{{args: []string{"remote", "status", "--data-dir", dir}, want: []string{
