@@ -381,7 +381,7 @@ test("settings keeps the previous pane and scroll while loading, caches panes, a
 		providerCatalog: makeCatalog(),
 		providerAllowlist: { anthropic: ["sonnet-4.5", "opus-4.5"] },
 		providerState: makeProviderState(),
-		slice8: { delayMs: { workspaceAgents: 400 } },
+		slice8: { delayMs: { listSecrets: 400 } },
 	});
 	await openApp(page, "/?view=settings");
 	await expect(page.getByTestId("default-model-select")).toBeVisible();
@@ -391,24 +391,24 @@ test("settings keeps the previous pane and scroll while loading, caches panes, a
 	});
 	const scrollBefore = await pane.evaluate((element) => element.scrollTop);
 	const heightBefore = (await pane.boundingBox())?.height ?? 0;
-	await page.getByRole("button", { name: /Agents/ }).click();
+	await page.getByRole("button", { name: /Secrets/ }).click();
 	await expect(page.getByTestId("settings-progress")).toBeVisible();
 	await expect(page.getByText("Install defaults")).toBeVisible();
-	await expect(page.getByTestId("agents-loading")).toHaveCount(0);
+	await expect(page.getByTestId("secrets-loading")).toHaveCount(0);
 	expect((await pane.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
 		Math.min(heightBefore, 280),
 	);
 	expect(await pane.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
+	await expect(page.getByTestId("secret-add")).toBeVisible();
 	await expect(page.getByTestId("settings-progress")).toHaveCount(0);
 	await page.getByRole("button", { name: /Defaults/ }).click();
 	await expect(page.getByTestId("default-model-select")).toBeVisible();
 	expect(await pane.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
-	const agentCalls = (await callsWith(page, "workspace_agents")).length;
-	await page.getByRole("button", { name: /Agents/ }).click();
-	await expect(page.getByTestId("agent-row-general")).toBeVisible();
+	const secretCalls = (await callsWith(page, "list_secrets")).length;
+	await page.getByRole("button", { name: /Secrets/ }).click();
+	await expect(page.getByTestId("secret-add")).toBeVisible();
 	await expect(page.getByTestId("settings-progress")).toHaveCount(0);
-	expect((await callsWith(page, "workspace_agents")).length).toBe(agentCalls);
+	expect((await callsWith(page, "list_secrets")).length).toBe(secretCalls);
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await installFakeGateway(page, {

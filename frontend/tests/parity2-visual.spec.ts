@@ -123,9 +123,7 @@ for (const theme of ["dark", "light"] as const) {
 		await openApp(page, `/?view=settings&layout=compact&host=mobile&theme=${theme}`);
 		await page.getByTestId("settings-pane-defaults").click();
 		await expect(page.getByTestId("settings-theme")).toBeVisible();
-		await expect(page.getByTestId("settings-session")).toContainText(
-			"Signed in as marcelo@waisman.dev.",
-		);
+		await expect(page.getByTestId("default-model-select")).toBeVisible();
 		await ready(page);
 		await expect(page).toHaveScreenshot(`parity2-compact-settings-${theme}.png`);
 	});

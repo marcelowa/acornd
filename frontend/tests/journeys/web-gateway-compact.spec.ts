@@ -248,22 +248,15 @@ test.describe("compact web host against a real gateway", () => {
 		await ready(page);
 		await expect(page.getByTestId("settings")).toBeVisible();
 		await openSettingsPane(page, "defaults", async () => {
-			await expect(page.getByTestId("defaults-effective-model")).toContainText(
-				"faux / faux-1",
-				{ timeout: 15_000 },
-			);
+			await expect(page.getByTestId("default-model-select")).toHaveValue("faux/faux-1", {
+				timeout: 15_000,
+			});
 		});
 		await openSettingsPane(page, "models", async () => {
 			await expect(page.getByTestId("provider-select-faux")).toBeVisible({
 				timeout: 15_000,
 			});
 			await expect(page.getByText("Faux Model").first()).toBeVisible();
-		});
-		await openSettingsPane(page, "agents", async () => {
-			await expect(page.getByTestId("agent-row-general")).toBeVisible({
-				timeout: 15_000,
-			});
-			await expect(page.getByTestId("agent-detail")).toContainText("General assistant");
 		});
 		await openSettingsPane(page, "secrets", async () => {
 			await expect(page.getByTestId("secret-add")).toBeVisible({ timeout: 15_000 });
