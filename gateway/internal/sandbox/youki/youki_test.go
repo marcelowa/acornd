@@ -34,9 +34,15 @@ type fakeYouki struct {
 	createErr error
 	startErr  error
 	calls     [][]string
+	roots     []string
 }
 
 func (f *fakeYouki) Run(_ context.Context, args ...string) (string, error) {
+	// The records folder comes before the verb; the verb is what a test asks about.
+	if len(args) >= 2 && args[0] == "--root" {
+		f.roots = append(f.roots, args[1])
+		args = args[2:]
+	}
 	f.calls = append(f.calls, args)
 	switch {
 	case len(args) == 1 && args[0] == "--version":
@@ -714,7 +720,7 @@ func TestYoukiPastaArgvKeepsTheMachinesLoopbackOut(t *testing.T) {
 		"-I eth0",
 		"-a 10.0.2.15 -n 24 -g 10.0.2.2 --",
 		"internal netns --address " + sandbox.SandboxAddress + " --gateway " + sandbox.SandboxGateway + " " + sandbox.RefusePrivate,
-		driver.binary() + " run --bundle " + driver.workspaceDir("acornd-ws-12345678") + " --pid-file " + driver.pidPath("acornd-ws-12345678") + " acornd-ws-12345678",
+		driver.binary() + " " + strings.Join(driver.rootArgs("run"), " ") + " --bundle " + driver.workspaceDir("acornd-ws-12345678") + " --pid-file " + driver.pidPath("acornd-ws-12345678") + " acornd-ws-12345678",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("pasta argv should contain %q:\n%s", want, joined)

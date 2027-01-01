@@ -298,6 +298,17 @@ func (y *Youki) stage(ctx context.Context, artifact, want, staging string) error
 	return os.Chmod(binary, 0o755)
 }
 
+// rootArgs puts the folder youki records its containers in before a command. Left to itself youki
+// chooses it from the environment and user id it runs with, which are not the same for every call:
+// a gateway without XDG_RUNTIME_DIR could not delete what it had started, and `delete --force`
+// calls a container it cannot find a success. The boot id keeps a reboot from leaving records behind that name pids
+// something else now has.
+func (y *Youki) rootArgs(args ...string) []string {
+	boot, _ := os.ReadFile(bootIDPath)
+	root := filepath.Join(y.state, "runtime", strings.TrimSpace(string(boot)))
+	return append([]string{"--root", root}, args...)
+}
+
 // run drives the runtime. Nothing is inherited from the gateway's environment: the probes read
 // only what youki prints.
 func (y *Youki) run(ctx context.Context, args ...string) (string, error) {
@@ -571,9 +582,14 @@ func (y *Youki) Start(ctx context.Context, name string, _ []sandbox.Secret) erro
 
 // adopt reports whether the runtime's container is still the sandbox this record names: the
 // runtime says running and, for a real driver, the supervisor's socket answers. The fake runner
-// has no socket, so a unit test of the argv trusts the state.
+// has no socket, so a unit test of the argv trusts the state. A container the runtime has no record
+// of is adopted on the socket's answer alone.
 func (y *Youki) adopt(ctx context.Context, name string, config youkiConfig) bool {
-	if y.runtimeState(ctx, name) != "running" {
+	state := y.runtimeState(ctx, name)
+	if state == "" {
+		return y.answersUnrecorded(ctx, config, 2*time.Second)
+	}
+	if state != "running" {
 		return false
 	}
 	if y.runner != nil {
@@ -585,6 +601,16 @@ func (y *Youki) adopt(ctx context.Context, name string, config youkiConfig) bool
 	return y.ready(ctx, config.Socket, 2*time.Second) == nil
 }
 
+// answersUnrecorded reports whether a sandbox the runtime has no record of is still up. One started
+// by a release that did not name a records folder is like that, and it must be adopted rather than
+// have a second one started over its workspace (ADR 0024).
+func (y *Youki) answersUnrecorded(ctx context.Context, config youkiConfig, wait time.Duration) bool {
+	if _, err := os.Stat(config.Socket); err != nil || y.ready == nil {
+		return false
+	}
+	return y.ready(ctx, config.Socket, wait) == nil
+}
+
 // boot deletes a container that is not the one this record names — created but never started,
 // or left by a start that failed — then creates, bounds and starts one, and waits for the
 // supervisor. Network off is the runtime's create/start; egress is pasta carrying a `youki run`
@@ -594,6 +620,8 @@ func (y *Youki) boot(ctx context.Context, name string, config youkiConfig) error
 	// Best effort: there is no container in the common case, and a delete that finds nothing
 	// says so with an error this path does not need.
 	_ = y.delete(ctx, name)
+	// A sandbox the delete could not find, because nothing recorded it here, ends with its cgroup.
+	y.killCgroup(name, config.CgroupPath)
 	// The supervisor can stop itself (its idle timer) without a delete, and a stop that failed
 	// can leave the budget's leaf behind. The runtime creates the cgroup named by the record,
 	// and an existing one is a create that fails on a path that should have been empty.
@@ -667,6 +695,9 @@ func (y *Youki) Stop(ctx context.Context, name string) error {
 	if config, err := y.readConfig(name); err == nil {
 		cgroupPath = config.CgroupPath
 	}
+	// The delete reports success for a container it has no record of, so whatever is still in this
+	// sandbox's own cgroup is killed as well.
+	y.killCgroup(name, cgroupPath)
 	y.removeCgroup(cgroupPath)
 	_ = os.Remove(y.pidPath(name))
 	if deleteErr != nil && y.Installed() {
@@ -720,19 +751,34 @@ func (y *Youki) List(ctx context.Context) ([]sandbox.Instance, error) {
 		if err != nil {
 			continue
 		}
-		status := "stopped"
-		if y.runtimeState(ctx, name) == "running" {
-			status = "running"
-			// The runtime keeps the container record after its first process is gone. A running
-			// container with a dead supervisor is not a sandbox a worker can attach to: report it
-			// stopped, so Produce starts it instead of handing the worker a socket that is not there.
-			if y.ready != nil && y.ready(ctx, config.Socket, 500*time.Millisecond) != nil {
-				status = "stopped"
-			}
-		}
-		instances = append(instances, sandbox.Instance{Name: name, Image: config.Image, Status: status})
+		instances = append(instances, sandbox.Instance{Name: name, Image: config.Image, Status: y.status(ctx, name, config)})
 	}
 	return instances, nil
+}
+
+// status is "running" for a record whose sandbox a worker can attach to, and "stopped" otherwise.
+func (y *Youki) status(ctx context.Context, name string, config youkiConfig) string {
+	// The record may name a socket under another XDG_RUNTIME_DIR. The start that follows rewrites it
+	// with this gateway's path, so only a supervisor answering there is one a worker will reach.
+	_, socket, err := sandbox.SandboxSocketPaths(y.dataDir, config.Workspace)
+	if err != nil {
+		return "stopped"
+	}
+	config.Socket = socket
+	switch y.runtimeState(ctx, name) {
+	case "running":
+		// The runtime keeps the container record after its first process is gone. A running
+		// container with a dead supervisor is not a sandbox a worker can attach to: report it
+		// stopped, so Produce starts it instead of handing the worker a socket that is not there.
+		if y.ready == nil || y.ready(ctx, config.Socket, 500*time.Millisecond) == nil {
+			return "running"
+		}
+	case "":
+		if y.answersUnrecorded(ctx, config, 500*time.Millisecond) {
+			return "running"
+		}
+	}
+	return "stopped"
 }
 
 // create is the runtime's create: the bundle is this workspace's folder, and the pid file is
@@ -744,7 +790,7 @@ func (y *Youki) create(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	args := y.runtimeArgv(config, "create", "--bundle", y.workspaceDir(name), "--pid-file", y.pidPath(name), name)
+	args := y.runtimeArgv(config, y.rootArgs("create", "--bundle", y.workspaceDir(name), "--pid-file", y.pidPath(name), name)...)
 	if err := y.runLogged(ctx, y.logPath(name), args...); err != nil {
 		return fmt.Errorf("%w: youki create: %w", sandbox.ErrUnavailable, err)
 	}
@@ -897,7 +943,7 @@ func (y *Youki) pastaArgv(config youkiConfig, name string) ([]string, error) {
 	if !config.Network.Private {
 		configure = append(configure, sandbox.RefusePrivate)
 	}
-	configure = append(configure, y.runtimeArgv(config, "run", "--bundle", y.workspaceDir(name), "--pid-file", y.pidPath(name), name)...)
+	configure = append(configure, y.runtimeArgv(config, y.rootArgs("run", "--bundle", y.workspaceDir(name), "--pid-file", y.pidPath(name), name)...)...)
 	return append(argv, configure...), nil
 }
 
@@ -967,7 +1013,7 @@ func (y *Youki) runtimePidPath(name string) string {
 
 // start is the runtime's start: the init was created by create, and this tells it to go.
 func (y *Youki) start(ctx context.Context, name string) error {
-	if err := y.runLogged(ctx, y.logPath(name), append([]string{y.binary()}, "start", name)...); err != nil {
+	if err := y.runLogged(ctx, y.logPath(name), append([]string{y.binary()}, y.rootArgs("start", name)...)...); err != nil {
 		return fmt.Errorf("%w: youki start: %w", sandbox.ErrUnavailable, err)
 	}
 	return nil
@@ -976,7 +1022,7 @@ func (y *Youki) start(ctx context.Context, name string) error {
 // delete is the runtime's delete with --force, so a stopped sandbox does not depend on being
 // down first. A container the runtime does not have is an error the caller decides about.
 func (y *Youki) delete(ctx context.Context, name string) error {
-	_, err := y.run(ctx, "delete", "--force", name)
+	_, err := y.run(ctx, y.rootArgs("delete", "--force", name)...)
 	return err
 }
 
@@ -1023,6 +1069,32 @@ func (y *Youki) removeCgroup(cgroupPath string) {
 	_ = os.Remove(cgroupDir(cgroupPath))
 }
 
+// killCgroup kills every process in one sandbox's own cgroup and waits for them to go, so that the
+// leaf can be removed. A path that is not named after the sandbox is left alone: its parent holds
+// every other sandbox. A kernel older than 5.14 has no cgroup.kill, and nothing happens.
+func (y *Youki) killCgroup(name, cgroupPath string) {
+	if path.Base(cgroupPath) != name {
+		return
+	}
+	dir := cgroupDir(cgroupPath)
+	file, err := os.OpenFile(filepath.Join(dir, "cgroup.kill"), os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	_, err = file.WriteString("1")
+	if closeErr := file.Close(); err != nil || closeErr != nil {
+		log.Printf("sandbox youki: %s: cannot kill what is left in %s: %v", name, dir, errors.Join(err, closeErr))
+		return
+	}
+	for range 100 {
+		events, err := os.ReadFile(filepath.Join(dir, "cgroup.events"))
+		if err != nil || !strings.Contains(string(events), "populated 1") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // logPath is the runtime's own output for one workspace, beside the bundle.
 func (y *Youki) logPath(name string) string { return filepath.Join(y.workspaceDir(name), "youki.log") }
 
@@ -1050,7 +1122,7 @@ func (y *Youki) logTail(path string) string {
 // for the status only: rootless youki's `list` was unreliable in the spike, so the record stays
 // the source of what exists (ADR 0022 §4).
 func (y *Youki) runtimeState(ctx context.Context, name string) string {
-	out, err := y.run(ctx, "state", name)
+	out, err := y.run(ctx, y.rootArgs("state", name)...)
 	if err != nil {
 		return ""
 	}
