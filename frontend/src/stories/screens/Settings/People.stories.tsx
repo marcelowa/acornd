@@ -180,8 +180,8 @@ async function waitForEnabled(testId: string, timeoutMs = 3000): Promise<HTMLEle
 }
 
 /** Let passive effects register the pane resource before a play click starts a mutation. */
-async function waitForPeopleTable(): Promise<void> {
-	await waitForTestId("people-table");
+async function waitForPeopleCards(): Promise<void> {
+	await waitForTestId("people-cards");
 	await new Promise<void>((resolve) => {
 		window.setTimeout(resolve, 50);
 	});
@@ -222,8 +222,8 @@ export const EmptyInstall: Story = {
 	parameters: storyParameters(peopleFixture({ people: [] })),
 };
 
-export const PeopleTable: Story = {
-	name: "People: Table — admin, active, invited and Guest rows; no credential",
+export const PeopleCards: Story = {
+	name: "People: Cards — admin, active, invited and Guest rows; no credential",
 	parameters: storyParameters(peopleFixture()),
 };
 
@@ -241,7 +241,7 @@ export const AddPersonForm: Story = {
 	name: "People: Add person form — empty fields",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-add");
 		await waitForTestId("person-form");
 	},
@@ -255,7 +255,7 @@ export const AddPersonBusy: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-add");
 		await waitForTestId("person-form");
 		setInputValue("person-email", "ana@example.com");
@@ -269,7 +269,7 @@ export const ModelsDialog: Story = {
 	name: "People: Models dialog — 2 of 5 models allowed",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-models-sofia@example.com");
 		await waitForTestId("person-models-dialog");
 	},
@@ -279,7 +279,7 @@ export const ModelsDialogEmpty: Story = {
 	name: "People: Models dialog empty — no models to choose from yet",
 	parameters: storyParameters(peopleFixture({ providerCatalog: { providers: [] } })),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-models-sofia@example.com");
 		await waitForTestId("person-models-dialog");
 	},
@@ -289,7 +289,7 @@ export const InviteLinkDialog: Story = {
 	name: "People: Invite link dialog — URL, code and expiry",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-invite-guest@example.com");
 		await waitForTestId("person-link-dialog");
 	},
@@ -299,7 +299,7 @@ export const ResetLinkDialog: Story = {
 	name: "People: Reset link dialog — URL, code and expiry",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-reset-sofia@example.com");
 		await waitForTestId("person-link-dialog");
 	},
@@ -309,7 +309,7 @@ export const EndSessionsDialog: Story = {
 	name: "People: End sessions dialog — sign out every device",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 	},
@@ -323,7 +323,7 @@ export const EndSessionsError: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 		await clickTestId("person-sessions-confirm-sofia@example.com");
@@ -339,7 +339,7 @@ export const EndSessionsBusy: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 		await clickTestId("person-sessions-confirm-sofia@example.com");
@@ -355,7 +355,7 @@ export const ActionError: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleTable();
+		await waitForPeopleCards();
 		await clickTestId("person-reset-sofia@example.com");
 		await waitForTestId("people-action-error");
 	},

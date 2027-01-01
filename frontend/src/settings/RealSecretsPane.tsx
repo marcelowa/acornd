@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { registerBackCloser } from "../backStack";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { SecretMeta, SecretWrite } from "../bridge";
 import { Button, Tag } from "../components/primitives";
 import { SecretInput } from "../components/SecretInput";
-import { copyText } from "../lib/clipboard";
 import { restartLabel } from "../lib/restartLabel";
+import { stepUpSnapshot } from "../stepUp";
 import {
 	normaliseSecretNameInput,
 	secretCount,
@@ -15,6 +16,7 @@ import {
 	validSecretName,
 } from "./settingsData";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
+import { SettingsCard, SettingsCards } from "./SettingsCard";
 import { loadSecrets, settingsKeys, type SecretsResource } from "./loaders";
 import { usePaneResource } from "./usePaneResource";
 
@@ -29,15 +31,6 @@ function scopeLabelOf(secret: SecretMeta): string {
 	return "—";
 }
 
-function detailOf(secret: SecretMeta): string {
-	const hosts =
-		(secret.hosts ?? []).length === 0
-			? "no allowed hosts"
-			: `for ${(secret.hosts ?? []).join(", ")}`;
-	const sandbox = secret.allowEnv ? "value may enter a container" : "kept out of containers";
-	return `${hosts} · ${sandbox}`;
-}
-
 function eventKey(secret: SecretMeta, fallbackScope: string): string {
 	return `${secret.source ?? secret.scope ?? fallbackScope}:${secret.name}`;
 }
@@ -46,12 +39,10 @@ export function RealSecretsPane({
 	gatewayId,
 	workspace,
 	onCount,
-	compact = false,
 }: {
 	gatewayId: string | undefined;
 	workspace: string;
 	onCount: (value: string | undefined) => void;
-	compact?: boolean | undefined;
 }) {
 	const resource = usePaneResource<SecretsResource>(
 		settingsKeys.secrets(gatewayId, workspace),
@@ -136,7 +127,7 @@ export function RealSecretsPane({
 	) => {
 		if (confirming === key) {
 			return (
-				<div className="row secret-actions" style={{ gap: 5, flexWrap: "wrap" }}>
+				<>
 					<span style={{ color: "var(--err)", fontSize: 12 }}>Forget {secret.name}?</span>
 					{secret.restartKind === undefined ? null : (
 						<>
@@ -162,11 +153,11 @@ export function RealSecretsPane({
 					>
 						Keep
 					</Button>
-				</div>
+				</>
 			);
 		}
 		return (
-			<div className="row secret-actions" style={{ gap: 5, flexWrap: "wrap" }}>
+			<>
 				{showOverride ? (
 					<Button
 						className="btn-sm"
@@ -202,15 +193,11 @@ export function RealSecretsPane({
 				>
 					Forget
 				</Button>
-			</div>
+			</>
 		);
 	};
 
-	const renderRow = (
-		secret: SecretMeta,
-		note: string,
-		rowScope: "workspace" | "global",
-	): React.ReactNode => {
+	const renderCard = (secret: SecretMeta, note: string, rowScope: "workspace" | "global") => {
 		const key = eventKey(secret, rowScope);
 		const actionScope =
 			rowScope === "global" ? "global" : secret.source === "global" ? "global" : "workspace";
@@ -219,97 +206,39 @@ export function RealSecretsPane({
 			(rowScope === "workspace" && secret.source === "global") ||
 			(rowScope === "global" && !overriddenNames.has(secret.name));
 		const delivery = secretDeliveryTag(substitutes);
-		if (compact) {
-			return (
-				<article
-					key={key}
-					className="mcard dense msecret-card"
-					data-testid={`${prefix}-row-${secret.name}`}
-					data-name={secret.name}
-				>
-					<div className="msecret-top">
-						<div className="info">
-							<div className="nm mono">{secret.name}</div>
-							{secret.description !== "" ? (
-								<div className="mperson-meta">{secret.description}</div>
-							) : null}
-						</div>
-						<Tag>{scopeLabelOf(secret)}</Tag>
-						<Tag tone={delivery === "substitute" ? "warn" : "mute"}>{delivery}</Tag>
-					</div>
-					<div className="msecret-meta">
-						<span>{detailOf(secret)}</span>
-						<span>· {note}</span>
-					</div>
-					<div className="msecret-facts">
-						<span className="mono msecret-mask" aria-label="Value hidden">
-							••••••••
-						</span>
-						<span className="mperson-meta">
-							{secretLocationsLabel(secret, substitutes)}
-						</span>
-						<span className="mperson-meta">
-							{secret.rotatedAt !== "" ? secret.rotatedAt : "—"}
-						</span>
-						<button
-							type="button"
-							className="mbtn small"
-							onClick={() => {
-								void copyText(secret.name);
-							}}
-							aria-label={`Copy ${secret.name}`}
-							data-testid={`${prefix}-copy-${secret.name}`}
-						>
-							Copy
-						</button>
-					</div>
-					{renderActions(secret, key, actionScope, prefix, showOverride)}
-				</article>
-			);
-		}
+		const sandbox = secret.allowEnv ? "value may enter a container" : "kept out of containers";
 		return (
-			<Fragment key={key}>
-				<tr data-testid={`${prefix}-row-${secret.name}`} data-name={secret.name}>
-					<td>
-						<div className="mono" style={{ color: "var(--fg)" }}>
-							{secret.name}
-						</div>
-						{secret.description !== "" ? (
-							<div className="dim" style={{ fontSize: 11 }}>
-								{secret.description}
-							</div>
-						) : null}
-						<div className="dim" style={{ fontSize: 11 }}>
-							{detailOf(secret)} · {note}
-						</div>
-					</td>
-					<td>
+			<SettingsCard
+				key={key}
+				data-testid={`${prefix}-row-${secret.name}`}
+				data-name={secret.name}
+				title={<span className="mono">{secret.name}</span>}
+				tags={
+					<>
 						<Tag>{scopeLabelOf(secret)}</Tag>
-					</td>
-					<td>
 						<Tag tone={delivery === "substitute" ? "warn" : "mute"}>{delivery}</Tag>
-					</td>
-					<td className="mono">{secretLocationsLabel(secret, substitutes)}</td>
-					<td className="mono">{(secret.hosts ?? []).join(", ") || "—"}</td>
-					<td className="mono">
-						{secret.rotatedAt === "" ? (
-							"—"
-						) : secret.rotatedAt.includes("T") ? (
-							<>
-								<span style={{ display: "block" }}>
-									{secret.rotatedAt.slice(0, secret.rotatedAt.indexOf("T"))}
-								</span>
-								<span style={{ display: "block" }}>
-									{secret.rotatedAt.slice(secret.rotatedAt.indexOf("T"))}
-								</span>
-							</>
-						) : (
-							secret.rotatedAt
-						)}
-					</td>
-					<td>{renderActions(secret, key, actionScope, prefix, showOverride)}</td>
-				</tr>
-			</Fragment>
+					</>
+				}
+				facts={[
+					[
+						"Value",
+						<span key="mask" className="mono" aria-label="Value hidden">
+							••••••••
+						</span>,
+					],
+					["Hosts", (secret.hosts ?? []).join(", ") || "no allowed hosts"],
+					["Locations", secretLocationsLabel(secret, substitutes)],
+					["Rotated", secret.rotatedAt || "—"],
+				]}
+				actions={renderActions(secret, key, actionScope, prefix, showOverride)}
+			>
+				{secret.description !== "" ? (
+					<div className="set-card-note">{secret.description}</div>
+				) : null}
+				<div className="set-card-note">
+					{sandbox} · {note}
+				</div>
+			</SettingsCard>
 		);
 	};
 
@@ -325,36 +254,12 @@ export function RealSecretsPane({
 				</div>
 			);
 		}
-		if (compact) {
-			return (
-				<div
-					className="msecret-list"
-					data-testid={scope === "workspace" ? "secrets-cards" : "secrets-global-cards"}
-				>
-					{list.map((secret) => renderRow(secret, noteFor(secret), scope))}
-				</div>
-			);
-		}
 		return (
-			<div className="card table-card" style={{ padding: 0, marginBottom: 10 }}>
-				<table
-					className="mtbl"
-					data-testid={scope === "workspace" ? "secrets-table" : undefined}
-				>
-					<thead>
-						<tr>
-							<th>Name</th>
-							<th>Scope</th>
-							<th>Delivery</th>
-							<th>Locations</th>
-							<th>Hosts</th>
-							<th>Rotated</th>
-							<th style={{ width: 150 }} />
-						</tr>
-					</thead>
-					<tbody>{list.map((secret) => renderRow(secret, noteFor(secret), scope))}</tbody>
-				</table>
-			</div>
+			<SettingsCards
+				testId={scope === "workspace" ? "secrets-cards" : "secrets-global-cards"}
+			>
+				{list.map((secret) => renderCard(secret, noteFor(secret), scope))}
+			</SettingsCards>
 		);
 	};
 
@@ -597,275 +502,358 @@ function SecretEditor({
 		: "This engine puts the value in the sandbox environment, where a command can read it.";
 
 	return (
-		<form
-			className="card"
-			style={{ marginTop: 16 }}
-			onSubmit={submit}
-			noValidate
-			data-testid={rotating ? `secret-rotate-form-${editor.secret.name}` : "secret-form"}
-		>
-			<h3 className="card-h">{title}</h3>
-			<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
-				{intro}
-			</div>
-			{rotating ? null : (
-				<>
-					<div className="frow">
-						<label className="field-label" htmlFor="secret-name-input">
-							name
-						</label>
-						<div style={{ flex: 1 }}>
-							<input
-								id="secret-name-input"
-								className="gw-input mono"
-								value={name}
-								disabled={busy || overriding}
-								placeholder="GITHUB_TOKEN"
-								autoComplete="off"
-								autoCapitalize="off"
-								autoCorrect="off"
-								spellCheck={false}
-								data-1p-ignore="true"
-								data-bwignore="true"
-								data-lpignore="true"
-								data-form-type="other"
-								aria-label="Secret name"
-								onChange={(event) =>
-									setName(normaliseSecretNameInput(event.target.value))
-								}
-								data-testid="secret-name"
-							/>
-							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-								Uppercase letters, digits, and underscores.
-							</div>
-						</div>
+		<SecretDialog title={title} busy={busy} onClose={onCancel}>
+			<form
+				onSubmit={submit}
+				noValidate
+				data-testid={rotating ? `secret-rotate-form-${editor.secret.name}` : "secret-form"}
+			>
+				<div className="pdlg-body">
+					<div className="dim" style={{ fontSize: 12 }}>
+						{intro}
 					</div>
-					<div className="frow">
-						<label className="field-label" htmlFor="secret-description-input">
-							description
-						</label>
-						<input
-							id="secret-description-input"
-							className="gw-input"
-							value={description}
-							placeholder="What is it for?"
-							autoComplete="off"
-							aria-label="Secret description"
-							onChange={(event) => setDescription(event.target.value)}
-							disabled={busy || overriding}
-							data-testid="secret-description"
-						/>
-					</div>
-				</>
-			)}
-			<div className="frow">
-				<label className="field-label" htmlFor="secret-value-input">
-					{rotating ? "new value" : "value"}
-				</label>
-				<SecretInput
-					id="secret-value-input"
-					inputSize="sm"
-					dir="ltr"
-					value={value}
-					aria-label="Secret value"
-					onChange={(event) => setValue(event.target.value)}
-					disabled={busy}
-					data-testid={rotating ? "secret-rotate-input" : "secret-value"}
-				/>
-			</div>
-			{rotating ? null : (
-				<>
-					<div className="frow">
-						<label className="field-label" htmlFor="secret-hosts-input">
-							{substitutes ? "allowed hosts (required)" : "allowed hosts"}
-						</label>
-						<div style={{ flex: 1 }}>
-							<input
-								id="secret-hosts-input"
-								className="gw-input mono"
-								value={hosts}
-								placeholder="api.github.com, *.example.org"
-								autoComplete="off"
-								autoCapitalize="off"
-								autoCorrect="off"
-								spellCheck={false}
-								aria-label="Allowed hosts"
-								onChange={(event) => setHosts(event.target.value)}
-								disabled={busy}
-								data-testid="secret-hosts"
-							/>
-							<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-								Comma-separated. No scheme or path; a leading * is a wildcard.
-								{substitutes && hostsList.length === 0
-									? " This engine needs at least one host to deliver the value."
-									: ""}
-							</div>
-						</div>
-					</div>
-					<div className="frow">
-						<span className="field-label">substitute in</span>
-						<div style={{ flex: 1 }}>
-							<div
-								className="row"
-								style={{ gap: 12 }}
-								role="group"
-								aria-label="Substitution locations"
-							>
-								{(["headers", "query", "body"] as const).map((location) => (
-									<label key={location} className="row" style={{ gap: 5 }}>
-										<input
-											type="checkbox"
-											checked={substitution[location]}
-											onChange={(event) =>
-												setSubstitution((current) => ({
-													...current,
-													[location]: event.target.checked,
-												}))
-											}
-											disabled={busy}
-											data-testid={`secret-sub-${location}`}
-										/>
-										<span>{location}</span>
-									</label>
-								))}
-							</div>
-							{substitution.query || substitution.body ? (
-								<p
-									className="secret-note"
-									style={{ color: "var(--warn)", marginTop: 4 }}
-									data-testid="secret-query-body-warning"
-								>
-									Query and body values can appear in upstream logs, browser
-									history, or caches.
-								</p>
-							) : null}
-						</div>
-					</div>
-					{substitutes ? (
+					{rotating ? null : (
 						<>
 							<div className="frow">
-								<label className="field-label" htmlFor="secret-placeholder-input">
-									placeholder
+								<label className="field-label" htmlFor="secret-name-input">
+									name
 								</label>
 								<div style={{ flex: 1 }}>
 									<input
-										id="secret-placeholder-input"
+										id="secret-name-input"
 										className="gw-input mono"
-										value={placeholder}
-										placeholder={
-											name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`
-										}
+										value={name}
+										disabled={busy || overriding}
+										placeholder="GITHUB_TOKEN"
 										autoComplete="off"
 										autoCapitalize="off"
 										autoCorrect="off"
 										spellCheck={false}
-										aria-label="Placeholder"
-										onChange={(event) => setPlaceholder(event.target.value)}
-										disabled={busy}
-										data-testid="secret-placeholder"
+										data-1p-ignore="true"
+										data-bwignore="true"
+										data-lpignore="true"
+										data-form-type="other"
+										aria-label="Secret name"
+										onChange={(event) =>
+											setName(normaliseSecretNameInput(event.target.value))
+										}
+										data-testid="secret-name"
 									/>
 									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-										Empty uses{" "}
-										{name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`}.
+										Uppercase letters, digits, and underscores.
 									</div>
 								</div>
 							</div>
 							<div className="frow">
-								<label className="field-label" htmlFor="secret-format-input">
-									format hint
+								<label className="field-label" htmlFor="secret-description-input">
+									description
+								</label>
+								<input
+									id="secret-description-input"
+									className="gw-input"
+									value={description}
+									placeholder="What is it for?"
+									autoComplete="off"
+									aria-label="Secret description"
+									onChange={(event) => setDescription(event.target.value)}
+									disabled={busy || overriding}
+									data-testid="secret-description"
+								/>
+							</div>
+						</>
+					)}
+					<div className="frow">
+						<label className="field-label" htmlFor="secret-value-input">
+							{rotating ? "new value" : "value"}
+						</label>
+						<SecretInput
+							id="secret-value-input"
+							inputSize="sm"
+							dir="ltr"
+							value={value}
+							aria-label="Secret value"
+							onChange={(event) => setValue(event.target.value)}
+							disabled={busy}
+							data-testid={rotating ? "secret-rotate-input" : "secret-value"}
+						/>
+					</div>
+					{rotating ? null : (
+						<>
+							<div className="frow">
+								<label className="field-label" htmlFor="secret-hosts-input">
+									{substitutes ? "allowed hosts (required)" : "allowed hosts"}
 								</label>
 								<div style={{ flex: 1 }}>
 									<input
-										id="secret-format-input"
-										className="gw-input"
-										value={format}
-										placeholder="9-digit ID number"
+										id="secret-hosts-input"
+										className="gw-input mono"
+										value={hosts}
+										placeholder="api.github.com, *.example.org"
 										autoComplete="off"
 										autoCapitalize="off"
 										autoCorrect="off"
-										aria-label="Format hint"
-										onChange={(event) => setFormat(event.target.value)}
+										spellCheck={false}
+										aria-label="Allowed hosts"
+										onChange={(event) => setHosts(event.target.value)}
 										disabled={busy}
-										data-testid="secret-format"
+										data-testid="secret-hosts"
 									/>
+									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+										Comma-separated. No scheme or path; a leading * is a
+										wildcard.
+										{substitutes && hostsList.length === 0
+											? " This engine needs at least one host to deliver the value."
+											: ""}
+									</div>
+								</div>
+							</div>
+							<div className="frow">
+								<span className="field-label">substitute in</span>
+								<div style={{ flex: 1 }}>
+									<div
+										className="row"
+										style={{ gap: 12 }}
+										role="group"
+										aria-label="Substitution locations"
+									>
+										{(["headers", "query", "body"] as const).map((location) => (
+											<label
+												key={location}
+												className="row"
+												style={{ gap: 5 }}
+											>
+												<input
+													type="checkbox"
+													checked={substitution[location]}
+													onChange={(event) =>
+														setSubstitution((current) => ({
+															...current,
+															[location]: event.target.checked,
+														}))
+													}
+													disabled={busy}
+													data-testid={`secret-sub-${location}`}
+												/>
+												<span>{location}</span>
+											</label>
+										))}
+									</div>
+									{substitution.query || substitution.body ? (
+										<p
+											className="secret-note"
+											style={{ color: "var(--warn)", marginTop: 4 }}
+											data-testid="secret-query-body-warning"
+										>
+											Query and body values can appear in upstream logs,
+											browser history, or caches.
+										</p>
+									) : null}
+								</div>
+							</div>
+							{substitutes ? (
+								<>
+									<div className="frow">
+										<label
+											className="field-label"
+											htmlFor="secret-placeholder-input"
+										>
+											placeholder
+										</label>
+										<div style={{ flex: 1 }}>
+											<input
+												id="secret-placeholder-input"
+												className="gw-input mono"
+												value={placeholder}
+												placeholder={
+													name === ""
+														? "$ACORND_<NAME>"
+														: `$ACORND_${name}`
+												}
+												autoComplete="off"
+												autoCapitalize="off"
+												autoCorrect="off"
+												spellCheck={false}
+												aria-label="Placeholder"
+												onChange={(event) =>
+													setPlaceholder(event.target.value)
+												}
+												disabled={busy}
+												data-testid="secret-placeholder"
+											/>
+											<div
+												className="dim"
+												style={{ fontSize: 11, marginTop: 4 }}
+											>
+												Empty uses{" "}
+												{name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`}
+												.
+											</div>
+										</div>
+									</div>
+									<div className="frow">
+										<label
+											className="field-label"
+											htmlFor="secret-format-input"
+										>
+											format hint
+										</label>
+										<div style={{ flex: 1 }}>
+											<input
+												id="secret-format-input"
+												className="gw-input"
+												value={format}
+												placeholder="9-digit ID number"
+												autoComplete="off"
+												autoCapitalize="off"
+												autoCorrect="off"
+												aria-label="Format hint"
+												onChange={(event) => setFormat(event.target.value)}
+												disabled={busy}
+												data-testid="secret-format"
+											/>
+										</div>
+									</div>
+								</>
+							) : null}
+							<div className="frow">
+								<span className="field-label">sandbox value</span>
+								<div style={{ flex: 1 }}>
+									<div
+										className="seg"
+										role="group"
+										aria-label="Value in a container sandbox"
+									>
+										<button
+											type="button"
+											className={allowEnv ? "on" : ""}
+											aria-pressed={allowEnv}
+											onClick={() => setAllowEnv(true)}
+											disabled={busy}
+											data-testid="secret-allow-env"
+										>
+											may enter
+										</button>
+										<button
+											type="button"
+											className={!allowEnv ? "on" : ""}
+											aria-pressed={!allowEnv}
+											onClick={() => setAllowEnv(false)}
+											disabled={busy}
+											data-testid="secret-keep-env"
+										>
+											keep out
+										</button>
+									</div>
 								</div>
 							</div>
 						</>
-					) : null}
-					<div className="frow">
-						<span className="field-label">sandbox value</span>
-						<div style={{ flex: 1 }}>
-							<div
-								className="seg"
-								role="group"
-								aria-label="Value in a container sandbox"
-							>
-								<button
-									type="button"
-									className={allowEnv ? "on" : ""}
-									aria-pressed={allowEnv}
-									onClick={() => setAllowEnv(true)}
-									disabled={busy}
-									data-testid="secret-allow-env"
-								>
-									may enter
-								</button>
-								<button
-									type="button"
-									className={!allowEnv ? "on" : ""}
-									aria-pressed={!allowEnv}
-									onClick={() => setAllowEnv(false)}
-									disabled={busy}
-									data-testid="secret-keep-env"
-								>
-									keep out
-								</button>
-							</div>
-						</div>
+					)}
+					<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
+						{delivery}
 					</div>
-				</>
-			)}
-			<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
-				{delivery}
-			</div>
-			{failure !== null ? (
-				<div
-					role="alert"
-					style={{ color: "var(--err)", fontSize: 12, marginTop: 8 }}
-					data-testid="secret-editor-error"
-				>
-					{failure}
+					{failure !== null ? (
+						<div
+							role="alert"
+							style={{ color: "var(--err)", fontSize: 12, marginTop: 8 }}
+							data-testid="secret-editor-error"
+						>
+							{failure}
+						</div>
+					) : null}
 				</div>
-			) : null}
-			<div className="row" style={{ marginTop: 12 }}>
-				<Button
-					variant="primary"
-					className="btn-sm"
-					type="submit"
-					disabled={!valid || busy}
-					data-testid={
-						rotating ? `secret-rotate-save-${editor.secret.name}` : "secret-save"
-					}
-				>
-					{busy
-						? "Saving…"
-						: rotating
-							? "Rotate value"
-							: overriding
-								? "Override here"
-								: "Save"}
-				</Button>
-				<Button
-					className="btn-sm"
-					onClick={onCancel}
-					disabled={busy}
-					data-testid={
-						rotating ? `secret-rotate-cancel-${editor.secret.name}` : "secret-cancel"
-					}
-				>
-					Cancel
-				</Button>
+				<div className="pdlg-foot">
+					<Button
+						className="btn-sm"
+						onClick={onCancel}
+						disabled={busy}
+						data-testid={
+							rotating
+								? `secret-rotate-cancel-${editor.secret.name}`
+								: "secret-cancel"
+						}
+					>
+						Cancel
+					</Button>
+					<Button
+						variant="primary"
+						className="btn-sm"
+						type="submit"
+						disabled={!valid || busy}
+						data-testid={
+							rotating ? `secret-rotate-save-${editor.secret.name}` : "secret-save"
+						}
+					>
+						{busy
+							? "Saving…"
+							: rotating
+								? "Rotate value"
+								: overriding
+									? "Override here"
+									: "Save"}
+					</Button>
+				</div>
+			</form>
+		</SecretDialog>
+	);
+}
+
+function SecretDialog({
+	title,
+	busy,
+	onClose,
+	children,
+}: {
+	title: string;
+	busy: boolean;
+	onClose: () => void;
+	children: ReactNode;
+}) {
+	const dialog = useRef<HTMLDivElement>(null);
+	const close = useRef(onClose);
+	close.current = busy ? () => undefined : onClose;
+
+	useEffect(() => {
+		dialog.current?.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus();
+		const onKey = (event: KeyboardEvent): void => {
+			// A step-up dialog opened by the save sits on top and takes Escape first.
+			if (event.key !== "Escape" || stepUpSnapshot().open) return;
+			event.preventDefault();
+			event.stopPropagation();
+			close.current();
+		};
+		window.addEventListener("keydown", onKey, true);
+		const unregister = registerBackCloser(() => close.current());
+		return () => {
+			window.removeEventListener("keydown", onKey, true);
+			unregister();
+		};
+	}, []);
+
+	return (
+		<>
+			<div className="scrim pdlg-scrim" onClick={() => close.current()} />
+			<div
+				ref={dialog}
+				className="pdlg set-form-dlg"
+				role="dialog"
+				aria-modal="true"
+				aria-label={title}
+				data-testid="secret-dialog"
+			>
+				<div className="pdlg-head">
+					<span>{title}</span>
+					<button
+						type="button"
+						className="hact"
+						style={{ marginLeft: "auto" }}
+						onClick={() => close.current()}
+						aria-label="Close"
+					>
+						×
+					</button>
+				</div>
+				{children}
 			</div>
-		</form>
+		</>
 	);
 }

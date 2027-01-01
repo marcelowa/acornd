@@ -151,7 +151,7 @@ test("People marks a credentialless person and shows a one-time link with copy b
 	);
 	await expect(page.getByTestId("person-credential-guest@example.com")).toBeVisible();
 	await expect(page.getByTestId("person-credential-sofia@example.com")).toHaveCount(0);
-	expect((await page.getByTestId("people-table").textContent()) ?? "").not.toContain("hash");
+	expect((await page.getByTestId("people-cards").textContent()) ?? "").not.toContain("hash");
 
 	await installClipboard(page);
 	await page.getByTestId("person-add").click();
@@ -452,7 +452,7 @@ test("Devices lists fields and current marker and confirms signing out another d
 }) => {
 	await openSettings(page, { session: { devices } });
 	await openWidePane(page, "Devices");
-	const table = page.getByTestId("devices-table");
+	const table = page.getByTestId("devices-cards");
 	await expect(table).toBeVisible();
 	await expect(page.locator(".devices-toolbar")).toContainText("2 devices");
 	const current = page.getByTestId("device-row-dev-desktop");

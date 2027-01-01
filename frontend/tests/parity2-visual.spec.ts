@@ -167,7 +167,7 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page).toHaveScreenshot(`compact-secrets-${theme}.png`);
 	});
 
-	test(`wide secrets table, ${theme}`, async ({ page }) => {
+	test(`wide secrets cards, ${theme}`, async ({ page }) => {
 		await page.setViewportSize({ width: 1200, height: 780 });
 		await installFakeGateway(page, {
 			kind: "tauri",
@@ -180,7 +180,7 @@ for (const theme of ["dark", "light"] as const) {
 		});
 		await openApp(page, `/?view=settings&layout=wide&host=desktop&theme=${theme}`);
 		await page.getByRole("button", { name: /Secrets/ }).click();
-		await expect(page.getByTestId("secrets-table")).toBeVisible();
+		await expect(page.getByTestId("secrets-cards")).toBeVisible();
 		await expect(page.getByTestId("secret-row-NPM_TOKEN")).toBeVisible();
 		await ready(page);
 		await expect(page).toHaveScreenshot(`wide-secrets-${theme}.png`);

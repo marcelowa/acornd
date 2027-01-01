@@ -449,7 +449,6 @@ test("compact secrets are stacked cards with no horizontal overflow while wide k
 	);
 	await page.getByTestId("settings-pane-secrets").click();
 	await expect(page.getByTestId("secrets-cards")).toBeVisible();
-	await expect(page.getByTestId("secrets-table")).toHaveCount(0);
 	const overflow = await page.evaluate(
 		() => document.documentElement.scrollWidth <= window.innerWidth,
 	);
@@ -480,8 +479,10 @@ test("compact secrets are stacked cards with no horizontal overflow while wide k
 	});
 	await openApp(page, "/?view=settings&workspace=personal");
 	await page.getByRole("button", { name: /Secrets/ }).click();
-	await expect(page.getByTestId("secrets-table")).toBeVisible();
-	await expect(page.getByTestId("secrets-cards")).toHaveCount(0);
+	await expect(page.getByTestId("secrets-cards")).toBeVisible();
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+	).toBe(true);
 });
 
 test("compact contextual menus open next to their button, flip near the bottom and stay in view", async ({
