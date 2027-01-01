@@ -172,14 +172,16 @@ func parse(verb string, argv []string, withAddress, withName bool) request {
 	dataDir := flags.String("data-dir", "", "the acornd folder (default: ~/.acornd)")
 	// Only the verbs that record a name offer the flag: a flag on a verb that ignores it is a flag that
 	// does nothing (ADR 0027).
-	name := ""
+	name := new(string)
 	if withName {
-		name = *flags.String("name", "", "what to call them")
+		name = flags.String("name", "", "what to call them")
 	}
-	if err := flags.Parse(argv); err != nil {
+	// The usage writes the email first, and flag.Parse alone stops at it and never sees what follows.
+	flagArgs, positional := splitFlags(argv, map[string]bool{"data-dir": true, "name": true})
+	if err := flags.Parse(flagArgs); err != nil {
 		os.Exit(2)
 	}
-	if withAddress && flags.NArg() != 1 {
+	if withAddress && len(positional) != 1 {
 		fmt.Fprintf(os.Stderr, "acornd: %s needs exactly one email address\n", verb)
 		os.Exit(2)
 	}
@@ -191,9 +193,9 @@ func parse(verb string, argv []string, withAddress, withName bool) request {
 	if err != nil {
 		logFatal(err)
 	}
-	parsed := request{book: book, dir: dir, name: name}
+	parsed := request{book: book, dir: dir, name: *name}
 	if withAddress {
-		parsed.address = flags.Arg(0)
+		parsed.address = positional[0]
 	}
 	return parsed
 }
