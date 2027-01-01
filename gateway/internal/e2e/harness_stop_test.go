@@ -138,16 +138,18 @@ const abandonEnv = "ACORND_E2E_ABANDON"
 // TestAbandonedGatewayHelper is not a test of its own: the two below run it in a second copy of
 // this binary and kill that copy. The fixture's shell is the gateway, and the sleep it
 // backgrounds is the worker; a background job ignores SIGINT, so only the SIGKILL ends it.
+// The helper is held inside startInOwnGroup, so it dies at the earliest point a signal can find the
+// fixture running.
 func TestAbandonedGatewayHelper(t *testing.T) {
 	pidFile := os.Getenv(abandonEnv)
 	if pidFile == "" {
 		t.Skip("run by the watchdog tests")
 	}
 	script := fmt.Sprintf("sleep 50 & echo $$ $! >%[1]s.tmp; mv %[1]s.tmp %[1]s; sleep 50", pidFile)
+	started = func() { time.Sleep(time.Minute) }
 	if _, err := startInOwnGroup(exec.Command("sh", "-c", script), 200*time.Millisecond); err != nil {
 		t.Fatalf("start the fixture: %v", err)
 	}
-	time.Sleep(time.Minute)
 }
 
 // abandon is the helper, ready to start.
