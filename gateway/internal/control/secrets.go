@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"net"
 	"net/netip"
 	"net/url"
 	"path/filepath"
@@ -276,7 +277,11 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	name := c.opts.Workspace.Name
 	var refused []netip.Prefix
 	if !policy.PrivateEgress {
-		refused = netns.Refused()
+		addresses, err := net.InterfaceAddrs()
+		if err != nil {
+			return nil, false, fmt.Errorf("reading the machine's networks: %w", err)
+		}
+		refused = append(netns.Refused(), ipv6Networks(addresses)...)
 	}
 	proxy, err := secretsproxy.New(dir, secretsproxy.Config{
 		Refused: refused,
@@ -304,6 +309,24 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 		c.forgetSecretsProxy(proxy)
 	}()
 	return proxy, true, nil
+}
+
+// ipv6Networks is the machine's own public IPv6 networks. Its LAN neighbours have addresses there
+// that no private range names, and a sandbox's own network, IPv4 only, never reaches them.
+func ipv6Networks(addresses []net.Addr) []netip.Prefix {
+	var networks []netip.Prefix
+	for _, address := range addresses {
+		prefix, err := netip.ParsePrefix(address.String())
+		// A prefix shorter than a site's is a tunnel's routing, not a network the machine is on.
+		if err != nil || !prefix.Addr().Is6() || !prefix.Addr().IsGlobalUnicast() ||
+			prefix.Addr().IsPrivate() || prefix.Bits() < 48 {
+			continue
+		}
+		if network := prefix.Masked(); !slices.Contains(networks, network) {
+			networks = append(networks, network)
+		}
+	}
+	return networks
 }
 
 // stopSecretsProxy closes the listener and drops it, so a removed grant cannot stay usable through

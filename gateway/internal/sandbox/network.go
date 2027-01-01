@@ -12,9 +12,10 @@ type SandboxSecretProxy struct {
 	// repeated here because the worker tells node about it.
 	BundleFile string `json:"bundleFile"`
 	Bundle     string `json:"bundle"`
-	// CertFile is the proxy's certificate alone, on the machine. Empty in a record written before
-	// it was kept apart from the key, and a sandbox booted from one is restarted.
+	// CertFile is the proxy's certificate alone, on the machine, and CertSum says which one a
+	// sandbox booted with: another one, or none recorded, restarts it.
 	CertFile string `json:"certFile,omitempty"`
+	CertSum  string `json:"certSum,omitempty"`
 	Port     int    `json:"port"`
 }
 

@@ -47,6 +47,25 @@ func newPinner(cfg Config) *pinner {
 	return &pinner{lookup: lookup, dial: dial, seen: map[string]pinnedAnswer{}}
 }
 
+// The IPv6 ranges that carry an IPv4 address for a translator to connect to, and where it sits.
+var (
+	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+)
+
+// destinations is an address and, for a translated one, the IPv4 address it leads to.
+func destinations(address netip.Addr) []netip.Addr {
+	ip := address.Unmap().WithZone("")
+	raw := ip.As16()
+	switch {
+	case nat64.Contains(ip):
+		return []netip.Addr{ip, netip.AddrFrom4([4]byte(raw[12:16]))}
+	case sixToFour.Contains(ip):
+		return []netip.Addr{ip, netip.AddrFrom4([4]byte(raw[2:6]))}
+	}
+	return []netip.Addr{ip}
+}
+
 // refuseAddresses refuses the machine itself and the ranges the workspace may not reach.
 func refuseAddresses(refused []netip.Prefix) func(string, string, syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
@@ -54,13 +73,14 @@ func refuseAddresses(refused []netip.Prefix) func(string, string, syscall.RawCon
 		if err != nil {
 			return fmt.Errorf("secrets proxy: %q is not an address: %w", address, err)
 		}
-		ip := target.Addr().Unmap().WithZone("")
-		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
-			return fmt.Errorf("%s is inside the machine this workspace runs on: the proxy does not connect there", ip)
-		}
-		for _, prefix := range refused {
-			if prefix.Contains(ip) {
-				return fmt.Errorf("%s is on a private network this workspace may not reach", ip)
+		for _, ip := range destinations(target.Addr()) {
+			if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
+				return fmt.Errorf("%s is inside the machine this workspace runs on: the proxy does not connect there", ip)
+			}
+			for _, prefix := range refused {
+				if prefix.Contains(ip) {
+					return fmt.Errorf("%s is on a private network this workspace may not reach", ip)
+				}
 			}
 		}
 		return nil

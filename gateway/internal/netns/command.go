@@ -102,11 +102,13 @@ func Refused() []netip.Prefix {
 // configuration, so that a sandbox cannot be given a smaller list by editing a file: adding one
 // here is a change a reviewer sees. See docs/adr/0025-sandbox-egress.md.
 var refusedRanges = []string{
-	"10.0.0.0/8",     // private, and the tailnet's neighbours
-	"100.64.0.0/10",  // carrier-grade NAT: Tailscale's own range
-	"169.254.0.0/16", // link-local, including cloud metadata endpoints
-	"172.16.0.0/12",  // private
-	"192.168.0.0/16", // private
-	"fc00::/7",       // IPv6 unique local
-	"fe80::/10",      // IPv6 link-local
+	"10.0.0.0/8",       // private, and the tailnet's neighbours
+	"100.64.0.0/10",    // carrier-grade NAT: Tailscale's own range
+	"169.254.0.0/16",   // link-local, including cloud metadata endpoints
+	"172.16.0.0/12",    // private
+	"192.168.0.0/16",   // private
+	"168.63.129.16/32", // Azure's platform services, on a public address
+	"192.0.0.192/32",   // Oracle Cloud's metadata service
+	"fc00::/7",         // IPv6 unique local
+	"fe80::/10",        // IPv6 link-local
 }

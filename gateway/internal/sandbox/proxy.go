@@ -2,6 +2,9 @@ package sandbox
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -50,8 +53,38 @@ func SecretProxyFor(policy *Policy, workspaceDir, rootfs string) (*SandboxSecret
 		BundleFile: bundleFile,
 		Bundle:     GuestCABundle,
 		CertFile:   certFile,
+		CertSum:    certificateSum(ca),
 		Port:       number,
 	}, nil
+}
+
+// proxyCAName is the name the secrets proxy signs its CA with, which is how an older one of its
+// CAs is told from a certificate the sandbox's user added.
+const proxyCAName = "Acornd Workspace Proxy CA"
+
+func certificateSum(certificates []byte) string {
+	sum := sha256.Sum256(certificates)
+	return hex.EncodeToString(sum[:])
+}
+
+// withoutOtherProxyCAs drops every CA of the proxy but current from a bundle, and nothing else.
+func withoutOtherProxyCAs(bundle, current []byte) []byte {
+	keep, _ := pem.Decode(current)
+	var kept []byte
+	for {
+		block, rest := pem.Decode(bundle)
+		if block == nil {
+			return append(kept, bundle...)
+		}
+		text := bundle[:len(bundle)-len(rest)]
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err == nil && certificate.Subject.CommonName == proxyCAName &&
+			(keep == nil || !bytes.Equal(keep.Bytes, block.Bytes)) {
+			// What came before the block is not part of it.
+			text = text[:bytes.LastIndex(text, []byte("-----BEGIN "))]
+		}
+		kept, bundle = append(kept, text...), rest
+	}
 }
 
 // readCertificates is the certificates in a PEM file and nothing else. The proxy keeps its key in
@@ -78,35 +111,47 @@ func readCertificates(path string) ([]byte, error) {
 	return certificates, nil
 }
 
-// InstallTrust is the sandbox's half: it makes the system bundle trust the proxy, keeping what the
-// sandbox already trusts. No certificate at certPath means there is nothing to do.
+// InstallTrust is the sandbox's half: it makes the system bundle trust the proxy's current CA and
+// no older one, keeping what else the sandbox trusts. With no certificate at certPath the sandbox
+// has no proxy, and none of the proxy's CAs stays.
 func InstallTrust(certPath, seedPath, bundlePath string) error {
-	cert, err := os.ReadFile(certPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil || len(cert) == 0 {
+	cert, err := readIfThere(certPath)
+	if err != nil {
 		return err
 	}
-	bundle, err := os.ReadFile(bundlePath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	bundle, err := readIfThere(bundlePath)
+	if err != nil {
 		return err
 	}
+	trusted := withoutOtherProxyCAs(bundle, cert)
 	switch {
-	case bytes.Contains(bundle, bytes.TrimSpace(cert)):
-		return nil
-	case bytes.Contains(bundle, []byte("-----BEGIN CERTIFICATE-----")):
-		bundle = appendBlock(appendBlock(nil, bundle), cert)
+	case len(cert) == 0 || bytes.Contains(trusted, bytes.TrimSpace(cert)):
+		if bytes.Equal(trusted, bundle) {
+			return nil
+		}
+	case bytes.Contains(trusted, []byte("-----BEGIN CERTIFICATE-----")):
+		trusted = appendBlock(appendBlock(nil, trusted), cert)
 	default:
 		// No bundle, or the empty file an earlier bind left: start from the image's and the CA.
-		if bundle, err = os.ReadFile(seedPath); err != nil {
+		seed, err := os.ReadFile(seedPath)
+		if err != nil {
 			return err
 		}
+		trusted = withoutOtherProxyCAs(seed, cert)
 	}
 	if err := os.MkdirAll(filepath.Dir(bundlePath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(bundlePath, bundle, 0o644)
+	return os.WriteFile(bundlePath, trusted, 0o644)
+}
+
+// readIfThere reads a file, and nothing for one that does not exist.
+func readIfThere(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
 }
 
 // ImageRoots is the roots a sandbox would have trusted before this install's CA was added: its own
@@ -148,16 +193,20 @@ func appendBlock(bundle, block []byte) []byte {
 }
 
 // ProxyNeedsRestart is whether the running sandbox and the policy disagree about the one port
-// pasta forwards. A rotation keeps the listener and its derived port, so it does not restart
-// anything; adding the first proxy, removing the last one, or moving the port does.
+// pasta forwards or the CA it trusts. A secret's rotation keeps both, so it restarts nothing;
+// adding the first proxy, removing the last one, moving the port or replacing the CA does.
 func ProxyNeedsRestart(running *SandboxSecretProxy, wanted *SecretProxy) bool {
 	if running == nil || wanted == nil {
 		return running != nil || wanted != nil
 	}
 	_, port, err := net.SplitHostPort(wanted.Addr())
-	if err != nil || running.CertFile == "" {
+	if err != nil {
 		return true
 	}
 	number, err := strconv.Atoi(port)
-	return err != nil || running.Port != number
+	if err != nil || running.Port != number {
+		return true
+	}
+	ca, err := readCertificates(wanted.CAFile)
+	return err != nil || running.CertSum != certificateSum(ca)
 }

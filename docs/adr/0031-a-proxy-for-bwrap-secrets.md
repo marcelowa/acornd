@@ -75,7 +75,7 @@ as text — which is not a leak, because the placeholder is not the value — an
 rejects it. A host that does have a grant is intercepted, and there a foreign secret's placeholder
 *is* refused.
 
-**The CA is the install's, not the workspace's.** One file, `<dir>/ca.pem`, mode `0600`, holding the
+**The CA is the install's, not the workspace's.** One file, `<dir>/ca-v2.pem`, mode `0600`, holding the
 key and the certificate; created once, with `os.Link` so a second gateway starting at the same
 moment reads the first one's file instead of replacing it. A file that is over 64 KiB, readable by
 other users, or not a CA is **refused**, not regenerated: what is on disk is what the workspaces
@@ -227,7 +227,7 @@ can read every secret", which is the failure the vault was built to end.
   `github.com/elazarl/goproxy` v1.9.2, with `golang.org/x/net` and `golang.org/x/text` behind it.
   The library's defaults were checked and overridden: its transport skips TLS verification and reads
   the environment's proxy settings, and both are wrong for a secret's destination.
-- **A trust anchor exists on the machine.** `<home>/proxy/ca.pem` signs certificates for every
+- **A trust anchor exists on the machine.** `<home>/proxy/ca-v2.pem` signs certificates for every
   workspace; anyone who can read it can impersonate any host to every sandbox. `0600` and a refusal
   on a wider mode are the guard.
 - **One listener per workspace**, and therefore one port per workspace in pasta's argv. A workspace
@@ -294,7 +294,9 @@ Running it everywhere changes what the proxy must not break:
 
 - **Private networks.** The proxy dials from the machine, outside the sandbox's routes. It
   refuses the machine's loopback always, and the ranges ADR 0025 refuses unless the workspace
-  was granted private networks. The check is on the address being connected to. The proxy also
+  was granted private networks. The check is on the address being connected to, and on the IPv4
+  address a `64:ff9b::/96` or `2002::/16` one carries. Without the grant it also refuses the
+  machine's own public IPv6 networks, as they are when the proxy starts. The proxy also
   no longer tunnels through the gateway's own `HTTPS_PROXY`.
 - **The token.** It is asked for only where a secret's host is reached. A request to any other
   host is forwarded without it, because Chromium reads `HTTPS_PROXY` and drops its password.
@@ -306,8 +308,15 @@ Running it everywhere changes what the proxy must not break:
   file, keeping the roots the sandbox already has. A sandbox on the machine's read-only root
   keeps the bind.
 - **The CA's key.** The bundle was built from the whole of `ca.pem`, which put the private key
-  inside every sandbox with a secret. Only the certificate goes in now. An install that ran such a
-  sandbox should delete `<data dir>/proxy/ca.pem` with the gateway stopped, so a new CA is made.
+  inside every sandbox with a secret. Only the certificate goes in now, and the exposed CA is
+  replaced without anyone asking: the CA is `ca-v2.pem`, and `ca.pem` is deleted when a proxy
+  next starts. A sandbox records which certificate it booted with and is restarted for another
+  one, and the supervisor removes every other `Acornd Workspace Proxy CA` from the system bundle.
+  A copy the sandbox made elsewhere, such as a Java keystore, is not touched.
+- **https without CONNECT.** An `https://` URL in an ordinary request was opened by the proxy and
+  filled in with no token asked. It is refused: https arrives as CONNECT.
+- **One list per request.** The token check and the substitution read the same grants, so a
+  secret added while a request is arriving is not filled into it.
 - **Plain HTTP** is forwarded with the client's own `Accept-Encoding`, and with no secrets the
   body is streamed rather than held.
 

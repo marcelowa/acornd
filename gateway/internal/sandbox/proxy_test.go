@@ -1,6 +1,12 @@
 package sandbox
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,10 +127,14 @@ func TestWriteTrustBundleSeparatesTheBlocks(t *testing.T) {
 }
 
 func TestProxyNeedsRestart(t *testing.T) {
-	proxy := func(port string) *SecretProxy {
-		return &SecretProxy{URL: "http://acornd:token@127.0.0.1:" + port}
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, []byte(testCA), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	running := &SandboxSecretProxy{Port: 18443, CertFile: "proxy-ca.crt"}
+	proxy := func(port string) *SecretProxy {
+		return &SecretProxy{URL: "http://acornd:token@127.0.0.1:" + port, CAFile: ca}
+	}
+	running := &SandboxSecretProxy{Port: 18443, CertSum: certificateSum([]byte(testCert))}
 	for _, tc := range []struct {
 		name    string
 		running *SandboxSecretProxy
@@ -183,5 +193,67 @@ func TestInstallTrust(t *testing.T) {
 		if err := InstallTrust(cert, seed, bundle); err != nil || read(bundle) != own+testCert {
 			t.Fatalf("own roots: %q, %v", read(bundle), err)
 		}
+	}
+}
+
+// A replaced CA leaves the sandbox's trust with it, and what else the sandbox trusts stays.
+func TestInstallTrustRemovesAnOlderProxyCA(t *testing.T) {
+	dir := t.TempDir()
+	certFile, seed, bundle := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "seed.pem"), filepath.Join(dir, "bundle.crt")
+	own, old, current := testCertificate(t, "a company CA"), testCertificate(t, proxyCAName), testCertificate(t, proxyCAName)
+	for path, content := range map[string]string{certFile: current, seed: own + old + current, bundle: "# roots\n" + own + old} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		data, err := os.ReadFile(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if err := InstallTrust(certFile, seed, bundle); err != nil || read() != "# roots\n"+own+current {
+		t.Fatalf("replaced: %q, %v", read(), err)
+	}
+	// Without a proxy, as after an empty mount point or none, none of its CAs stays trusted.
+	if err := InstallTrust(filepath.Join(dir, "gone"), seed, bundle); err != nil || read() != "# roots\n"+own {
+		t.Fatalf("no proxy: %q, %v", read(), err)
+	}
+}
+
+func testCertificate(t *testing.T, name string) string {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func TestAReplacedCARestartsTheSandbox(t *testing.T) {
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	write := func() {
+		if err := os.WriteFile(ca, []byte(testCertificate(t, proxyCAName)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	wanted := testProxyPolicy(t, "http://acornd:token@127.0.0.1:18443", ca)
+	running, err := SecretProxyFor(wanted, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ProxyNeedsRestart(running, wanted.SecretProxy) {
+		t.Error("the same CA owes no restart")
+	}
+	write()
+	if !ProxyNeedsRestart(running, wanted.SecretProxy) {
+		t.Error("a sandbox booted with the old CA has to restart")
 	}
 }

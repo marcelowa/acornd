@@ -111,7 +111,7 @@ func New(caDir string, cfg Config) (*Proxy, error) {
 	}
 	p.listen = listen
 	p.server = &http.Server{
-		Handler:           p.proxy,
+		Handler:           http.HandlerFunc(p.serveClient),
 		ReadHeaderTimeout: readHeaderTimeout,
 		// The server's own noise — a TLS handshake a pinned client refused is the normal case — goes
 		// where the rest of this package's lines go, rather than to stderr behind the gateway's
@@ -119,6 +119,17 @@ func New(caDir string, cfg Config) (*Proxy, error) {
 		ErrorLog: log.New(logWriter{p.logf}, "", 0),
 	}
 	return p, nil
+}
+
+// serveClient is what a client's own request meets; requests decrypted from an intercepted tunnel
+// do not pass here. Only CONNECT and plain http may arrive: an https URL sent as an ordinary
+// request would be opened by the proxy itself, values filled in, with no token ever asked for.
+func (p *Proxy) serveClient(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodConnect && r.URL.IsAbs() && r.URL.Scheme != "http" {
+		http.Error(w, "this proxy takes https through CONNECT only", http.StatusBadRequest)
+		return
+	}
+	p.proxy.ServeHTTP(w, r)
 }
 
 // build wires the handler chain. Each callback is a decision the policy already made elsewhere;
@@ -304,12 +315,14 @@ func (p *Proxy) Serve(ctx context.Context) error {
 // The token guards the values, so only a secret's destination asks for it. Chromium reads
 // HTTPS_PROXY and drops the password in it, and would otherwise reach nothing at all.
 func (p *Proxy) connect(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
-	if !allowsAnyHost(p.currentGrants(), hostOnly(host)) {
+	// One list for both checks: a secret added between them must not skip the token.
+	grants := p.currentGrants()
+	if !allowsAnyHost(grants, hostOnly(host)) {
 		// Nothing for this host: a tunnel keeps the client's own TLS, so a certificate it pins is
 		// the one it sees. Interception is the exception for a secret's destination, not the rule.
 		return &goproxy.ConnectAction{Action: goproxy.ConnectAccept}, host
 	}
-	if p.needsToken(p.currentGrants(), hostOnly(host), ctx.Req.Header) {
+	if p.needsToken(grants, hostOnly(host), ctx.Req.Header) {
 		ctx.Resp = refusal(ctx.Req, http.StatusProxyAuthRequired, "this proxy needs its session token in Proxy-Authorization")
 		return &goproxy.ConnectAction{Action: goproxy.ConnectReject}, host
 	}
@@ -334,10 +347,11 @@ func (p *Proxy) request(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request
 	if err != nil {
 		return req, refusal(req, http.StatusBadRequest, "the proxy could not read the request body")
 	}
-	if oversized && allowsAnyHost(p.currentGrants(), host) {
+	if oversized && allowsAnyHost(grants, host) {
 		return req, refusal(req, http.StatusRequestEntityTooLarge, fmt.Sprintf("the body is larger than %d bytes, so a placeholder in it cannot be found", maxBody))
 	}
-	verdict := decide(p.currentGrants(), host, req.Header, req.URL.RawQuery, body)
+	// The list the token was checked against, not a newer one.
+	verdict := decide(grants, host, req.Header, req.URL.RawQuery, body)
 	switch verdict.action {
 	case refuse:
 		p.logf("secrets: refused %s %s: %s", req.Method, host, verdict.reason)

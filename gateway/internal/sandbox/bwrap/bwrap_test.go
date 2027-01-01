@@ -823,6 +823,14 @@ func TestABwrapWorkspaceWithASecretsProxyCarriesOnePortAndItsCA(t *testing.T) {
 		t.Errorf("the system bundle should be a real file:\n%s", joined)
 	}
 
+	// The machine's own root is read-only, so there the bundle is bound whole.
+	onHostRoot := withProxy
+	onHostRoot.RootMode, onHostRoot.Rootfs = "", ""
+	argv, err = driver.bootArgv(onHostRoot)
+	if err != nil || !strings.Contains(strings.Join(argv, " "), "--ro-bind /state/ws/ca-bundle.pem "+sandbox.GuestCABundle) {
+		t.Errorf("host root: %v %v", argv, err)
+	}
+
 	without, err := driver.bootArgv(base)
 	if err != nil {
 		t.Fatalf("argv: %v", err)
@@ -955,9 +963,13 @@ func TestBwrapRestartsOnlyWhenTheProxyForwardChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, []byte("-----BEGIN CERTIFICATE-----\ndGhlIENB\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	policy := func(port int) sandbox.Policy {
 		return sandbox.Policy{Workspace: workspace, SecretProxy: &sandbox.SecretProxy{
-			URL: fmt.Sprintf("http://acornd:token@127.0.0.1:%d", port),
+			URL: fmt.Sprintf("http://acornd:token@127.0.0.1:%d", port), CAFile: ca,
 		}}
 	}
 
@@ -969,7 +981,12 @@ func TestBwrapRestartsOnlyWhenTheProxyForwardChanges(t *testing.T) {
 		t.Fatalf("the first proxy needs the sandbox started again: %v, %v", restart, err)
 	}
 
-	write(&sandbox.SandboxSecretProxy{Port: 21606, CertFile: "proxy-ca.crt"})
+	booted := policy(21606)
+	record, err := sandbox.SecretProxyFor(&booted, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(record)
 	if restart, err := driver.RestartRequired(context.Background(), policy(21606)); err != nil || restart {
 		t.Fatalf("the same forward is a live rotation: %v, %v", restart, err)
 	}

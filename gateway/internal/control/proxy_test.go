@@ -1,12 +1,17 @@
 package control
 
 import (
+	"bytes"
 	"context"
+	"encoding/pem"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -242,5 +247,58 @@ func TestAFirstProxyAndANewNameNeedARestartButARotationDoesNot(t *testing.T) {
 	}
 	if control.SecretsRestartKind() == restartWorkerSandboxKind || control.proxy == nil {
 		t.Errorf("the listener should stay: kind %q", control.SecretsRestartKind())
+	}
+}
+
+// The sandbox recognises the proxy's CA by name, so the name it looks for has to be the one the
+// proxy signs with.
+func TestTheSandboxRemovesAnOlderCAOfTheProxy(t *testing.T) {
+	t.Parallel()
+	certificate := func() []byte {
+		dir := t.TempDir()
+		if _, err := secretsproxy.LoadOrCreateCA(dir); err != nil {
+			t.Fatal(err)
+		}
+		combined, err := os.ReadFile(secretsproxy.CAPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(combined)
+		return pem.EncodeToMemory(block)
+	}
+	old, current := certificate(), certificate()
+	dir := t.TempDir()
+	certFile, bundle := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "bundle.crt")
+	if err := os.WriteFile(certFile, current, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundle, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.InstallTrust(certFile, certFile, bundle); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(bundle); err != nil || !bytes.Equal(got, current) {
+		t.Errorf("bundle = %q, %v", got, err)
+	}
+}
+
+// An address of the machine's own IPv6 network is a LAN neighbour that no private range names.
+func TestTheMachinesIPv6NetworksAreRefused(t *testing.T) {
+	t.Parallel()
+	address := func(cidr string) net.Addr {
+		ip, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		network.IP = ip
+		return network
+	}
+	got := ipv6Networks([]net.Addr{
+		address("2001:db8:1:2::5/64"), address("192.168.1.5/24"), address("fe80::1/64"), address("2001:db8::1/16"),
+	})
+	want := []netip.Prefix{netip.MustParsePrefix("2001:db8:1:2::/64")}
+	if !slices.Equal(got, want) {
+		t.Errorf("networks = %v, want %v", got, want)
 	}
 }
