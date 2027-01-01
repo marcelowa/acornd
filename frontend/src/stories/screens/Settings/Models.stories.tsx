@@ -3,100 +3,11 @@ import { App } from "../../../App";
 import type { ProviderAuthEvent } from "../../../bridge";
 import { parseProviderAuthEvent } from "../../../providerData";
 import type { FakeGatewayOptions, FakeProviderAuthScript } from "../../../storybook/fakeGateway";
-import { consoleFixture, wireFixtures } from "../../../storybook/fixtures";
+import { wireFixtures } from "../../../storybook/fixtures";
 import { clickTestId, findTestId, waitForTestId } from "../../../storybook/play";
+import { modelsFixture, providerCatalog } from "./settingsModelsFixtures";
 
 const MODELS_ROUTE = "/settings/models?workspace=home&view=settings";
-
-interface CatalogModel {
-	id: string;
-	name: string;
-	contextWindow?: number;
-	thinkingLevels?: string[];
-}
-
-interface CatalogProvider {
-	id: string;
-	name: string;
-	authenticated: boolean;
-	authType?: string;
-	source?: string;
-	authTypes: string[];
-	models: CatalogModel[];
-}
-
-// Provider catalog shape and values from frontend/tests/journeys/slice3.spec.ts, which is the
-// existing fake for the Models & providers pane. The wire state fixture has one provider; this
-// catalog adds the not-connected, authenticated and model-less providers the pane has to show.
-function providerCatalog(): { providers: CatalogProvider[] } {
-	return {
-		providers: [
-			{
-				id: "anthropic",
-				name: "Anthropic",
-				authenticated: false,
-				authTypes: ["api_key", "oauth"],
-				models: [
-					{
-						id: "sonnet-4.5",
-						name: "sonnet-4.5",
-						contextWindow: 200000,
-						thinkingLevels: ["off", "low", "medium", "high"],
-					},
-					{
-						id: "haiku-4.5",
-						name: "haiku-4.5",
-						contextWindow: 200000,
-						thinkingLevels: ["off", "low", "medium"],
-					},
-					{
-						id: "opus-4.5",
-						name: "opus-4.5",
-						contextWindow: 200000,
-						thinkingLevels: ["off", "low", "medium", "high"],
-					},
-				],
-			},
-			{
-				id: "openai",
-				name: "OpenAI",
-				authenticated: true,
-				authType: "api_key",
-				source: "env",
-				authTypes: ["api_key"],
-				models: [
-					{
-						id: "gpt-5.2",
-						name: "gpt-5.2",
-						contextWindow: 400000,
-						thinkingLevels: ["off", "low", "medium", "high"],
-					},
-				],
-			},
-			{
-				id: "local",
-				name: "Local",
-				authenticated: false,
-				authTypes: [],
-				models: [{ id: "faux-1", name: "faux-1" }],
-			},
-		],
-	};
-}
-
-const baseAllowlist: Record<string, string[]> = {
-	anthropic: ["sonnet-4.5"],
-	openai: ["gpt-5.2"],
-};
-
-function modelsFixture(overrides: FakeGatewayOptions = {}): FakeGatewayOptions {
-	return {
-		...consoleFixture(),
-		providerCatalog: providerCatalog(),
-		providerAllowlist: { ...baseAllowlist },
-		...overrides,
-	};
-}
 
 function storybook(fixture: FakeGatewayOptions) {
 	return { storybook: { fixture, route: MODELS_ROUTE, workspace: "home" } };
@@ -220,6 +131,8 @@ function holdBridgeCall(method: "startProviderLogin" | "answerProviderAuth"): vo
 const meta = {
 	title: "Screens/Settings/Models",
 	component: App,
+	// Compact has its own screens, in ModelsCompact.stories.tsx.
+	globals: { layout: "wide" },
 	parameters: {
 		layout: "fullscreen",
 		docs: { disable: true },

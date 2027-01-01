@@ -197,6 +197,18 @@ export function allowedModelsFor(
 	return allowlist[providerId] ?? [];
 }
 
+/** The provider's allowed models with one switched, kept in catalog order. */
+export function toggledModels(
+	provider: ProviderInfo,
+	allowlist: Record<string, string[]>,
+	modelId: string,
+): string[] {
+	const allowed = new Set(allowedModelsFor(allowlist, provider.id));
+	if (allowed.has(modelId)) allowed.delete(modelId);
+	else allowed.add(modelId);
+	return provider.models.filter((model) => allowed.has(model.id)).map((model) => model.id);
+}
+
 export interface AllowedModelChoice {
 	provider: ProviderInfo;
 	model: ProviderModel;
