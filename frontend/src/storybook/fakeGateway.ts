@@ -2163,7 +2163,6 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 		},
 	): void {
 		const agent = { ...(asRecord(state.agent) ?? {}) };
-		const inherited = { ...(asRecord(state.inherited) ?? {}) };
 		const defaultModel = asRecord(state.defaultModel) ?? {};
 		const defaultThinking =
 			typeof state.defaultThinking === "string" ? state.defaultThinking : "";
@@ -2179,33 +2178,26 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 			if (nextProvider === "" || nextModel === "") {
 				agent.provider = String(defaultModel.provider ?? "");
 				agent.modelId = String(defaultModel.modelId ?? "");
-				inherited.model = true;
 			} else {
 				agent.provider = nextProvider;
 				agent.modelId = nextModel;
-				inherited.model = false;
 			}
 		}
 		if (thinkingLevel !== null) {
 			if (thinkingLevel === "") {
 				agent.thinkingLevel = defaultThinking;
-				inherited.thinking = true;
 			} else {
 				agent.thinkingLevel = thinkingLevel;
-				inherited.thinking = false;
 			}
 		}
 		if (definition !== null) {
 			if (definition === "") {
 				agent.definition = defaultAgent || "general";
-				inherited.agent = true;
 			} else {
 				agent.definition = definition;
-				inherited.agent = false;
 			}
 		}
 		state.agent = agent;
-		state.inherited = inherited;
 	}
 
 	function patchConversationInState(

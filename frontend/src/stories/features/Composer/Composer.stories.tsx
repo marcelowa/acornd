@@ -655,8 +655,8 @@ export const SlashCompletion: Story = {
 
 // ---------- Pickers ----------
 
-export const ModelInherited: Story = {
-	name: "Model picker: Inherits install, provider groups and selected",
+export const ModelGroups: Story = {
+	name: "Model picker: Provider groups and selected",
 	parameters: fixtureParameters(composerFixture()),
 	play: async () => {
 		await waitForConsole();
@@ -666,19 +666,18 @@ export const ModelInherited: Story = {
 			if (screen === null) return null;
 			const text = screen.textContent ?? "";
 			const selected = document.querySelector('[data-testid="model-option-sonnet-4.5"]');
-			return text.includes("inherits install") &&
-				text.includes("Anthropic") &&
+			return text.includes("Anthropic") &&
 				text.includes("OpenAI") &&
 				selected instanceof HTMLElement &&
 				selected.classList.contains("on")
 				? screen
 				: null;
-		}, "model picker did not show inherited provider groups with sonnet selected");
+		}, "model picker did not show provider groups with sonnet selected");
 	},
 };
 
-export const ModelPinned: Story = {
-	name: "Model picker: Pinned — opus-4.5 selected, Reset to defaults",
+export const ModelChosen: Story = {
+	name: "Model picker: opus-4.5 selected",
 	parameters: fixtureParameters(
 		composerFixture({
 			mutateState: (state) => {
@@ -688,7 +687,6 @@ export const ModelPinned: Story = {
 					thinkingLevel: "medium",
 					definition: "general",
 				};
-				state.inherited = { model: false, thinking: true, agent: true };
 			},
 		}),
 	),
@@ -699,13 +697,10 @@ export const ModelPinned: Story = {
 			const screen = pickerScreen("model");
 			if (screen === null) return null;
 			const selected = document.querySelector('[data-testid="model-option-opus-4.5"]');
-			return (screen.textContent ?? "").includes("pinned") &&
-				selected instanceof HTMLElement &&
-				selected.classList.contains("on") &&
-				screen.querySelector('[data-testid="reset-defaults"]') !== null
+			return selected instanceof HTMLElement && selected.classList.contains("on")
 				? screen
 				: null;
-		}, "pinned model picker did not show opus selected and Reset to defaults");
+		}, "model picker did not show opus selected");
 	},
 };
 
@@ -789,7 +784,7 @@ export const EffortRequested: Story = {
 };
 
 export const AgentPicker: Story = {
-	name: "Agent picker: Reviewer selected, pinned, Use the default",
+	name: "Agent picker: Reviewer selected",
 	parameters: fixtureParameters(
 		composerFixture({
 			mutateState: (state) => {
@@ -799,7 +794,6 @@ export const AgentPicker: Story = {
 					thinkingLevel: "medium",
 					definition: "reviewer",
 				};
-				state.inherited = { model: true, thinking: true, agent: false };
 			},
 		}),
 	),
@@ -810,14 +804,10 @@ export const AgentPicker: Story = {
 			const screen = pickerScreen("agent");
 			if (screen === null) return null;
 			const selected = screen.querySelector('[data-testid="agent-option-reviewer"]');
-			const text = screen.textContent ?? "";
-			return text.includes("pinned") &&
-				text.includes("Use the default") &&
-				selected instanceof HTMLElement &&
-				selected.classList.contains("on")
+			return selected instanceof HTMLElement && selected.classList.contains("on")
 				? screen
 				: null;
-		}, "agent picker did not show reviewer selected and pinned");
+		}, "agent picker did not show reviewer selected");
 	},
 };
 
@@ -832,7 +822,6 @@ export const CombinedSheet: Story = {
 					thinkingLevel: "low",
 					definition: "reviewer",
 				};
-				state.inherited = { model: false, thinking: false, agent: false };
 			},
 		}),
 	),

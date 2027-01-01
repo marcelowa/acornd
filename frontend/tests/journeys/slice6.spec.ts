@@ -475,7 +475,7 @@ test("copies user, assistant, tool and notice text to the clipboard", async ({ p
 		]);
 });
 
-test("pins model, effort and agent, clears pins and resets to defaults", async ({ page }) => {
+test("pins model, effort and agent, without offering defaults", async ({ page }) => {
 	const first = conversation("c1", "First session");
 	await openRealConsole(page, {
 		workspaceStates: { personal: workspaceState([first]) },
@@ -487,7 +487,6 @@ test("pins model, effort and agent, clears pins and resets to defaults", async (
 
 	await page.getByTestId("model-chip").click();
 	const modelPopover = page.getByTestId("model-popover");
-	await expect(modelPopover).toContainText("inherits install");
 	await expect(page.getByTestId("model-option-hidden-model")).toHaveCount(0);
 	await page.getByTestId("model-filter").fill("zzz");
 	await expect(modelPopover).toContainText("No matches");
@@ -509,7 +508,6 @@ test("pins model, effort and agent, clears pins and resets to defaults", async (
 			definition: null,
 		});
 	await expect(page.getByTestId("model-chip")).toHaveText("haiku-4.5");
-	await expect(modelPopover).toContainText("pinned");
 
 	await expect(page.getByTestId("effort-high")).toHaveCount(0);
 	await page.getByTestId("effort-low").click();
@@ -528,41 +526,6 @@ test("pins model, effort and agent, clears pins and resets to defaults", async (
 			definition: null,
 		});
 	await expect(page.getByTestId("effort-chip")).toHaveText("low");
-
-	await page.getByTestId("effort-default").click();
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page))
-				.filter((call) => call.method === "set_conversation_agent")
-				.map((call) => call.args[0]),
-		)
-		.toContainEqual({
-			workspace: "personal",
-			conversation: "c1",
-			provider: null,
-			modelId: null,
-			thinkingLevel: "",
-			definition: null,
-		});
-	await expect(page.getByTestId("effort-chip")).toHaveText("medium");
-
-	await page.getByTestId("model-default").click();
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page))
-				.filter((call) => call.method === "set_conversation_agent")
-				.map((call) => call.args[0]),
-		)
-		.toContainEqual({
-			workspace: "personal",
-			conversation: "c1",
-			provider: "",
-			modelId: "",
-			thinkingLevel: null,
-			definition: null,
-		});
-	await expect(page.getByTestId("model-chip")).toHaveText("sonnet-4.5");
-	await expect(modelPopover).toContainText("inherits install");
 
 	await page.getByTestId("agent-chip").click();
 	const agentPopover = page.getByTestId("agent-popover");
@@ -583,34 +546,11 @@ test("pins model, effort and agent, clears pins and resets to defaults", async (
 			definition: "reviewer",
 		});
 	await expect(page.getByTestId("agent-chip")).toHaveText("reviewer");
-	await page.getByTestId("agent-default").click();
+	await page.getByTestId("agent-option-general").click();
 	await expect(page.getByTestId("agent-chip")).toHaveText("general");
-
-	await page.getByTestId("model-chip").click();
-	await page.getByTestId("model-option-opus-4.5").click();
-	await expect(page.getByTestId("model-chip")).toHaveText("opus-4.5");
-	await page.getByTestId("effort-high").click();
-	await expect(page.getByTestId("effort-chip")).toHaveText("high");
-	await page.getByTestId("reset-defaults").click();
-	await expect
-		.poll(async () =>
-			(await fakeGatewayCalls(page))
-				.filter((call) => call.method === "set_conversation_agent")
-				.map((call) => call.args[0]),
-		)
-		.toContainEqual({
-			workspace: "personal",
-			conversation: "c1",
-			provider: "",
-			modelId: "",
-			thinkingLevel: "",
-			definition: "",
-		});
-	await expect(page.getByTestId("model-chip")).toHaveText("sonnet-4.5");
-	await expect(page.getByTestId("effort-chip")).toHaveText("medium");
-	await expect(page.getByTestId("model-popover")).toContainText("inherits install");
+	await expect(page.getByText("Use the default")).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await expect(page.getByTestId("model-popover")).toHaveCount(0);
+	await expect(page.getByTestId("agent-popover")).toHaveCount(0);
 });
 
 test("restores drafts, debounces saves, flushes on switch and sends or fails", async ({ page }) => {

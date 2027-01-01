@@ -54,7 +54,6 @@ function fixture(overrides: { composer?: Partial<ComposerCommandEnv> } = {}): Fi
 		},
 		defaultThinking: "medium",
 		defaultAgent: "general",
-		inherited: { model: true, thinking: true, agent: true },
 		agents: [{ name: "general", description: "default" }],
 		subagent: false,
 		can: {
@@ -104,9 +103,6 @@ function fixture(overrides: { composer?: Partial<ComposerCommandEnv> } = {}): Fi
 		},
 		setEffort: (thinkingLevel) => {
 			calls.push(`composer.effort:${thinkingLevel ?? ""}`);
-		},
-		resetPins: () => {
-			calls.push("composer.reset");
 		},
 		...overrides.composer,
 	};
@@ -334,7 +330,6 @@ describe("command registry", () => {
 		await registry.run("composer.set.model", { provider: "anthropic", modelId: "sonnet-4.5" });
 		await registry.run("composer.set.effort", { thinkingLevel: "high" });
 		await registry.run("composer.set.agent", { definition: "reviewer" });
-		await registry.run("composer.reset.pins");
 		await registry.run("composer.attach");
 		await registry.run("composer.upload", { files: [new File(["x"], "x.txt")] });
 		await registry.run("composer.close.picker");
@@ -346,7 +341,6 @@ describe("command registry", () => {
 			"composer.model:anthropic/sonnet-4.5",
 			"composer.effort:high",
 			"composer.agent:reviewer",
-			"composer.reset",
 			"composer.attach",
 			"composer.upload:1",
 			"composer.close",
