@@ -258,9 +258,10 @@ jobs:
     # the slowest, because each shard gets its own runner. `--max 4` still bounds the packages.
     #
     # The timeout coefficient is gremlins' per-mutant allowance multiplied by the coverage run's
-    # wall time, and a mutant that spins costs all of it. At the default 500 one identity mutant
-    # held this job for an hour; 100 caps that at a couple of minutes and still leaves 30x headroom
-    # over the coverage run (workspace note MUTATIONS-SLOWDOWN.md, §4).
+    # wall time, and a mutant that hangs costs all of it. The coverage run here takes about 10s to
+    # 40s, so 10 allows each mutant about 2 to 7 minutes: a hang is reported as TIMED OUT inside
+    # this job's 30 minutes, where 100 allowed over an hour. A TIMED OUT mutant does not count
+    # as killed, so a value low enough to cut off slow tests would fail the killed floor.
     needs: mutation-targets
     if: needs.mutation-targets.outputs.packages != '[]'
     strategy:
@@ -282,7 +283,7 @@ jobs:
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - name: Mutate the package shard
         env:
-          MUTATION_TIMEOUT: "100"
+          MUTATION_TIMEOUT: "10"
           MUTATIONS_OUTPUT: ${{ runner.temp }}/mutation-${{ matrix.id }}.json
         run: make mutations PKG="${{ matrix.package }}" MUTATIONS_SHARD=${{ matrix.shard }} MUTATIONS_SHARDS=${{ matrix.shards }}
       - name: Hand the shard result to the floor job

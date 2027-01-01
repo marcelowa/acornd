@@ -404,12 +404,12 @@ func applyLayer(ctx context.Context, registry *registry, token string, ref image
 	if log != nil {
 		log("image %s: layer %s (%d bytes) verified", ref, shortDigest([]byte(layer.Digest)), written)
 	}
-	return unpackLayer(scratch, layer.MediaType, dest)
+	return unpackLayer(ctx, scratch, layer.MediaType, dest)
 }
 
 // unpackLayer writes one layer's entries into dest. Layers stack, so a later one replaces an
 // earlier one; a whiteout removes what a later layer deleted.
-func unpackLayer(source io.Reader, mediaType, dest string) error {
+func unpackLayer(ctx context.Context, source io.Reader, mediaType, dest string) error {
 	reader := source
 	// A layer is gzip unless the manifest says otherwise; zstd is refused rather than
 	// half-read, because silently unpacking nothing would look like a broken image.
@@ -426,6 +426,10 @@ func unpackLayer(source io.Reader, mediaType, dest string) error {
 	}
 	archive := tar.NewReader(reader)
 	for {
+		// The download is done by now, so unpacking has to notice a cancelled start itself.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		header, err := archive.Next()
 		if err == io.EOF {
 			return nil

@@ -88,7 +88,7 @@ func testBwrap(t *testing.T, dataDir string) (*Bwrap, *fakeBwrap) {
 	driver.pasta = func(string) error { return nil }
 	// The unit tests run on machines whose bubblewrap may not overlay; a test that is about
 	// the overlay sets this itself.
-	driver.overlay = func(string) bool { return false }
+	driver.overlay = func(context.Context, string) bool { return false }
 	return driver, runner
 }
 
@@ -269,7 +269,7 @@ func TestBwrapCreateWritesWhatTheWorkspaceRunsUnder(t *testing.T) {
 		Egress:    false,
 		Global:    []string{filepath.Join(dataDir, "skills"), filepath.Join(dataDir, "absent")},
 	}
-	if _, err := driver.writeConfig(policy, t.TempDir()); err != nil {
+	if _, err := driver.writeConfig(t.Context(), policy, t.TempDir()); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(driver.StateDir(), sandbox.Name(workspace)+".json"))
@@ -344,7 +344,7 @@ func TestBwrapCreateCarriesEgressWithPasta(t *testing.T) {
 	driver = driver.WithLookPath(func(name string) (string, error) {
 		return "/usr/bin/" + name, nil
 	})
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir()); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir()); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(driver.StateDir(), sandbox.Name(workspace)+".json"))
@@ -384,16 +384,16 @@ func TestBwrapCreateNamesWhatEgressNeeds(t *testing.T) {
 				return "", errors.New("not found")
 			})
 	}
-	_, err := withOnly("bwrap").writeConfig(sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir())
+	_, err := withOnly("bwrap").writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "apt install passt") {
 		t.Fatalf("no pasta: %v, want the package that provides it", err)
 	}
 	// Egress with pasta and nothing else is a complete network: no iproute2 to install.
-	if _, err := withOnly("pasta").writeConfig(sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir()); err != nil {
+	if _, err := withOnly("pasta").writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Egress: true}, t.TempDir()); err != nil {
 		t.Fatalf("pasta alone should be enough for egress: %v", err)
 	}
 	// Without egress neither is needed: a sandbox with no network needs no network tools.
-	if _, err := withOnly("bwrap").writeConfig(sandbox.Policy{Workspace: workspace}, t.TempDir()); err != nil {
+	if _, err := withOnly("bwrap").writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}, t.TempDir()); err != nil {
 		t.Fatalf("network off should not need pasta: %v", err)
 	}
 }
@@ -404,7 +404,7 @@ func TestBwrapCreateIsIdempotent(t *testing.T) {
 	driver, _ := testBwrap(t, dataDir)
 	policy := sandbox.Policy{Workspace: workspace}
 	for i := range 2 {
-		if _, err := driver.writeConfig(policy, t.TempDir()); err != nil {
+		if _, err := driver.writeConfig(t.Context(), policy, t.TempDir()); err != nil {
 			t.Fatalf("create %d: %v", i, err)
 		}
 	}
@@ -422,7 +422,7 @@ func TestBwrapRemoveDeletesTheHomeAndNotTheWorkspace(t *testing.T) {
 	// writing into the machine's own runtime folder.
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(t.TempDir(), "run"))
 	driver, _ := testBwrap(t, dataDir)
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: workspace}, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,7 +640,7 @@ func TestBwrapResourceLimitWithoutSystemdRunIsRefused(t *testing.T) {
 func TestBwrapConfigRecordsLimitsAndRequiresARestartWhenTheyChange(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
 	workspace := t.TempDir()
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Memory: "512M", CPUs: 3}, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Memory: "512M", CPUs: 3}, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -665,10 +665,10 @@ func TestBwrapConfigRecordsLimitsAndRequiresARestartWhenTheyChange(t *testing.T)
 	if restart, err := driver.RestartRequired(context.Background(), unlimited); err != nil || !restart {
 		t.Fatalf("clearing limits should restart: %v %v", restart, err)
 	}
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Memory: "not-a-size"}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "memory") {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Memory: "not-a-size"}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "memory") {
 		t.Fatalf("invalid memory should be refused before writing: %v", err)
 	}
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, CPUs: -1}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "cpus") {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, CPUs: -1}, t.TempDir()); err == nil || !strings.Contains(err.Error(), "cpus") {
 		t.Fatalf("negative CPUs should be refused before writing: %v", err)
 	}
 }
@@ -682,7 +682,7 @@ func TestBwrapRefusesASocketPathThatIsTooLong(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	driver, _ := testBwrap(t, dataDir)
-	_, err := driver.writeConfig(sandbox.Policy{Workspace: workspace}, t.TempDir())
+	_, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}, t.TempDir())
 	if err == nil {
 		t.Skip("this machine's temp folder is short enough that the path fits")
 	}
@@ -877,7 +877,7 @@ func TestBwrapDoesNotClaimNestingWithoutKVM(t *testing.T) {
 func TestBwrapConfigRecordsNestedFromTheParent(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
 	t.Setenv(sandbox.NestedEnv, "1")
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: t.TempDir()}, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: t.TempDir()}, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -888,7 +888,7 @@ func TestBwrapConfigRecordsNestedFromTheParent(t *testing.T) {
 
 func TestBwrapConfigRecordsAWorkspaceThatMustNotNest(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: t.TempDir(), DisableVMNesting: true}, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: t.TempDir(), DisableVMNesting: true}, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -982,7 +982,7 @@ func TestBwrapBindsDevicesAndGrantsNestedEnginesTheCaps(t *testing.T) {
 	}
 	driver.WithDevicePaths(tun, kvm)
 	policy := sandbox.Policy{Workspace: t.TempDir(), Devices: true}
-	config, err := driver.writeConfig(policy, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), policy, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -1395,7 +1395,7 @@ func TestBwrapBindsTheMachinesOwnResolverWhenItIsUsable(t *testing.T) {
 func TestBwrapKeepsTheIdleTimeoutAPolicyNames(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
 	workspace := t.TempDir()
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, IdleTimeout: sandbox.KeptAliveIdleTimeout}, t.TempDir()); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, IdleTimeout: sandbox.KeptAliveIdleTimeout}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	config, err := driver.readConfig(sandbox.Name(workspace))
@@ -1595,10 +1595,10 @@ func TestBwrapSubstitutesThroughAControlProxy(t *testing.T) {
 // name the lower, the upper and the work dir, and must not also bind a copied tree.
 func TestBwrapOverlayRootMountsTheBaseAndUpper(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
-	driver.overlay = func(string) bool { return true }
+	driver.overlay = func(context.Context, string) bool { return true }
 	workspace := t.TempDir()
 	policy := sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim"}
-	config, err := driver.writeConfig(policy, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), policy, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -1621,9 +1621,9 @@ func TestBwrapOverlayRootMountsTheBaseAndUpper(t *testing.T) {
 // A machine whose probe says no keeps the copy: the same argv a workspace had before the overlay.
 func TestBwrapWithoutOverlayBindsTheCopy(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
-	driver.overlay = func(string) bool { return false }
+	driver.overlay = func(context.Context, string) bool { return false }
 	workspace := t.TempDir()
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim"}, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim"}, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -1644,7 +1644,7 @@ func TestBwrapWithoutOverlayBindsTheCopy(t *testing.T) {
 func TestBwrapOverlayProbeRunsTheEngine(t *testing.T) {
 	driver, runner := testBwrap(t, t.TempDir())
 	driver.overlay = driver.overlaySupported
-	if !driver.overlayEnabled("debian:stable-slim") {
+	if !driver.overlayEnabled(t.Context(), "debian:stable-slim") {
 		t.Fatal("a probe that exits 0 should say the machine can overlay")
 	}
 	found := false
@@ -1662,10 +1662,10 @@ func TestBwrapOverlayProbeRunsTheEngine(t *testing.T) {
 // Removing an overlay sandbox takes the delta and leaves the shared base for the next workspace.
 func TestBwrapRemoveTakesTheUpperAndLeavesTheBase(t *testing.T) {
 	driver, _ := testBwrap(t, t.TempDir())
-	driver.overlay = func(string) bool { return true }
+	driver.overlay = func(context.Context, string) bool { return true }
 	workspace := t.TempDir()
 	policy := sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim"}
-	config, err := driver.writeConfig(policy, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), policy, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -1701,11 +1701,11 @@ func TestBwrapOverlaysOnThisMachine(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	policy := sandbox.Policy{Workspace: workspace, Image: "debian:stable-slim"}
-	config, err := driver.writeConfig(policy, t.TempDir())
+	config, err := driver.writeConfig(t.Context(), policy, t.TempDir())
 	if err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	if !driver.overlayEnabled(policy.Image) {
+	if !driver.overlayEnabled(t.Context(), policy.Image) {
 		t.Skip("this machine cannot mount an overlay inside a user namespace; the copy fallback is its shape")
 	}
 	if config.RootMode != "overlay" {
@@ -1716,5 +1716,23 @@ func TestBwrapOverlaysOnThisMachine(t *testing.T) {
 	}
 	if info, err := os.Stat(config.Base); err != nil || !info.IsDir() {
 		t.Fatalf("the shared base is not there: %v", err)
+	}
+}
+
+// A probe cut short by a shutdown says nothing about the machine, so the next one asks again.
+func TestACancelledOverlayProbeIsAskedAgain(t *testing.T) {
+	asked := 0
+	driver := NewBwrap(t.TempDir())
+	driver.overlay = func(ctx context.Context, _ string) bool {
+		asked++
+		return ctx.Err() == nil
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if driver.overlayEnabled(cancelled, "debian:stable-slim") {
+		t.Fatal("a cancelled probe cannot have found an overlay")
+	}
+	if !driver.overlayEnabled(t.Context(), "debian:stable-slim") || asked != 2 {
+		t.Fatalf("the cancelled answer was kept: asked %d time(s)", asked)
 	}
 }

@@ -23,13 +23,13 @@ func TestAnImageThatIsAlreadyThereIsNotFetchedAgain(t *testing.T) {
 	base := filepath.Join(dir, "base")
 	complete := filepath.Join(dir, "complete")
 
-	if err := pullToDir(dir, base, complete, "debian:stable-slim", pull); err != nil {
+	if err := pullToDir(t.Context(), dir, base, complete, "debian:stable-slim", pull); err != nil {
 		t.Fatal(err)
 	}
 	if pulls != 1 {
 		t.Fatalf("the first pull should Fetch once, got %d", pulls)
 	}
-	if err := pullToDir(dir, base, complete, "debian:stable-slim", pull); err != nil {
+	if err := pullToDir(t.Context(), dir, base, complete, "debian:stable-slim", pull); err != nil {
 		t.Fatal(err)
 	}
 	if pulls != 1 {
@@ -59,7 +59,7 @@ func TestAFailedPullLeavesNoMarker(t *testing.T) {
 	base := filepath.Join(dir, "base")
 	complete := filepath.Join(dir, "complete")
 
-	err := pullToDir(dir, base, complete, "debian:stable-slim", pull)
+	err := pullToDir(t.Context(), dir, base, complete, "debian:stable-slim", pull)
 	if err == nil {
 		t.Fatal("a failed pull should be reported")
 	}
@@ -87,7 +87,7 @@ func TestWithNoImageSourceAPullSaysSo(t *testing.T) {
 	// A build with no source configured: the default puller is what NewBwrap installs, and taking it
 	// away is the state the branch exists for — never reaching for the network in a test.
 	dir := t.TempDir()
-	err := pullToDir(dir, filepath.Join(dir, "base"), filepath.Join(dir, "complete"), "debian:stable-slim", nil)
+	err := pullToDir(t.Context(), dir, filepath.Join(dir, "base"), filepath.Join(dir, "complete"), "debian:stable-slim", nil)
 	if err == nil {
 		t.Fatal("no source should be an error")
 	}
@@ -101,18 +101,29 @@ func TestWithNoImageSourceAPullSaysSo(t *testing.T) {
 func TestAnImageIsNamedByItsReference(t *testing.T) {
 	store := t.TempDir()
 	pull := func(context.Context, string, string, func(string, ...any)) error { return nil }
-	first, err := ImageBase(store, "debian:stable-slim", pull)
+	first, err := ImageBase(t.Context(), store, "debian:stable-slim", pull)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := ImageBase(store, "golang:1.24", pull)
+	second, err := ImageBase(t.Context(), store, "golang:1.24", pull)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first == second {
 		t.Errorf("two images share the folder %q", first)
 	}
-	if _, err := ImageBase(store, "::not a reference::", pull); err == nil {
+	if _, err := ImageBase(t.Context(), store, "::not a reference::", pull); err == nil {
 		t.Error("a reference this build cannot read should be refused")
+	}
+}
+
+// A gateway that is stopping cancels the workspace that is opening, and the download is most of
+// what an opening waits for.
+func TestACancelledStartCancelsTheImagePull(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	pull := func(ctx context.Context, _, _ string, _ func(string, ...any)) error { return ctx.Err() }
+	if _, err := ImageBase(ctx, t.TempDir(), "debian:stable-slim", pull); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the pull ended with %v, want %v", err, context.Canceled)
 	}
 }

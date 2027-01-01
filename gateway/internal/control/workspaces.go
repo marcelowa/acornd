@@ -298,6 +298,16 @@ type Workspaces struct {
 	// resuming is the start of the workspaces that owe an answered request its turn.
 	resuming sync.WaitGroup
 
+	// shutdown is cancelled when the gateway is asked to stop, and every opening is cancelled with
+	// it. opening holds the ones in progress, under mu: they have a sandbox and are not yet in
+	// controls, so Close has to find them here.
+	shutdown context.Context
+	cancel   context.CancelFunc
+	opening  map[string]Workspace
+	openings sync.WaitGroup
+	// openingsWait is how long Close waits for them, a field so a test need not spend it.
+	openingsWait time.Duration
+
 	// engines is the machine's answer for the chooser. It is kept because the probe behind it
 	// does real work (bubblewrap runs a user namespace) and the answer rarely moves — but it
 	// does move while a gateway runs: the microVM engine downloads itself on a workspace's
@@ -316,12 +326,17 @@ type Workspaces struct {
 }
 
 func NewWorkspaces(opts WorkspacesOptions) *Workspaces {
+	shutdown, cancel := context.WithCancel(context.Background())
 	return &Workspaces{
-		opts:     opts,
-		registry: map[string]Workspace{},
-		controls: map[string]*Control{},
-		used:     map[string]time.Time{},
-		starting: map[string]*sync.Mutex{},
+		opts:         opts,
+		registry:     map[string]Workspace{},
+		controls:     map[string]*Control{},
+		used:         map[string]time.Time{},
+		starting:     map[string]*sync.Mutex{},
+		shutdown:     shutdown,
+		cancel:       cancel,
+		opening:      map[string]Workspace{},
+		openingsWait: openingsTimeout,
 	}
 }
 
@@ -338,6 +353,9 @@ func (w *Workspaces) Dir() string {
 // Open loads the registry, seeding the install's own workspace on first run, and starts it so
 // the interface has somewhere to land.
 func (w *Workspaces) Open(ctx context.Context) error {
+	// From the run's context, because a stop can arrive while this is still opening the first
+	// workspace, and nothing calls Close until that returns.
+	w.shutdown, w.cancel = context.WithCancel(ctx)
 	if err := w.loadRegistry(); err != nil {
 		return err
 	}
@@ -378,22 +396,78 @@ func (w *Workspaces) resumeContinuations(ctx context.Context) {
 	}
 }
 
+// openingsTimeout is how long Close waits for cancelled openings to end. A cancelled one is done in
+// seconds, and `acornd stop` kills the gateway after 30: the rest is for stopping what is open.
+const openingsTimeout = 10 * time.Second
+
+// Close stops every workspace, including the ones still opening.
 func (w *Workspaces) Close() {
-	// A workspace still being resumed would register its control after the sweep below.
+	// A workspace that started opening now would register its control after the sweep below.
 	w.mu.Lock()
 	w.closed = true
 	w.mu.Unlock()
-	w.resuming.Wait()
+	w.cancel()
+	w.waitForOpenings()
 	w.mu.Lock()
 	controls := make([]*Control, 0, len(w.controls))
 	for _, control := range w.controls {
 		controls = append(controls, control)
 	}
 	w.controls = map[string]*Control{}
+	stuck := slices.Collect(maps.Values(w.opening))
 	w.mu.Unlock()
+	// An opening that ignored the cancel still owns its control, so only its sandbox is stopped.
+	for _, workspace := range stuck {
+		w.stopSandbox(workspace)
+	}
 	for _, control := range controls {
 		control.Close()
 	}
+}
+
+// waitForOpenings waits for the openings in progress, for no longer than openingsWait.
+func (w *Workspaces) waitForOpenings() {
+	done := make(chan struct{})
+	go func() {
+		w.openings.Wait()
+		w.resuming.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(w.openingsWait):
+		workerpool.Log("a workspace was still opening after %s: stopping its sandbox", w.openingsWait)
+	}
+}
+
+func (w *Workspaces) stopSandbox(workspace Workspace) {
+	manager := w.sandboxManagerFor(workspace)
+	if manager == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sandbox.Timeout)
+	defer cancel()
+	if err := manager.Stop(ctx, workspace.Path); err != nil && !errors.Is(err, sandbox.ErrUnavailable) {
+		workerpool.Log("stopping the sandbox for %s: %v", workspace.Name, err)
+	}
+}
+
+// beginOpening records an opening so that Close can cancel it and wait for it. The returned
+// function ends the record.
+func (w *Workspaces) beginOpening(workspace Workspace) (func(), error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.shutdown.Err() != nil {
+		return nil, errClosed
+	}
+	w.opening[workspace.Name] = workspace
+	w.openings.Add(1)
+	return func() {
+		w.mu.Lock()
+		delete(w.opening, workspace.Name)
+		w.mu.Unlock()
+		w.openings.Done()
+	}, nil
 }
 
 const (
@@ -816,6 +890,8 @@ func (w *Workspaces) Remove(ctx context.Context, name string) error {
 	return w.persist(name)
 }
 
+var errClosed = errors.New("the workspace layer is closed")
+
 // Ensure returns the Control for a workspace, starting its worker if this is the first
 // use. The install's own workspace cannot be missing; any other name must be registered.
 func (w *Workspaces) Ensure(ctx context.Context, name string) (*Control, error) {
@@ -824,7 +900,7 @@ func (w *Workspaces) Ensure(ctx context.Context, name string) (*Control, error) 
 	}
 	workspace, control, starter, known, closed := w.lookup(name)
 	if closed {
-		return nil, errors.New("the workspace layer is closed")
+		return nil, errClosed
 	}
 	if !known {
 		return nil, fmt.Errorf("no workspace %q", name)
@@ -876,6 +952,15 @@ func (w *Workspaces) controlFor(name string) *Control {
 // opening, and a second client asks what it is doing rather than waiting for it: the stage comes
 // from the code that is doing the work.
 func (w *Workspaces) open(ctx context.Context, name string, workspace Workspace) (*Control, error) {
+	done, err := w.beginOpening(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	// Whoever asked may give up, and so may the gateway: either one ends the opening.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(w.shutdown, cancel)()
 	w.setProgress(name, Progress{Status: StatusOpening, Stage: "starting", Since: time.Now()})
 	state := layout.State(w.opts.DataDir, name)
 	control := New(Options{
@@ -905,6 +990,11 @@ func (w *Workspaces) open(ctx context.Context, name string, workspace Workspace)
 		return nil, err
 	}
 	control.Open(ctx)
+	if w.shutdown.Err() != nil {
+		// Whatever it got as far as starting is stopped here, before anything can adopt it.
+		control.Close()
+		return nil, errClosed
+	}
 	// A start is also an install: the microVM engine fetches itself the first time a workspace
 	// asks for it, so the chooser's kept answer is stale from here on.
 	w.refreshEngines()
@@ -1244,11 +1334,13 @@ func (w *Workspaces) setProgress(name string, progress Progress) {
 		progress.Since = time.Now()
 	}
 	w.mu.Lock()
+	// Deferred so that a panic here unwinds: open() takes the same lock on its way out, and would
+	// hang instead of crashing.
+	defer w.mu.Unlock()
 	if w.progress == nil {
 		w.progress = map[string]Progress{}
 	}
 	w.progress[name] = progress
-	w.mu.Unlock()
 }
 
 // stage is what a workspace's start tells the interface as it goes.

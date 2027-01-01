@@ -314,11 +314,11 @@ func TestYoukiPrepareNamesWhatEgressNeeds(t *testing.T) {
 		}
 		return "/usr/bin/" + name, nil
 	}
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: t.TempDir(), Egress: true}); err == nil || !strings.Contains(err.Error(), "apt install passt") {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: t.TempDir(), Egress: true}); err == nil || !strings.Contains(err.Error(), "apt install passt") {
 		t.Fatalf("no pasta: %v, want the package that provides it", err)
 	}
 	// Without egress neither is needed: a sandbox with no network needs no network tools.
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: t.TempDir()}); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: t.TempDir()}); err != nil {
 		t.Fatalf("network off should not need pasta: %v", err)
 	}
 }
@@ -326,7 +326,7 @@ func TestYoukiPrepareNamesWhatEgressNeeds(t *testing.T) {
 func TestYoukiListsItsOwnRecord(t *testing.T) {
 	driver, runner := testYouki(t, t.TempDir())
 	workspace := t.TempDir()
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace}); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}); err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
 	instances, err := driver.List(context.Background())
@@ -363,7 +363,7 @@ func TestYoukiListsItsOwnRecord(t *testing.T) {
 func TestYoukiRemoveKeepsTheWorkspace(t *testing.T) {
 	driver, _ := testYouki(t, t.TempDir())
 	workspace := t.TempDir()
-	config, err := driver.writeConfig(sandbox.Policy{Workspace: workspace})
+	config, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestYoukiCreateCreatesThenStarts(t *testing.T) {
 func TestYoukiStartAdoptsARunningContainer(t *testing.T) {
 	driver, runner := testYouki(t, t.TempDir())
 	workspace := t.TempDir()
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace}); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}); err != nil {
 		t.Fatal(err)
 	}
 	runner.state = "running"
@@ -950,7 +950,7 @@ func TestYoukiStartClearsAStaleLeafCgroup(t *testing.T) {
 	workspace := t.TempDir()
 	driver.cgroupParent = "/acornd.slice"
 	name := sandbox.Name(workspace)
-	if _, err := driver.writeConfig(sandbox.Policy{Workspace: workspace}); err != nil {
+	if _, err := driver.writeConfig(t.Context(), sandbox.Policy{Workspace: workspace}); err != nil {
 		t.Fatal(err)
 	}
 	config, err := driver.readConfig(name)

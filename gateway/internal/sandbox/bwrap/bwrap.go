@@ -51,9 +51,10 @@ type Bwrap struct {
 	devices sandbox.HostDevices
 	// overlay answers whether this machine can mount an overlay root inside a user namespace.
 	// It is a field so a test can answer without one, and it is asked once per driver.
-	overlay     func(string) bool
-	overlayOnce sync.Once
-	overlayOK   bool
+	overlay      func(context.Context, string) bool
+	overlayMu    sync.Mutex
+	overlayKnown bool
+	overlayOK    bool
 }
 
 // bwrapVersion is the bubblewrap release acornd pins and tests. Upstream publishes no release
@@ -95,23 +96,30 @@ func NewBwrap(dataDir string) *Bwrap {
 // overlayEnabled is the probe's answer, taken once: the kernel, the filesystem, and the installed
 // bubblewrap either can mount an overlay inside a user namespace or they cannot, and the answer
 // does not change under a running gateway.
-func (b *Bwrap) overlayEnabled(image string) bool {
+func (b *Bwrap) overlayEnabled(ctx context.Context, image string) bool {
 	if b.overlay == nil {
 		return false
 	}
-	b.overlayOnce.Do(func() { b.overlayOK = b.overlay(image) })
-	return b.overlayOK
+	b.overlayMu.Lock()
+	defer b.overlayMu.Unlock()
+	if b.overlayKnown {
+		return b.overlayOK
+	}
+	ok := b.overlay(ctx, image)
+	// A probe that was cancelled says nothing about this machine, so it is not the answer to keep.
+	b.overlayOK, b.overlayKnown = ok, ctx.Err() == nil
+	return ok
 }
 
 // overlaySupported mounts a throwaway overlay with the installed bubblewrap, exactly the shape a
 // workspace's root would have. Reading /proc/filesystems would say overlayfs exists; only a mount
 // inside the user namespace says this machine can use it. A failure is the copy fallback, not a
 // broken sandbox.
-func (b *Bwrap) overlaySupported(image string) bool {
+func (b *Bwrap) overlaySupported(ctx context.Context, image string) bool {
 	if err := os.MkdirAll(b.StateDir(), 0o700); err != nil {
 		return false
 	}
-	base, err := sandbox.ImageBase(b.StateDir(), image, b.pull)
+	base, err := sandbox.ImageBase(ctx, b.StateDir(), image, b.pull)
 	if err != nil {
 		return false
 	}
@@ -127,7 +135,7 @@ func (b *Bwrap) overlaySupported(image string) bool {
 			return false
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, err = b.run(ctx, "--unshare-all", "--overlay-src", base, "--overlay", upper, work, "/", "--", "/bin/true")
 	return err == nil
@@ -383,8 +391,8 @@ func (b *Bwrap) Create(ctx context.Context, policy sandbox.Policy, dir string) e
 // recreating anything. Produce calls it for an existing sandbox so an upgrade that changes
 // a baked setting (the device grant, the user namespace) is written into the next start;
 // the running guest keeps the shape it booted with.
-func (b *Bwrap) Prepare(_ context.Context, policy sandbox.Policy, dir string) error {
-	_, err := b.writeConfig(policy, dir)
+func (b *Bwrap) Prepare(ctx context.Context, policy sandbox.Policy, dir string) error {
+	_, err := b.writeConfig(ctx, policy, dir)
 	return err
 }
 
@@ -486,7 +494,7 @@ func (b *Bwrap) network(policy sandbox.Policy) (sandbox.SandboxNetwork, string, 
 	return network, resolvConf, nil
 }
 
-func (b *Bwrap) writeConfig(policy sandbox.Policy, _ string) (bwrapConfig, error) {
+func (b *Bwrap) writeConfig(ctx context.Context, policy sandbox.Policy, _ string) (bwrapConfig, error) {
 	if err := b.validatePolicy(policy); err != nil {
 		return bwrapConfig{}, err
 	}
@@ -499,7 +507,7 @@ func (b *Bwrap) writeConfig(policy sandbox.Policy, _ string) (bwrapConfig, error
 		return bwrapConfig{}, err
 	}
 	name := sandbox.Name(policy.Workspace)
-	root, err := sandbox.WorkspaceRoot(policy, b.StateDir(), name, image, b.pull, b.overlayEnabled(image))
+	root, err := sandbox.WorkspaceRoot(ctx, policy, b.StateDir(), name, image, b.pull, b.overlayEnabled(ctx, image))
 	if err != nil {
 		return bwrapConfig{}, err
 	}
