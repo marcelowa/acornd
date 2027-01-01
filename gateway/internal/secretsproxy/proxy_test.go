@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -1409,5 +1410,184 @@ func TestThePinRefusesWhatItCannotUse(t *testing.T) {
 	}
 	if _, err := p.out.dialPinned(context.Background(), "tcp", "no-port-here", fakeHost); err == nil {
 		t.Fatal("an address without a port cannot be pinned")
+	}
+}
+
+// The proxy dials from the machine, so it refuses what the sandbox's routes refuse. Refused before
+// the connection is tried, so nothing here needs a network.
+func TestTheProxyDoesNotReachWhatTheSandboxMayNot(t *testing.T) {
+	private := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	for _, one := range []struct {
+		address string
+		refused []netip.Prefix
+		want    bool
+	}{
+		{"127.0.0.1:22", nil, true},
+		{"127.0.1.1:22", nil, true},
+		{"[::1]:22", nil, true},
+		{"[::ffff:127.0.0.1]:22", nil, true},
+		{"0.0.0.0:22", nil, true},
+		{"10.1.2.3:80", private, true},
+		{"[::ffff:10.1.2.3]:80", private, true},
+		{"10.1.2.3:80", nil, false},
+		{"198.51.100.10:443", private, false},
+		// IPv6 forms that carry an IPv4 address to a translator.
+		{"[64:ff9b::a01:203]:80", private, true},
+		{"[64:ff9b::7f00:1]:80", nil, true},
+		{"[2002:a01:203::1]:80", private, true},
+		{"[64:ff9b::c633:640a]:80", private, false},
+	} {
+		err := refuseAddresses(one.refused)("tcp", one.address, nil)
+		if (err != nil) != one.want {
+			t.Errorf("%s with %v: %v", one.address, one.refused, err)
+		}
+	}
+}
+
+// Without a secret for the host there is nothing the token guards: Chromium drops the password in
+// HTTPS_PROXY. And the machine's own services stay out of reach, tunnelled or plain.
+func TestAHostWithNoSecretNeedsNoTokenAndTheMachineStaysRefused(t *testing.T) {
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("the machine's own service"))
+	}))
+	t.Cleanup(local.Close)
+	p, err := New(t.TempDir(), Config{Grants: []Grant{{Name: "K", Value: "v", Placeholder: "$K", Hosts: []string{fakeHost}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = p.Serve(ctx) }()
+
+	ask := func(request string) string {
+		conn, err := net.Dial("tcp", p.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_, _ = io.WriteString(conn, request)
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			return err.Error()
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return response.Status + " " + string(body)
+	}
+	host := local.Listener.Addr().String()
+	for _, request := range []string{
+		"GET " + local.URL + "/ HTTP/1.1\r\nHost: " + host + "\r\n\r\n",
+		"CONNECT " + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n",
+	} {
+		got := ask(request)
+		if strings.HasPrefix(got, "407") || strings.HasPrefix(got, "200") || strings.Contains(got, "own service") {
+			t.Errorf("%q answered %q", request, got)
+		}
+	}
+	got := ask("CONNECT " + fakeHost + ":443 HTTP/1.1\r\nHost: " + fakeHost + ":443\r\n\r\n")
+	if !strings.HasPrefix(got, "407") {
+		t.Errorf("a secret's host without the token answered %q", got)
+	}
+}
+
+// Only CONNECT and plain http reach the handler without interception. An https URL sent that way
+// would be opened by the proxy itself, with the value filled in and no token asked.
+func TestAnHTTPSURLWithoutCONNECTIsRefused(t *testing.T) {
+	o := newOrigin(t)
+	h := newHarness(t, o, Grant{Name: "K", Value: theValue, Placeholder: thePlaceholder, Hosts: []string{fakeHost}, Headers: true})
+	conn, err := net.Dial("tcp", h.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = fmt.Fprintf(conn, "GET https://%s/ HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n",
+		fakeHost, fakeHost, thePlaceholder)
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != http.StatusBadRequest || o.hits.Load() != 0 || strings.Contains(string(body), theValue) {
+		t.Fatalf("answer = %s %q, origin hits %d", response.Status, body, o.hits.Load())
+	}
+}
+
+// The token check and the substitution read one list: a secret added while a body is still
+// arriving is not filled into a request that showed no token.
+func TestASecretAddedMidRequestIsNotFilledInWithoutAToken(t *testing.T) {
+	received := make(chan string, 1)
+	origin := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		received <- string(body)
+	}))
+	t.Cleanup(origin.Close)
+	reading := make(chan struct{})
+	p, err := New(t.TempDir(), Config{
+		Grants: []Grant{{Name: "OTHER", Value: "other", Placeholder: "$OTHER", Hosts: []string{"other.example"}}},
+		Lookup: func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP(testPublicIP)}, nil },
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, origin.Listener.Addr().String())
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	// The server answers 100-continue when the handler first reads the body, after its checks.
+	go func() { _ = p.Serve(ctx) }()
+	conn, err := net.Dial("tcp", p.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	body := "code=" + thePlaceholder
+	_, _ = fmt.Fprintf(conn, "POST http://%s/ HTTP/1.1\r\nHost: %s\r\nExpect: 100-continue\r\nContent-Length: %d\r\n\r\n",
+		fakeHost, fakeHost, len(body))
+	reader := bufio.NewReader(conn)
+	go func() {
+		line, _ := reader.ReadString('\n')
+		if strings.Contains(line, "100 Continue") {
+			_, _ = reader.ReadString('\n')
+		}
+		close(reading)
+	}()
+	<-reading
+	p.Add(Grant{ID: "1", SingleUse: true, Name: "OTP", Value: theValue, Placeholder: thePlaceholder, Hosts: []string{fakeHost}, Body: true})
+	_, _ = io.WriteString(conn, body)
+	select {
+	case got := <-received:
+		if strings.Contains(got, theValue) {
+			t.Fatalf("the value was filled in without a token: %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never reached the origin")
+	}
+}
+
+// The key in ca.pem was once copied into sandboxes, so it is replaced, not kept.
+func TestAnExposedCAIsReplacedAndDeleted(t *testing.T) {
+	dir := t.TempDir()
+	old, err := generateCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(path, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreateCA(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the old key is still there: %v", err)
+	}
+	current, err := os.ReadFile(CAPath(dir))
+	if err != nil || bytes.Equal(current, old) {
+		t.Errorf("no new CA: %v", err)
 	}
 }

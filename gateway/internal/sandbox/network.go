@@ -12,13 +12,25 @@ type SandboxSecretProxy struct {
 	// repeated here because the worker tells node about it.
 	BundleFile string `json:"bundleFile"`
 	Bundle     string `json:"bundle"`
-	Port       int    `json:"port"`
+	// CertFile is the proxy's certificate alone, on the machine, and CertSum says which one a
+	// sandbox booted with: another one, or none recorded, restarts it.
+	CertFile string `json:"certFile,omitempty"`
+	CertSum  string `json:"certSum,omitempty"`
+	Port     int    `json:"port"`
 }
 
 // GuestCABundle is the path every Debian-family image reads its roots from, and Alpine ships it
 // too. The workspace's bundle is bound over it: a client reads one file and finds the image's own
 // roots and this install's CA, which is what keeps every other TLS connection working.
 const GuestCABundle = "/etc/ssl/certs/ca-certificates.crt"
+
+// Where a sandbox with a root of its own finds the proxy's certificate and the bundle to start
+// from. The supervisor writes GuestCABundle from them as a real file: a bind on that path makes
+// update-ca-certificates, and so installing ca-certificates, fail.
+const (
+	GuestCACert = "/usr/local/share/ca-certificates/acornd-proxy.crt"
+	GuestCASeed = "/usr/local/share/acornd/ca-bundle.pem"
+)
 
 // NoForwarding is pasta's word for a port it does not carry. A workspace with no proxy forwards
 // nothing, which is the shape every workspace had before the proxy existed.

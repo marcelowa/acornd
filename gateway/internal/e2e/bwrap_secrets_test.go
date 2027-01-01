@@ -256,16 +256,8 @@ func TestABwrapWorkspaceSpendsAOneTimeValueOnce(t *testing.T) {
 	request.Tools[0].Args["hosts"] = []string{"httpbin.org"}
 	request.Tools[0].Args["placeholder"] = placeholder
 	use := `curl -sS --max-time 30 -H "Authorization: Bearer ` + placeholder + `" https://httpbin.org/headers | tr -d '\n'`
+	// No stored secret: the proxy runs for every workspace with its network on (issue #211).
 	s := start(t,
-		withSetup(func(t *testing.T, s *system) {
-			// A stored secret is what gives the workspace a running proxy.
-			writeVault(t, s.DataDir, []map[string]any{{
-				"name": "E2E_TOKEN", "description": "a stored token", "scope": "global",
-				"value": "e2e-stored-value", "hosts": []string{"example.com"},
-				"substitution": map[string]bool{"headers": true},
-				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
-			}})
-		}),
 		withScript(request, scriptRule{
 			Match: "the one-time value ONE_TIME_CODE is active",
 			Tools: []scriptTool{{Name: "bash", Args: map[string]any{
@@ -303,7 +295,41 @@ func TestABwrapWorkspaceSpendsAOneTimeValueOnce(t *testing.T) {
 	if len(listed.Own) != 0 {
 		t.Errorf("a one-time value was stored: %+v", listed.Own)
 	}
-	if payload, err := os.ReadFile(filepath.Join(s.DataDir, "secrets.json")); err != nil || strings.Contains(string(payload), value) {
+	payload, err := os.ReadFile(filepath.Join(s.DataDir, "secrets.json"))
+	if (err != nil && !os.IsNotExist(err)) || strings.Contains(string(payload), value) {
 		t.Errorf("vault after a one-time answer holds the value or is unreadable: %v", err)
+	}
+}
+
+// What the proxy running for every workspace must not cost one with no secrets: installing
+// certificates still works, the CA's key stays on the machine, and the proxy reaches neither the
+// machine nor a private network the sandbox is refused.
+func TestABwrapWorkspaceWithNoSecretsIsNotHarmedByItsProxy(t *testing.T) {
+	t.Parallel()
+	bwrapEngine(t)
+	s := start(t, withScript(scriptRule{
+		Match: "check the sandbox",
+		Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+			"command": `(` + aptGet + ` update -qq || true; ` + aptGet + ` install -y -qq --no-install-recommends ca-certificates curl) >/tmp/apt.log 2>&1; ` +
+				`echo "apt=$?"; update-ca-certificates >/tmp/ca.log 2>&1; echo "update=$?"; ` +
+				`grep -c 'PRIVATE KEY' /etc/ssl/certs/ca-certificates.crt /usr/local/share/acornd/ca-bundle.pem /usr/local/share/ca-certificates/acornd-proxy.crt; ` +
+				`curl -sS -o /dev/null --max-time 30 -w 'public=%{http_code}\n' https://example.com; ` +
+				`curl -sS --max-time 10 --noproxy '' -x "$HTTP_PROXY" -w ' loopback=%{http_code}\n' http://127.0.0.2:22/; ` +
+				`curl -sS --max-time 10 -x "$HTTP_PROXY" -w ' private=%{http_code}\n' http://10.255.255.1/`,
+		}}},
+		Reply: "checked",
+	}))
+	c := s.client()
+	root := c.waitForConversation("personal")
+	c.prompt("personal", root, "check the sandbox")
+	output := c.waitForText("personal", root, "checked").lastToolResult()
+	for _, want := range []string{
+		"apt=0", "update=0", "public=200",
+		"ca-certificates.crt:0", "ca-bundle.pem:0", "acornd-proxy.crt:0",
+		"does not connect there", "private network this workspace may not reach",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in %q", want, output)
+		}
 	}
 }

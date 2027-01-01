@@ -175,7 +175,7 @@ func TestYoukiSpecIsTheSandboxThePolicyDescribes(t *testing.T) {
 	config.DeviceNodes = []ociDevice{{Path: "/dev/net/tun", Type: "c", Major: 10, Minor: 200}}
 	config.SecretProxy = &sandbox.SandboxSecretProxy{
 		URL: "http://acornd:token@127.0.0.1:41234", BundleFile: "/state/ws/ca-bundle.pem",
-		Bundle: sandbox.GuestCABundle, Port: 41234,
+		Bundle: sandbox.GuestCABundle, CertFile: "/state/ws/proxy-ca.crt", Port: 41234,
 	}
 	spec := mustYoukiSpec(t, config)
 
@@ -226,7 +226,8 @@ func TestYoukiSpecIsTheSandboxThePolicyDescribes(t *testing.T) {
 		{config.GuestRun, config.Run, []string{"rw"}, "the supervisor's socket folder on both sides"},
 		{"/etc/resolv.conf", config.ResolvConf, []string{"ro"}, "a resolver the sandbox can reach"},
 		{sandbox.GuestSupervisor, config.Supervisor, []string{"ro"}, "this binary, bound in"},
-		{sandbox.GuestCABundle, config.SecretProxy.BundleFile, []string{"ro"}, "the trust bundle, read-only"},
+		{sandbox.GuestCACert, config.SecretProxy.CertFile, []string{"ro"}, "the proxy's certificate, read-only"},
+		{sandbox.GuestCASeed, config.SecretProxy.BundleFile, []string{"ro"}, "the bundle to start from"},
 		{"/dev/net/tun", "/dev/net/tun", []string{"rw"}, "the device grant, after the /dev tmpfs"},
 	} {
 		mount, ok := youkiMountAt(spec, one.destination)

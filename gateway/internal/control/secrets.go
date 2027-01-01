@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -18,6 +20,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/marcelowa/acornd/gateway/internal/netns"
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
 	"github.com/marcelowa/acornd/gateway/internal/secretsproxy"
@@ -237,8 +240,9 @@ func appliedFingerprint(delivered []sandbox.Secret) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// startSecretsProxy makes sure this workspace has a proxy for its secrets, and answers nil when it
-// has none to serve: an engine that substitutes nothing, or a vault that resolved to nothing. A
+// startSecretsProxy makes sure this workspace has a proxy, and answers nil when it has no use for
+// one: an engine that substitutes nothing, or a network that is off. A workspace with no secrets
+// has one too, so a one-time value works on first use without a restart. A
 // proxy that is already listening is given the new grants instead of a second listener, which is
 // what makes a rotation live rather than a restart.
 func (c *Control) startSecretsProxy(delivery sandbox.Delivery, delivered []sandbox.Secret) (*secretsproxy.Proxy, error) {
@@ -256,8 +260,8 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	c.mu.Lock()
 	running := c.proxy
 	c.mu.Unlock()
-	// A live one-time value keeps the listener up even when no stored secret is left.
-	if delivery != sandbox.DeliverySubstitute || (len(delivered) == 0 && !c.hasOneTimeGrants()) {
+	policy := c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome)
+	if delivery != sandbox.DeliverySubstitute || !policy.Egress {
 		if running != nil {
 			c.stopSecretsProxy()
 			return nil, true, nil
@@ -271,10 +275,19 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 	grants := grantsForActive(delivered, c.activeSubstitutes())
 	dir := filepath.Join(c.opts.DataDir, "proxy")
 	name := c.opts.Workspace.Name
+	var refused []netip.Prefix
+	if !policy.PrivateEgress {
+		addresses, err := net.InterfaceAddrs()
+		if err != nil {
+			return nil, false, fmt.Errorf("reading the machine's networks: %w", err)
+		}
+		refused = append(netns.Refused(), ipv6Networks(addresses)...)
+	}
 	proxy, err := secretsproxy.New(dir, secretsproxy.Config{
-		Grants: grants,
-		Used:   c.oneTimeUsed,
-		Addr:   fmt.Sprintf("127.0.0.1:%d", proxyPort(c.opts.Workspace.Path)),
+		Refused: refused,
+		Grants:  grants,
+		Used:    c.oneTimeUsed,
+		Addr:    fmt.Sprintf("127.0.0.1:%d", proxyPort(c.opts.Workspace.Path)),
 		Logf: func(format string, args ...any) {
 			workerpool.Log("secrets %s: "+format, append([]any{name}, args...)...)
 		},
@@ -296,6 +309,24 @@ func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sand
 		c.forgetSecretsProxy(proxy)
 	}()
 	return proxy, true, nil
+}
+
+// ipv6Networks is the machine's own public IPv6 networks. Its LAN neighbours have addresses there
+// that no private range names, and a sandbox's own network, IPv4 only, never reaches them.
+func ipv6Networks(addresses []net.Addr) []netip.Prefix {
+	var networks []netip.Prefix
+	for _, address := range addresses {
+		prefix, err := netip.ParsePrefix(address.String())
+		// A prefix shorter than a site's is a tunnel's routing, not a network the machine is on.
+		if err != nil || !prefix.Addr().Is6() || !prefix.Addr().IsGlobalUnicast() ||
+			prefix.Addr().IsPrivate() || prefix.Bits() < 48 {
+			continue
+		}
+		if network := prefix.Masked(); !slices.Contains(networks, network) {
+			networks = append(networks, network)
+		}
+	}
+	return networks
 }
 
 // stopSecretsProxy closes the listener and drops it, so a removed grant cannot stay usable through

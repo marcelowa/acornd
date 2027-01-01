@@ -826,7 +826,7 @@ func TestYoukiRecordCarriesTheSecretsProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca := filepath.Join(t.TempDir(), "ca.pem")
-	const certificate = "-----BEGIN CERTIFICATE-----\nthe install's CA\n-----END CERTIFICATE-----\n"
+	const certificate = "-----BEGIN CERTIFICATE-----\ndGhlIENB\n-----END CERTIFICATE-----\n"
 	if err := os.WriteFile(ca, []byte(certificate), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +859,7 @@ func TestYoukiRecordCarriesTheSecretsProxy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the trust bundle: %v", err)
 	}
-	if !strings.Contains(string(raw), "the install's CA") {
+	if !strings.Contains(string(raw), "dGhlIENB") {
 		t.Errorf("the bundle does not carry the install's CA:\n%s", raw)
 	}
 }
@@ -874,7 +874,7 @@ func TestYoukiRestartsOnlyWhenTheProxyForwardChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, []byte("-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
+	if err := os.WriteFile(ca, []byte("-----BEGIN CERTIFICATE-----\ndGhlIENB\n-----END CERTIFICATE-----\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	policy := func(port int) sandbox.Policy {

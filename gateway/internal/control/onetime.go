@@ -16,8 +16,8 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/workerpool"
 )
 
-const noProxyForOneTime = "One-time values need a workspace that already has a running secrets proxy. " +
-	"Add a stored secret first, or ask for a stored secret."
+const noProxyForOneTime = "One-time values need this workspace's secrets proxy, which is not running. " +
+	"It runs only while the workspace's network is on; check its secrets status, or ask for a stored secret."
 
 const proxyGoneForOneTime = "The workspace no longer has a running secrets proxy, so the one-time value " +
 	"was not applied. The request is still waiting; cancel it or try again."
@@ -121,8 +121,7 @@ func (c *Control) AnswerOneTime(prompt SecretPrompt, answer OneTimeAnswer) (OneT
 }
 
 // oneTimeRefusal is why this workspace cannot deliver a one-time value right now, or "". Only a
-// proxy this process runs can spend a value once, and it must already be there: a new one would
-// need a new sandbox.
+// proxy this process runs can spend a value once.
 func (c *Control) oneTimeRefusal(noProxy string) string {
 	manager := c.sandboxManager()
 	if manager == nil || manager.SecretDelivery() != sandbox.DeliverySubstitute {
@@ -130,7 +129,7 @@ func (c *Control) oneTimeRefusal(noProxy string) string {
 	}
 	if !manager.SecretProxyInControl() {
 		return "One-time values are not supported on microsandbox. Ask for a stored secret, " +
-			"or use a bwrap or youki workspace with a running secrets proxy."
+			"or use a bwrap or youki workspace with its network on."
 	}
 	c.mu.RLock()
 	running := c.proxy != nil
@@ -275,12 +274,6 @@ func (c *Control) setProxyGrants(proxy *secretsproxy.Proxy, delivered []sandbox.
 		grants = append(grants, live.grant)
 	}
 	proxy.SetGrants(grants)
-}
-
-func (c *Control) hasOneTimeGrants() bool {
-	c.oneTime.mu.Lock()
-	defer c.oneTime.mu.Unlock()
-	return len(c.oneTime.grants) > 0
 }
 
 // oneTimeValues is the live and ended values, for redaction only.

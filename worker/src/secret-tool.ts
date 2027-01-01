@@ -249,7 +249,7 @@ export function createSecrets(write: (frame: Frame) => void): Secrets {
 				defineTool({
 					name: "secret",
 					description:
-						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it on a card; the request is queued until the user answers, so this call returns once it is queued and the turn ends, continuing automatically in a later message when they do. Set one_time to ask for a value that is never stored: used once, only available on a workspace that already has a running secrets proxy, and given as a literal placeholder in that later message, never here. Use remove with the name to ask the user to delete a stored secret; nothing is deleted until they confirm on a card, and the request is queued like any other. Never ask the user to paste a secret as text.",
+						"List the secrets this workspace may use, or ask the user to set one. A value is never in this conversation: use request and the user enters it on a card; the request is queued until the user answers, so this call returns once it is queued and the turn ends, continuing automatically in a later message when they do. Set one_time to ask for a value that is never stored: used once, only available on a bwrap or youki workspace with its network on, and given as a literal placeholder in that later message, never here. Use remove with the name to ask the user to delete a stored secret; nothing is deleted until they confirm on a card, and the request is queued like any other. Never ask the user to paste a secret as text.",
 					parameters: obj({
 						action: oneOf(["list", "request", "remove"]),
 						one_time: opt(

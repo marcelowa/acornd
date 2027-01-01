@@ -2,6 +2,7 @@ package netns
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,14 @@ func TestConfigureLeavesAGrantedNamespaceAlone(t *testing.T) {
 	}
 	if len(r.calls) != 4 {
 		t.Fatalf("a granted namespace should get no refused ranges, got %v", r.calls)
+	}
+}
+
+// Cloud platform services that sit on public addresses.
+func TestCloudServiceAddressesAreRefused(t *testing.T) {
+	for _, address := range []string{"168.63.129.16/32", "192.0.0.192/32"} {
+		if !slices.Contains(refusedRanges, address) {
+			t.Errorf("%s is reachable", address)
+		}
 	}
 }

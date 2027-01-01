@@ -388,7 +388,8 @@ the person needed to read and blocked the message box.
 **Built after that:** one-time delivery. The answer adds a single-use grant to the running proxy,
 in memory only. It is tied to the run that receives the continuation and dropped unused when that
 run ends, so an unused value does not stay usable by later commands. The card's record moves from
-`active` to `used` or `unused`.
+`active` to `used` or `unused`. Since 2027-01-01 the proxy runs with or without stored secrets
+(ADR 0031), so a one-time value needs only a bwrap or youki workspace with its network on.
 
 ## Amendment — 2027-01-01: removal needs a person, and cleanup
 
