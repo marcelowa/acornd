@@ -254,9 +254,6 @@ export function CompactSessions({
 									const selected = realMode
 										? real.selectedConversationId === id
 										: selectedId === id;
-									const child = realMode
-										? realItem?.root === false
-										: previewItem?.child === true;
 									const tone = realMode
 										? realItem?.running === true
 											? runState(true, realItem.updatedAt, new Date()) ===
@@ -280,7 +277,7 @@ export function CompactSessions({
 										>
 											<button
 												type="button"
-												className={`msrow${selected ? " sel" : ""}${child ? " child" : ""}`}
+												className={`msrow${selected ? " sel" : ""}`}
 												onClick={() => {
 													void commands.run("session.select", {
 														conversationId: id,

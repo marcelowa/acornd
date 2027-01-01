@@ -416,7 +416,7 @@ export function WideShell({
 															{renaming !== null &&
 															renaming.id === conversation.id ? (
 																<div
-																	className={`srow srow-edit${conversation.id === real.selectedConversationId ? " sel" : ""}${conversation.root ? "" : " child"}`}
+																	className={`srow srow-edit${conversation.id === real.selectedConversationId ? " sel" : ""}`}
 																	data-testid={`conversation-${conversation.id}`}
 																>
 																	<input
@@ -506,7 +506,7 @@ export function WideShell({
 																<>
 																	<button
 																		type="button"
-																		className={`srow${conversation.id === real.selectedConversationId ? " sel" : ""}${conversation.root ? "" : " child"}`}
+																		className={`srow${conversation.id === real.selectedConversationId ? " sel" : ""}`}
 																		onClick={() =>
 																			void commands.run(
 																				"session.select",
@@ -614,7 +614,7 @@ export function WideShell({
 										<button
 											type="button"
 											key={session.id}
-											className={`srow${session.id === selectedId ? " sel" : ""}${session.child ? " child" : ""}`}
+											className={`srow${session.id === selectedId ? " sel" : ""}`}
 											onClick={() =>
 												void commands.run("session.select", {
 													conversationId: session.id,

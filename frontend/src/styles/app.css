@@ -285,17 +285,6 @@ html.preview .titlebar .lights {
 	align-items: center;
 	gap: 6px;
 }
-.srow.child {
-	margin-left: 18px;
-	width: calc(100% - 18px);
-	border-left: var(--hairline) solid var(--line-soft);
-	border-radius: 0 6px 6px 0;
-}
-.srow.child .t {
-	font-size: 13px;
-	color: var(--fg-dim);
-	font-weight: 400;
-}
 .dot {
 	width: 7px;
 	height: 7px;
@@ -4848,10 +4837,6 @@ button.chip:hover {
 .compact .msrow-wrap.sel .msrow {
 	background: var(--accent-soft);
 	box-shadow: inset 3px 0 0 var(--accent);
-}
-.compact .msrow.child {
-	margin-left: 18px;
-	min-height: 50px;
 }
 .compact .msrow .st {
 	flex: 1;
