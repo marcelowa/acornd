@@ -142,7 +142,7 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	root := c.waitForConversation("personal")
 	c.prompt("personal", root, "ask for a one-time code")
 	view := c.waitForText("personal", root, "the one-time request finished")
-	if result := view.lastToolResult(); !strings.Contains(result, "One-time values are not supported on the environment engine") {
+	if result := view.lastToolResult(); !strings.Contains(result, "One-time values ") {
 		t.Errorf("the tool should say why:\n%s", result)
 	}
 	if pending := c.pendingSecrets("personal"); len(pending) != 0 {

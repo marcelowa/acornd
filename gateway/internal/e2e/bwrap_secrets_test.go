@@ -243,3 +243,67 @@ func TestABwrapWorkspaceKeepsActivePlaceholderUntilRestart(t *testing.T) {
 		t.Fatalf("the proxy should substitute the new placeholder with the value, got %q", shownOutput)
 	}
 }
+
+// A one-time value reaches an API once: the guest only ever sees the placeholder the
+// continuation names, the vault is never written, and a second use is refused.
+func TestABwrapWorkspaceSpendsAOneTimeValueOnce(t *testing.T) {
+	t.Parallel()
+	bwrapEngine(t)
+	const value = "e2e-one-time-value"
+	const placeholder = "987654321"
+	request := secretAsk("ask for a one-time code", "ONE_TIME_CODE")
+	request.Tools[0].Args["one_time"] = true
+	request.Tools[0].Args["hosts"] = []string{"httpbin.org"}
+	request.Tools[0].Args["placeholder"] = placeholder
+	use := `curl -sS --max-time 30 -H "Authorization: Bearer ` + placeholder + `" https://httpbin.org/headers | tr -d '\n'`
+	s := start(t,
+		withSetup(func(t *testing.T, s *system) {
+			// A stored secret is what gives the workspace a running proxy.
+			writeVault(t, s.DataDir, []map[string]any{{
+				"name": "E2E_TOKEN", "description": "a stored token", "scope": "global",
+				"value": "e2e-stored-value", "hosts": []string{"example.com"},
+				"substitution": map[string]bool{"headers": true},
+				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
+			}})
+		}),
+		withScript(request, scriptRule{
+			Match: "the one-time value ONE_TIME_CODE is active",
+			Tools: []scriptTool{{Name: "bash", Args: map[string]any{
+				"command": `(command -v curl >/dev/null 2>&1 || (` +
+					`if ! ((` + aptGet + ` -o Acquire::http::Proxy="DIRECT" update -qq || true) && ` +
+					aptGet + ` -o Acquire::http::Proxy="DIRECT" install -y -qq --no-install-recommends curl) >/tmp/apt.log 2>&1; then command -v curl >/dev/null 2>&1 || cat /tmp/apt.log; fi)); ` +
+					`printf 'first:'; ` + use + `; printf ' second:'; ` + use,
+			}}},
+			Reply: "the one-time request ran",
+		}),
+	)
+	c := s.client()
+	root := c.waitForConversation("personal")
+	c.prompt("personal", root, "ask for a one-time code")
+	c.waitForText("personal", root, "Queued the one-time request for ONE_TIME_CODE")
+	c.waitIdle("personal", root, 30*time.Second)
+	pending := c.pendingSecrets("personal")
+	if len(pending) != 1 {
+		t.Fatalf("pending = %+v", pending)
+	}
+	status, body := c.do(http.MethodPost, secretAnswerPath(root, pending[0].RequestID), map[string]any{"value": value})
+	if status != http.StatusOK || strings.Contains(string(body), value) {
+		t.Fatalf("answer = %d %s", status, body)
+	}
+	output := c.waitForText("personal", root, "the one-time request ran").lastToolResult()
+	first, second, found := strings.Cut(output, " second:")
+	if !found || !strings.Contains(first, value) {
+		t.Fatalf("the upstream should have received the value once, got %q", output)
+	}
+	if strings.Contains(second, value) || !strings.Contains(second, "ONE_TIME_CODE was already used") {
+		t.Errorf("a second use should be refused, got %q", second)
+	}
+	var listed vaultWorkspace
+	c.get("/api/workspaces/personal/secrets", &listed)
+	if len(listed.Own) != 0 {
+		t.Errorf("a one-time value was stored: %+v", listed.Own)
+	}
+	if payload, err := os.ReadFile(filepath.Join(s.DataDir, "secrets.json")); err != nil || strings.Contains(string(payload), value) {
+		t.Errorf("vault after a one-time answer holds the value or is unreadable: %v", err)
+	}
+}
