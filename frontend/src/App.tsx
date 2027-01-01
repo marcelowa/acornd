@@ -172,7 +172,7 @@ function viewForRoute(target: RouteTarget): string {
 function sameTarget(left: RouteTarget, right: RouteTarget): boolean {
 	if (left.kind !== right.kind) return false;
 	if (left.kind === "settings" && right.kind === "settings") {
-		return (left.pane ?? "") === (right.pane ?? "");
+		return (left.pane ?? "") === (right.pane ?? "") && left.provider === right.provider;
 	}
 	if (left.kind === "update" && right.kind === "update") {
 		return (left.tag ?? "") === (right.tag ?? "");

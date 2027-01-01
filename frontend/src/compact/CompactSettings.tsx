@@ -3,6 +3,7 @@ import { errorSentence } from "../bridge";
 import type { ProviderInfo } from "../bridge";
 import { ProviderLoginDialog } from "../components/ProviderLoginDialog";
 import type { ThemeChoice } from "../preferences";
+import { CompactModels } from "./CompactModels";
 import { RealAccountPane } from "../settings/RealAccountPane";
 import { RealDevicesPane } from "../settings/RealDevicesPane";
 import { RealPeoplePane } from "../settings/RealPeoplePane";
@@ -16,12 +17,13 @@ import {
 	preloadPane,
 	settingsKeys,
 	type CountsResource,
+	type ProviderBase,
 	type SettingsPaneId,
 } from "../settings/loaders";
 import { useSettingsCache, useSettingsResource } from "../settings/settingsCache";
 import { captureScrollState, restoreScrollState, type ScrollState } from "../lib/scrollMemory";
 import { useProviderSettings } from "../useProviderSettings";
-import { RealDefaultsPane, RealModelsPane } from "../views/Settings";
+import { RealDefaultsPane } from "../views/Settings";
 
 export type CompactSettingsPane = SettingsPaneId;
 
@@ -145,6 +147,9 @@ export function CompactSettingsList({
 
 export function CompactSettingsPane({
 	pane,
+	providerId,
+	onOpenProvider,
+	headerSlot,
 	gatewayId,
 	workspace,
 	themeChoice,
@@ -153,6 +158,9 @@ export function CompactSettingsPane({
 	onCount,
 }: {
 	pane: CompactSettingsPane;
+	providerId: string | undefined;
+	onOpenProvider: (providerId: string) => void;
+	headerSlot: HTMLElement | null;
 	gatewayId: string | undefined;
 	workspace: string;
 	themeChoice?: ThemeChoice | undefined;
@@ -183,8 +191,11 @@ export function CompactSettingsPane({
 					/>
 				) : null}
 				{visiblePane === "models" ? (
-					<RealModelsPane
+					<CompactModels
 						settings={settings}
+						providerId={providerId}
+						onOpenProvider={onOpenProvider}
+						headerSlot={headerSlot}
 						onConnect={(provider) => {
 							if (provider.authTypes.length === 1) {
 								const method = provider.authTypes[0];
@@ -232,14 +243,18 @@ export function CompactSettingsPane({
 	);
 }
 
-type Shown = { kind: "list" } | { kind: "pane"; pane: CompactSettingsPane };
+type Shown =
+	| { kind: "list" }
+	| { kind: "pane"; pane: CompactSettingsPane; provider?: string | undefined };
 
 function shownKey(shown: Shown): string {
-	return shown.kind === "list" ? "list" : `pane:${shown.pane}`;
+	return shown.kind === "list" ? "list" : `pane:${shown.pane}:${shown.provider ?? ""}`;
 }
 
 export function CompactSettingsScreen({
 	pane,
+	providerId,
+	onOpenProvider,
 	gatewayId,
 	gatewayName,
 	workspace,
@@ -252,6 +267,8 @@ export function CompactSettingsScreen({
 	onSignOut,
 }: {
 	pane: CompactSettingsPane | undefined;
+	providerId: string | undefined;
+	onOpenProvider: (providerId: string) => void;
 	gatewayId: string | undefined;
 	gatewayName: string;
 	workspace: string;
@@ -274,7 +291,7 @@ export function CompactSettingsScreen({
 	);
 	const [shown, setShown] = useState<Shown>(() => {
 		if (pane === undefined || !(pane in COMPACT_PANE_TITLES)) return { kind: "list" };
-		return { kind: "pane", pane };
+		return { kind: "pane", pane, provider: providerId };
 	});
 	const [localCounts, setLocalCounts] = useState<
 		Partial<Record<CompactSettingsPane, string | undefined>>
@@ -288,6 +305,8 @@ export function CompactSettingsScreen({
 		pane !== undefined && pane in COMPACT_PANE_TITLES
 			? (pane as CompactSettingsPane)
 			: undefined;
+	const targetProvider = targetPane === "models" ? providerId : undefined;
+	const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
 
 	const swap = useCallback((next: Shown): void => {
 		if (shownKey(shownRef.current) === shownKey(next)) return;
@@ -303,13 +322,8 @@ export function CompactSettingsScreen({
 	);
 
 	useEffect(() => {
-		if (targetPane === undefined) {
-			swap({ kind: "list" });
-			return;
-		}
-		void preloadPane(cache, targetPane, context);
-		if (isReady(targetPane)) swap({ kind: "pane", pane: targetPane });
-	}, [cache, context, isReady, swap, targetPane]);
+		if (targetPane !== undefined) void preloadPane(cache, targetPane, context);
+	}, [cache, context, targetPane]);
 
 	useEffect(() => {
 		if (targetPane === undefined) return;
@@ -318,24 +332,32 @@ export function CompactSettingsScreen({
 
 	useEffect(() => {
 		if (shown.kind === "pane" && targetPane === undefined) swap({ kind: "list" });
-		if (shown.kind === "pane" && targetPane !== undefined && shown.pane !== targetPane) {
-			if (isReady(targetPane)) swap({ kind: "pane", pane: targetPane });
-		}
-		if (shown.kind === "list" && targetPane !== undefined && isReady(targetPane)) {
-			swap({ kind: "pane", pane: targetPane });
-		}
+		if (targetPane === undefined || !isReady(targetPane)) return;
+		swap({ kind: "pane", pane: targetPane, provider: targetProvider });
 	});
 
 	useLayoutEffect(() => {
-		restoreScrollState(rootRef.current, scrollRef.current.get(shownKey(shown)));
+		// One element scrolls every screen here, so a screen seen for the first time starts at the top.
+		restoreScrollState(
+			rootRef.current,
+			scrollRef.current.get(shownKey(shown)) ?? { entries: [{ top: 0, left: 0 }] },
+		);
 	}, [shown]);
 
 	const targetLoading =
 		targetPane !== undefined &&
 		(shown.kind !== "pane" ||
 			shown.pane !== targetPane ||
+			shown.provider !== targetProvider ||
 			paneSnapshot(cache, targetPane, context).loading);
-	const title = targetPane === undefined ? "Settings" : COMPACT_PANE_TITLES[targetPane];
+	const providerName =
+		targetProvider === undefined
+			? undefined
+			: cache
+					.snapshot<ProviderBase>(settingsKeys.providers(gatewayId, workspace))
+					.data?.providers.find((provider) => provider.id === targetProvider)?.name;
+	const title =
+		providerName ?? (targetPane === undefined ? "Settings" : COMPACT_PANE_TITLES[targetPane]);
 	const counts = { ...(countsResource.data?.counts ?? {}), ...localCounts };
 	const admin = countsResource.data?.admin === true;
 	const onCount = useCallback((which: CompactSettingsPane, value: string | undefined) => {
@@ -360,6 +382,7 @@ export function CompactSettingsScreen({
 						data-testid="settings-progress"
 					/>
 				) : null}
+				{targetPane === "models" ? <div className="mright" ref={setHeaderSlot} /> : null}
 			</header>
 			<div ref={rootRef} className="mscroll plain compact-settings-scroll">
 				{shown.kind === "list" ? (
@@ -374,6 +397,9 @@ export function CompactSettingsScreen({
 				) : (
 					<CompactSettingsPane
 						pane={shown.pane}
+						providerId={shown.provider}
+						onOpenProvider={onOpenProvider}
+						headerSlot={headerSlot}
 						gatewayId={gatewayId}
 						workspace={workspace}
 						themeChoice={themeChoice}

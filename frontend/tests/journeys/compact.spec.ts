@@ -551,6 +551,66 @@ test("compact settings list opens real panes with counts and actions", async ({ 
 	await expect(page.getByTestId("update-install")).toBeVisible();
 });
 
+test("compact models open a provider screen that browser Back leaves", async ({ page }) => {
+	await installFakeGateway(page, {
+		kind: "web",
+		layout: "compact",
+		host: "web",
+		session: { signedIn: true, setup: false, email: "marcelo@waisman.dev" },
+		workspaceStates: { personal: workspaceState([]) },
+		providerCatalog: {
+			providers: [
+				{
+					id: "anthropic",
+					name: "Anthropic",
+					authenticated: false,
+					authTypes: ["api_key", "oauth"],
+					models: [{ id: "sonnet-4.5", name: "sonnet-4.5" }],
+				},
+				{
+					id: "openai",
+					name: "OpenAI",
+					authenticated: true,
+					authType: "api_key",
+					authTypes: ["api_key"],
+					models: [
+						{ id: "gpt-5.2", name: "gpt-5.2" },
+						{ id: "o4-mini", name: "o4-mini" },
+					],
+				},
+			],
+		},
+		providerAllowlist: { openai: ["gpt-5.2"] },
+	});
+	await openApp(page, "/settings");
+	await page.getByTestId("settings-pane-models").click();
+	await page.getByTestId("provider-search").fill("open");
+	await expect(page.getByTestId("provider-select-anthropic")).toHaveCount(0);
+	await page.getByTestId("provider-select-openai").click();
+
+	await expect.poll(() => new URL(page.url()).pathname).toBe("/settings/models/openai");
+	await expect(page.locator(".mtitle")).toHaveText("OpenAI");
+	await expect(page.getByText("1 of 2 allowed")).toBeVisible();
+	await page.getByRole("switch", { name: "Allow o4-mini" }).click();
+	await expect(page.getByText("2 of 2 allowed")).toBeVisible();
+	await page.getByTestId("provider-sign-out").click();
+	await page.getByTestId("provider-sign-out-cancel").click();
+	await expect(page.getByTestId("provider-sign-out")).toBeVisible();
+
+	await page.goBack();
+	await expect(page.getByTestId("provider-search")).toHaveValue("open");
+	await expect(page.getByTestId("provider-select-openai")).toContainText("2 of 2");
+	expect(new URL(page.url()).pathname).toBe("/settings/models");
+	await page.goForward();
+	await expect(page.locator(".mtitle")).toHaveText("OpenAI");
+	await page.getByRole("button", { name: "Back", exact: true }).click();
+	await expect(page.getByTestId("provider-search")).toBeVisible();
+
+	await page.goto("/settings/models/anthropic");
+	await expect(page.locator(".mtitle")).toHaveText("Anthropic");
+	await expect(page.getByTestId("provider-connect")).toBeVisible();
+});
+
 test("compact workspaces list, detail, members and support sheet work", async ({ page }) => {
 	await openCompact(page, {}, "/?view=workspaces&workspace=acornd");
 	await expect(page.getByTestId("workspaces")).toBeVisible();
