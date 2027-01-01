@@ -28,7 +28,7 @@ export const RailGrouped: Story = {
 };
 
 export const RailMarks: Story = {
-	name: "Rail: Marks — running, unread, stale and child rows",
+	name: "Rail: Marks — running, unread, stale and subagent rows",
 	parameters: { storybook: { fixture: railMarksFixture } },
 	play: async ({ globals }) => {
 		if (globalValue(globals, "layout", "wide") === "compact") {

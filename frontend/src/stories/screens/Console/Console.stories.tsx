@@ -69,13 +69,18 @@ export const Connecting: Story = {
 		if (layout === "compact") {
 			await waitForTestId("compact-sessions");
 			await clickTestId("compact-sessions");
-			await clickTestId("compact-gateway-chip");
+			await clickTestId("settings-open");
+			await clickTestId("settings-gateways");
 			await waitForTestId("gateways");
 			await clickTestId("gateway-row-home");
 			await clickTestId("gateway-switch");
 			const back = document.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
 			if (back === null) throw new Error("missing Back control");
 			back.click();
+			await waitForTestId("settings");
+			const leave = document.querySelector<HTMLButtonElement>('button[aria-label="Back"]');
+			if (leave === null) throw new Error("missing Back control");
+			leave.click();
 			await clickTestId("compact-sessions-close");
 			await waitForText("gateway-state", "Connecting to");
 			return;

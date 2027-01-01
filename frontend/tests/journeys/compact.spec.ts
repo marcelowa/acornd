@@ -291,7 +291,6 @@ test("compact sessions lists, searches, shows hidden, restores and starts a new 
 	await expect(page.getByTestId("transcript")).toContainText("Beta transcript");
 
 	await page.getByTestId("compact-sessions").click();
-	await expect(page.getByTestId("compact-gateway-chip")).toContainText("coding");
 	await page.getByTestId("compact-workspace-switcher").click();
 	await expect(page.getByTestId("workspace-sheet")).toBeVisible();
 	await expect(page.getByTestId("workspace-switch-gateway")).toHaveCount(0);

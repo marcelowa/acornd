@@ -285,17 +285,6 @@ html.preview .titlebar .lights {
 	align-items: center;
 	gap: 6px;
 }
-.srow.child {
-	margin-left: 18px;
-	width: calc(100% - 18px);
-	border-left: var(--hairline) solid var(--line-soft);
-	border-radius: 0 6px 6px 0;
-}
-.srow.child .t {
-	font-size: 13px;
-	color: var(--fg-dim);
-	font-weight: 400;
-}
 .dot {
 	width: 7px;
 	height: 7px;
@@ -320,17 +309,19 @@ html.preview .titlebar .lights {
 	background: var(--fg-faint);
 }
 .rail-foot {
-	width: 100%;
-	background: transparent;
-	text-align: left;
 	border-top: var(--hairline) solid var(--line-soft);
-	padding: 11px 14px;
-	display: flex;
-	align-items: center;
-	gap: 9px;
-	font-size: 13px;
-	color: var(--fg-dim);
-	cursor: pointer;
+	padding: 8px 10px 10px;
+}
+.btn.rail-new {
+	width: 100%;
+	height: 40px;
+	border-radius: 10px;
+	font-weight: 600;
+}
+@media (pointer: coarse) {
+	.btn.rail-new {
+		height: 44px;
+	}
 }
 .load-earlier-row {
 	display: flex;
@@ -4868,10 +4859,6 @@ button.chip:hover {
 	background: var(--accent-soft);
 	box-shadow: inset 3px 0 0 var(--accent);
 }
-.compact .msrow.child {
-	margin-left: 18px;
-	min-height: 50px;
-}
 .compact .msrow .st {
 	flex: 1;
 	min-width: 0;
@@ -4951,25 +4938,6 @@ button.chip:hover {
 }
 .compact .compact-settings-list {
 	padding-bottom: 12px;
-}
-.compact .compact-sessions-head .compact-gateway-chip {
-	/* The chip takes what the workspace name leaves, up to its own width: a long gateway address is
-	   what gets cut. Weighted shrinking still took a fraction of a pixel from the name, which is
-	   enough for an ellipsis. */
-	flex: 1000 1 0;
-	min-width: 72px;
-	max-width: max-content;
-	height: 40px;
-	min-height: 40px;
-}
-.compact .compact-gateway-chip > span:not(.dot):not(.tri) {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.compact .compact-gateway-chip .dot,
-.compact .compact-gateway-chip .tri {
-	flex: none;
 }
 .compact .mgateways {
 	padding: 0 6px;

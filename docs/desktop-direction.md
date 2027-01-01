@@ -46,7 +46,7 @@ One console window, `1440 × 900` at the desk.
     hidden sessions only and is off by default.
   - Session rows grouped by day: `Today`, `Yesterday`, `Mon 8 Dec`. Age is relative while the
     session is from today (`2m`, `1h 12m`), clock time once older (`18:11`, `09:22`).
-  - A row carries: state dot, title, age, cost. Subagent sessions sit indented under their parent.
+  - A row carries: state dot, title, age, cost. Every session row starts at the same edge, subagent sessions included.
   - Row hover kebab: Rename, Compact… (with entry count), Hide, then Stop run when a run is live.
   - `New session` pinned at the bottom.
 - **Transcript** (center column, fills the available width with side padding):

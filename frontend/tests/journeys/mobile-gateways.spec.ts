@@ -49,9 +49,21 @@ test("native back closes the sheet, then the details, then the list", async ({ p
 	await page.waitForURL(`${HOME}/settings`);
 });
 
-test("a gateway page opens the app's list from the header chip and from Settings", async ({
+test("Back on the list returns to Settings without a connecting screen", async ({
 	page,
+	baseURL,
 }) => {
+	await openMobileApp(page, baseURL!, { from: `${HOME}/settings` });
+	await expect(page.getByTestId("saved-gateway-acorn.example.ts.net")).toContainText("connected");
+	// Any probe from here on hangs, so a Back that waits for one never arrives.
+	await page.evaluate(() => {
+		window.fetch = () => new Promise<Response>(() => {});
+	});
+	await page.getByRole("button", { name: "Back" }).click();
+	await page.waitForURL(`${HOME}/settings`);
+});
+
+test("a gateway page opens the app's list from Settings", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await installFakeGateway(page, {
 		kind: "web",
@@ -76,47 +88,10 @@ test("a gateway page opens the app's list from the header chip and from Settings
 		page.evaluate(() => (window as unknown as { __LIST_OPENED__: number }).__LIST_OPENED__);
 
 	await page.getByTestId("compact-sessions").click();
-	await page.getByTestId("compact-gateway-chip").click();
+	await page.getByTestId("settings-open").click();
+	await page.getByTestId("settings-gateways").click();
 	await expect.poll(opened).toBe(1);
 	// The app takes over the webview, so the page neither moves nor adds history.
 	await expect(page.getByTestId("gateways")).toHaveCount(0);
-
-	await page.getByTestId("settings-open").click();
-	await page.getByTestId("settings-gateways").click();
-	await expect.poll(opened).toBe(2);
 	await expect(page.getByTestId("settings")).toBeVisible();
-});
-
-test("a long gateway address leaves the workspace name in the header", async ({ page }) => {
-	await page.setViewportSize({ width: 390, height: 844 });
-	const long = "https://a-very-long-gateway-name.example.ts.net";
-	await installFakeGateway(page, {
-		kind: "tauri",
-		host: "mobile",
-		layout: "compact",
-		gateways: [
-			{
-				id: "long",
-				name: "a-very-long-gateway-name.example.ts.net",
-				address: long,
-				state: "connected",
-			},
-		],
-		activeId: "long",
-	});
-	await openApp(page, "/");
-	await page.getByTestId("compact-sessions").click();
-	// The text against its box: an ellipsis appears for a fraction of a pixel, which the rounded
-	// scrollWidth does not show.
-	const cut = (element: Element): boolean => {
-		const text = document.createRange();
-		text.selectNodeContents(element);
-		return text.getBoundingClientRect().width > element.getBoundingClientRect().width;
-	};
-	const name = page.getByTestId("compact-workspace-switcher").locator("span:not(.mav):not(.tri)");
-	const address = page.getByTestId("compact-gateway-chip").locator("span:not(.dot):not(.tri)");
-	expect(await name.evaluate(cut)).toBe(false);
-	expect(await address.evaluate(cut)).toBe(true);
-	const settings = await page.getByTestId("settings-open").boundingBox();
-	expect(settings!.x + settings!.width).toBeLessThanOrEqual(390);
 });
