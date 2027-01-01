@@ -206,7 +206,8 @@ func (p *Proxy) Revoke(id string) {
 
 // finishLocked turns one live single-use grant into a refusal. The slice is replaced rather than
 // written, because a request may still be reading the old one.
-func (p *Proxy) finishLocked(id, why string) bool {
+func (p *Proxy) finishLocked(id, why string) {
+	p.finished[id] = true
 	for index, grant := range p.grants {
 		if grant.ID != id || grant.spent != "" {
 			continue
@@ -215,11 +216,8 @@ func (p *Proxy) finishLocked(id, why string) bool {
 		grant.Value, grant.spent = "", grant.Name+" "+why
 		next[index] = grant
 		p.grants = next
-		p.finished[id] = true
-		return true
+		return
 	}
-	p.finished[id] = true
-	return false
 }
 
 // claim spends every single-use grant a request is about to use, all or none: of two requests

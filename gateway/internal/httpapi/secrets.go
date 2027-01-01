@@ -260,6 +260,11 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		s.answerOneTime(w, ctl, prompt, body)
 		return
 	}
+	s.answerStored(w, r, store, ctl, prompt, body)
+}
+
+// answerStored writes the value to the vault and records the answer.
+func (s *Server) answerStored(w http.ResponseWriter, r *http.Request, store *vault.Store, ctl *control.Control, prompt control.SecretPrompt, body secretAnswerBody) {
 	scope, meta, ok := s.acceptSecretAnswer(w, r, store, ctl, prompt, body)
 	if !ok {
 		ctl.ReleaseSecretRequest(prompt.RequestID)
