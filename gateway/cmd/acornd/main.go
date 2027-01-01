@@ -169,7 +169,7 @@ func serve(argv []string) error {
 	workerCommand := flags.String("worker", "", `worker command (default: ensured bun over ensured sources)`)
 	cloudflaredPath := flags.String("cloudflared", "", `the connector binary (default: the pinned one, ensured under the install folder)`)
 	detach := flags.Bool("d", false, "detach: log to <data-dir>/acornd.log and return")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		return err
 	}
 	startWithKVMGroup(append([]string{"start"}, argv...)) // the kvm group this session may be missing; see kvmsg.go

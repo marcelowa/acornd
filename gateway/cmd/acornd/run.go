@@ -165,7 +165,7 @@ func removeRunRecord(dir string) {
 func runFlags(name string, argv []string) (string, error) {
 	flags := flag.NewFlagSet("acornd "+name, flag.ContinueOnError)
 	dataDir := flags.String("data-dir", "", "the acornd folder")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		return "", err
 	}
 	return *dataDir, nil

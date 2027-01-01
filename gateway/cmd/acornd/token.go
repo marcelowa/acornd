@@ -25,7 +25,7 @@ func tokenCommand(argv []string) {
 	flags := flag.NewFlagSet("token", flag.ContinueOnError)
 	dataDir := flags.String("data-dir", "", "the acornd folder (default: ~/.acornd)")
 	rotate := flags.Bool("rotate", false, "mint a new token; the old one stops working at once")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		os.Exit(2)
 	}
 	dir, err := resolveDataDir(*dataDir)

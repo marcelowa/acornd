@@ -48,7 +48,7 @@ It checks this machine, explains each step, and asks for your password only for 
 need root. Run with nothing to see what this machine needs.
 `)
 	}
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		os.Exit(2)
 	}
 	if *privileged {

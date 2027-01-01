@@ -488,6 +488,20 @@ func egressLabel(network string, private bool) string {
 	return "public internet only"
 }
 
+// parseFlagsOnly is flags.Parse for a command that takes no words. The flag package stops at the first word
+// and drops every flag after it, --data-dir with them, so the command would act on another install (#221).
+func parseFlagsOnly(flags *flag.FlagSet, argv []string) error {
+	if err := flags.Parse(argv); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		err := fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		fmt.Fprintf(os.Stderr, "acornd: %v\n", err)
+		return err
+	}
+	return nil
+}
+
 // splitFlags separates an argument list into flags and positionals the way people write
 // them: `add demo /path --sandbox bwrap`, not only `--sandbox bwrap add demo /path`. An
 // unknown flag is left for flag.Parse to refuse, so a typo still says so.

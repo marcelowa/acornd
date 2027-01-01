@@ -25,7 +25,7 @@ func setupCodeCommand(argv []string) {
 	dataDir := flags.String("data-dir", "", "the acornd folder (default: ~/.acornd)")
 	rotate := flags.Bool("rotate", false, "mint a new code; the old one stops working at once")
 	disable := flags.Bool("disable", false, "remove the code; the install token still signs in")
-	if err := flags.Parse(argv); err != nil {
+	if err := parseFlagsOnly(flags, argv); err != nil {
 		os.Exit(2)
 	}
 	dir, err := resolveDataDir(*dataDir)

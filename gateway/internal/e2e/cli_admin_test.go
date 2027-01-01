@@ -225,3 +225,58 @@ func TestTheCommandsPeopleDoNotTypeRefuseWhatTheyDoNotKnow(t *testing.T) {
 		{args: []string{"setup", "--probe", "--data-dir", dir}, want: []string{`"packageManager"`, `"installDir"`}},
 	})
 }
+
+// A stray word stops the flag package, which used to drop every flag after it and act on the default
+// install with exit 0 (#221). It is refused instead, and nothing is written.
+func TestAStrayWordIsRefusedAndNothingChanges(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	home := t.TempDir()
+	dir := t.TempDir()
+	// A data folder that cannot be one, so a `start` that gets past the flags cannot stay up.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var steps []typed
+	for _, args := range [][]string{
+		{"token", "x", "--rotate"},
+		{"setup-code", "x", "--rotate"},
+		{"setup", "x"},
+		{"status", "x"},
+		{"stop", "x"},
+		{"restart", "x"},
+		{"model", "clear", "x"},
+		{"remote", "status", "x"},
+		{"remote", "apply", "x", "--zone", "acornd.app", "--hostname", "console"},
+	} {
+		steps = append(steps, typed{args: append(args, "--data-dir", dir), code: 2, want: []string{`unexpected argument "x"`}})
+	}
+	steps = append(steps,
+		typed{args: []string{"start", "--data-dir", file, "x"}, code: 1, want: []string{`unexpected argument "x"`}},
+		typed{args: []string{"internal", "sandbox-supervisor", "x"}, code: 2, want: []string{`unexpected argument "x"`}},
+	)
+	typeAll(t, home, steps)
+	for _, folder := range []string{filepath.Join(home, ".acornd"), dir} {
+		if entries, err := os.ReadDir(folder); len(entries) != 0 || (err != nil && !errors.Is(err, os.ErrNotExist)) {
+			t.Errorf("a refused command wrote to %s: %v, %v", folder, entries, err)
+		}
+	}
+}
+
+// `people models` takes flags on either side of the email: none of them is a model, and --data-dir
+// names the install that is read and written (#221).
+func TestPeopleModelsReadsFlagsAfterTheEmail(t *testing.T) {
+	t.Parallel()
+	notSandbox(t)
+	home := t.TempDir()
+	dir := t.TempDir()
+	typeAll(t, home, []typed{
+		{args: []string{"people", "add", "bob@example.com", "--data-dir", dir}},
+		{args: []string{"people", "models", "bob@example.com", "a/b", "--data-dir=" + dir}, want: []string{"may run a/b\n"}},
+		{args: []string{"people", "models", "bob@example.com", "--data-dir", dir}, want: []string{"may run a/b\n"}},
+		{args: []string{"people", "models", "bob@example.com", "c/d", "--bogus=/x", "--data-dir", dir}, code: 2, want: []string{"flag provided but not defined"}},
+		{args: []string{"people", "models", "bob@example.com", "--data-dir", dir}, want: []string{"may run a/b\n"}},
+		{args: []string{"people", "models", "--data-dir", dir}, code: 2, want: []string{"needs one email address"}},
+	})
+}
