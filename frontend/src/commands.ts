@@ -56,7 +56,6 @@ export const COMMAND_IDS = [
 	"composer.set.model",
 	"composer.set.agent",
 	"composer.set.effort",
-	"composer.reset.pins",
 	"view.palette",
 	"view.shortcuts",
 	"view.inspector",
@@ -129,7 +128,6 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
 	"composer.set.model": { label: "Set model", section: "Composer", palette: false },
 	"composer.set.agent": { label: "Set agent", section: "Composer", palette: false },
 	"composer.set.effort": { label: "Set effort", section: "Composer", palette: false },
-	"composer.reset.pins": { label: "Reset to defaults", section: "Composer", palette: false },
 	"view.palette": {
 		label: "Command palette",
 		section: "Windows",
@@ -293,7 +291,6 @@ export interface ComposerCommandEnv {
 	setModel(provider: string | undefined, modelId: string | undefined): void;
 	setAgent(definition: string | undefined): void;
 	setEffort(thinkingLevel: string | undefined): void;
-	resetPins(): void;
 }
 
 export interface ConsoleCommandEnv {
@@ -567,10 +564,6 @@ export function createConsoleCommands(env: ConsoleCommandEnv): Record<CommandId,
 		"composer.set.effort": {
 			enabled: () => true,
 			run: (invocation) => composer.setEffort(invocation.thinkingLevel),
-		},
-		"composer.reset.pins": {
-			enabled: () => true,
-			run: () => composer.resetPins(),
 		},
 		"view.palette": {
 			enabled: () => true,

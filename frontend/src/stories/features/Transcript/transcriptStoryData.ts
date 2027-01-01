@@ -42,7 +42,6 @@ export function storyCommands(): CommandRegistry {
 		"composer.set.model": commandSpec,
 		"composer.set.agent": commandSpec,
 		"composer.set.effort": commandSpec,
-		"composer.reset.pins": commandSpec,
 		"view.palette": commandSpec,
 		"view.shortcuts": commandSpec,
 		"view.inspector": commandSpec,

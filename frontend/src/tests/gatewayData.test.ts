@@ -5,7 +5,6 @@ import {
 	formatConversationCost,
 	formatDraftStamp,
 	groupConversations,
-	inheritedPinLabel,
 	markWorkspaceOpening,
 	mergeEntries,
 	mergeWorkspaceLists,
@@ -15,7 +14,6 @@ import {
 	parseDraft,
 	parseEntries,
 	parseFrameData,
-	parseInherited,
 	parseWorkspaceList,
 	parseWorkspaceState,
 	parseWorkspaceStatus,
@@ -335,7 +333,6 @@ describe("gateway data parsing", () => {
 			thinkingRequested: "max",
 			definition: "general",
 		});
-		expect(parsed.inherited).toEqual({ model: false, thinking: true, agent: false });
 		expect(parsed.subagent).toBe(true);
 		expect(parsed.can).toEqual({
 			makeRoom: false,
@@ -362,16 +359,6 @@ describe("gateway data parsing", () => {
 			attachments: [],
 			updatedAt: 5,
 		});
-		expect(parseInherited(undefined)).toEqual({
-			model: false,
-			thinking: false,
-			agent: false,
-		});
-		expect(parseInherited({ model: true, thinking: "yes" })).toEqual({
-			model: true,
-			thinking: false,
-			agent: false,
-		});
 		expect(parseCompactPreview({ conversationId: "c1", entries: 4, turns: 2 })).toEqual({
 			conversationId: "c1",
 			entries: 4,
@@ -386,7 +373,7 @@ describe("gateway data parsing", () => {
 		expect(formatDraftStamp(stamp)).toMatch(/^\d{2}:\d{2}$/);
 	});
 
-	it("chooses authenticated model providers, thinking levels and inherit labels", () => {
+	it("chooses authenticated model providers, and thinking levels", () => {
 		const list = [
 			{
 				id: "anthropic",
@@ -414,10 +401,6 @@ describe("gateway data parsing", () => {
 		]);
 		expect(thinkingLevelsFor(list, "anthropic", "sonnet-4.5")).toEqual(["off", "low", "high"]);
 		expect(thinkingLevelsFor(list, "missing", "model")).toEqual([]);
-		expect(inheritedPinLabel({ model: true, thinking: true, agent: true })).toBe(
-			"inherits install",
-		);
-		expect(inheritedPinLabel({ model: false, thinking: true, agent: true })).toBe("pinned");
 	});
 
 	it("tracks the optimistic run until the backend confirms and ends it", () => {

@@ -486,7 +486,7 @@ test("compact combined picker sheet changes model, effort and agent", async ({ p
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("composer-sheet")).toHaveCount(0);
 	await chip.click();
-	await page.getByTestId("agent-default").click();
+	await page.getByTestId("agent-option-general").click();
 	await expect(chip).toBeVisible();
 });
 

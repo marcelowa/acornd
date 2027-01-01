@@ -41,9 +41,6 @@ describe("the console window", () => {
 
 		await user.type(screen.getByTestId("model-filter"), "zzz");
 		expect(screen.getByText("No matches")).toBeInTheDocument();
-		await user.click(screen.getByTestId("reset-defaults"));
-		expect(screen.getByTestId("model-chip")).toHaveTextContent("sonnet-4.5");
-		expect(screen.getByTestId("effort-chip")).toHaveTextContent("medium");
 
 		await user.click(screen.getByTestId("agent-chip"));
 		await user.click(screen.getByTestId("agent-option-reviewer"));

@@ -254,7 +254,7 @@ test("compact composer keeps attach, summary and send on one line from 320px to 
 	await expect(summary).toContainText("opus-4.5");
 	await sheet.getByTestId("effort-high").click();
 	await expect(summary).toContainText("high");
-	await sheet.getByTestId("agent-default").click();
+	await sheet.getByTestId("agent-option-general").click();
 	await expect(summary).toContainText("general");
 	await page.keyboard.press("Escape");
 	await expect(sheet).toHaveCount(0);

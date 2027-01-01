@@ -8,7 +8,6 @@ import {
 	authenticatedModelProviders,
 	formatAttachmentSize,
 	formatDraftStamp,
-	inheritedPinLabel,
 	thinkingLevelsFor,
 	type ComposerAttachment,
 	type ComposerBlocked,
@@ -668,7 +667,6 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Model</span>
-						<span>{pins.inherited.model ? "inherits install" : "pinned"}</span>
 					</div>
 					<div className="pp-search">
 						<input
@@ -681,21 +679,6 @@ export function RealComposer({
 						/>
 					</div>
 					<div className="pp-list">
-						<div className="pp-sec">
-							<button
-								type="button"
-								className="pp-row pp-default-row"
-								data-testid="model-default"
-								onClick={() =>
-									void commands.run("composer.set.model", {
-										provider: "",
-										modelId: "",
-									})
-								}
-							>
-								<span className="nm">Use the default</span>
-							</button>
-						</div>
 						{filteredProviders.map(({ provider, models: groupModels }) => (
 							<div className="pp-sec" key={provider.id}>
 								<div className="pp-lab">{provider.name}</div>
@@ -757,33 +740,11 @@ export function RealComposer({
 								</button>
 							))}
 						</div>
-						<button
-							type="button"
-							className="pp-default"
-							data-testid="effort-default"
-							onClick={() =>
-								void commands.run("composer.set.effort", { thinkingLevel: "" })
-							}
-						>
-							Use the default
-						</button>
 						{pins.agent?.thinkingRequested !== undefined &&
 						pins.agent.thinkingRequested !== "" &&
 						pins.agent.thinkingRequested !== currentThinking ? (
 							<div className="pp-note">{`${pins.agent.thinkingRequested} was asked`}</div>
 						) : null}
-					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							data-testid="reset-defaults"
-							onClick={() => void commands.run("composer.reset.pins")}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							{inheritedPinLabel(pins.inherited)}
-						</span>
 					</div>
 				</div>
 			) : null}
@@ -797,7 +758,6 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent</span>
-						<span>{pins.inherited.agent ? "inherits install" : "pinned"}</span>
 					</div>
 					<div className="pp-sec">
 						{pins.agents.map((agent) => {
@@ -826,29 +786,7 @@ export function RealComposer({
 								</button>
 							);
 						})}
-						<button
-							type="button"
-							className="pp-row pp-default-row"
-							data-testid="agent-default"
-							onClick={() =>
-								void commands.run("composer.set.agent", { definition: "" })
-							}
-						>
-							<span className="nm">Use the default</span>
-						</button>
 						{staleAgent ? <div className="pp-note">definition is gone</div> : null}
-					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							data-testid="reset-defaults"
-							onClick={() => void commands.run("composer.reset.pins")}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							{inheritedPinLabel(pins.inherited)}
-						</span>
 					</div>
 				</div>
 			) : null}
@@ -862,7 +800,6 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent, model and effort</span>
-						<span>{inheritedPinLabel(pins.inherited)}</span>
 					</div>
 					<div className="pp-combined-body">
 						<section className="pp-sec" aria-label="Agent">
@@ -893,16 +830,6 @@ export function RealComposer({
 									</button>
 								);
 							})}
-							<button
-								type="button"
-								className="pp-row pp-default-row"
-								data-testid="agent-default"
-								onClick={() =>
-									void commands.run("composer.set.agent", { definition: "" })
-								}
-							>
-								<span className="nm">Use the default</span>
-							</button>
 							{staleAgent ? <div className="pp-note">definition is gone</div> : null}
 						</section>
 						<section className="pp-sec" aria-label="Model">
@@ -916,19 +843,6 @@ export function RealComposer({
 									aria-label="Filter models"
 								/>
 							</div>
-							<button
-								type="button"
-								className="pp-row pp-default-row"
-								data-testid="model-default"
-								onClick={() =>
-									void commands.run("composer.set.model", {
-										provider: "",
-										modelId: "",
-									})
-								}
-							>
-								<span className="nm">Use the default</span>
-							</button>
 							{filteredProviders.map(({ provider, models: groupModels }) => (
 								<div className="pp-group" key={provider.id}>
 									<div className="pp-lab">{provider.name}</div>
@@ -981,34 +895,12 @@ export function RealComposer({
 									</button>
 								))}
 							</div>
-							<button
-								type="button"
-								className="pp-default"
-								data-testid="effort-default"
-								onClick={() =>
-									void commands.run("composer.set.effort", { thinkingLevel: "" })
-								}
-							>
-								Use the default
-							</button>
 							{pins.agent?.thinkingRequested !== undefined &&
 							pins.agent.thinkingRequested !== "" &&
 							pins.agent.thinkingRequested !== currentThinking ? (
 								<div className="pp-note">{`${pins.agent.thinkingRequested} was asked`}</div>
 							) : null}
 						</section>
-					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							data-testid="reset-defaults"
-							onClick={() => void commands.run("composer.reset.pins")}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							{inheritedPinLabel(pins.inherited)}
-						</span>
 					</div>
 				</div>
 			) : null}

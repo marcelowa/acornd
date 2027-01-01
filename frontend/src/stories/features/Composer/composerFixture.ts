@@ -128,7 +128,6 @@ export function composerFixture(input: ComposerFixtureInput = {}): FakeGatewayOp
 	state.defaultModel = { provider: "anthropic", modelId: "sonnet-4.5" };
 	state.defaultThinking = "medium";
 	state.defaultAgent = "general";
-	state.inherited = { model: true, thinking: true, agent: true };
 	state.subagent = false;
 	state.workerUp = true;
 	delete state.draft;

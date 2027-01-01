@@ -179,7 +179,6 @@ export function Composer({
 				>
 					<div className="pp-h">
 						<span>Model</span>
-						<span>pinned</span>
 					</div>
 					<div className="pp-search">
 						<input
@@ -236,18 +235,6 @@ export function Composer({
 							))}
 						</div>
 					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							data-testid="reset-defaults"
-							onClick={() => void commands.run("composer.reset.pins")}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							inherits install
-						</span>
-					</div>
 				</div>
 			) : null}
 
@@ -260,7 +247,6 @@ export function Composer({
 				>
 					<div className="pp-h">
 						<span>Agent</span>
-						<span>pinned</span>
 					</div>
 					<div className="pp-sec">
 						{agents.map((entry) => (
@@ -284,21 +270,6 @@ export function Composer({
 							</button>
 						))}
 					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							onClick={() =>
-								void commands.run("composer.set.agent", {
-									definition: "general",
-								})
-							}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							general
-						</span>
-					</div>
 				</div>
 			) : null}
 
@@ -311,7 +282,6 @@ export function Composer({
 				>
 					<div className="pp-h">
 						<span>Agent, model and effort</span>
-						<span>pinned</span>
 					</div>
 					<div className="pp-combined-body">
 						<section className="pp-sec" aria-label="Agent">
@@ -336,18 +306,6 @@ export function Composer({
 									)}
 								</button>
 							))}
-							<button
-								type="button"
-								className="pp-row pp-default-row"
-								data-testid="agent-default"
-								onClick={() =>
-									void commands.run("composer.set.agent", {
-										definition: "general",
-									})
-								}
-							>
-								<span className="nm">Use the default</span>
-							</button>
 						</section>
 						<section className="pp-sec" aria-label="Model">
 							<div className="pp-lab">Model</div>
@@ -405,18 +363,6 @@ export function Composer({
 								))}
 							</div>
 						</section>
-					</div>
-					<div className="pp-f">
-						<button
-							type="button"
-							data-testid="reset-defaults"
-							onClick={() => void commands.run("composer.reset.pins")}
-						>
-							Reset to defaults
-						</button>
-						<span className="mono" style={{ fontSize: 11.5 }}>
-							inherits install
-						</span>
 					</div>
 				</div>
 			) : null}

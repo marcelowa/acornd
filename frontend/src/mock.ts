@@ -26,7 +26,7 @@ export const modelGroups: { provider: string; models: string[] }[] = [
 ];
 
 export const agents: { name: string; description: string }[] = [
-	{ name: "general", description: "default" },
+	{ name: "general", description: "General assistant" },
 	{ name: "reviewer", description: "diff review" },
 	{ name: "tester", description: "tests only" },
 	{ name: "writer", description: "docs" },

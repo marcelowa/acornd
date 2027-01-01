@@ -142,12 +142,6 @@ export interface DraftInfo {
 	updatedAt: number | undefined;
 }
 
-export interface InheritedFlags {
-	model: boolean;
-	thinking: boolean;
-	agent: boolean;
-}
-
 export interface ConsoleCan {
 	makeRoom: boolean;
 	create: boolean;
@@ -171,7 +165,6 @@ export interface WorkspaceStateView {
 	defaultAgent: string;
 	agents: AgentOption[];
 	draft: DraftInfo | undefined;
-	inherited: InheritedFlags;
 	subagent: boolean;
 	can: ConsoleCan;
 	resolvedAgentName: string | undefined;
@@ -375,15 +368,6 @@ export function parseDraft(raw: unknown): DraftInfo | undefined {
 	};
 }
 
-export function parseInherited(raw: unknown): InheritedFlags {
-	const record = isRecord(raw) ? raw : {};
-	return {
-		model: booleanOf(record.model) ?? false,
-		thinking: booleanOf(record.thinking) ?? false,
-		agent: booleanOf(record.agent) ?? false,
-	};
-}
-
 function parseCan(raw: unknown): ConsoleCan {
 	if (!isRecord(raw)) {
 		return {
@@ -505,7 +489,6 @@ export function parseWorkspaceState(raw: unknown, fallbackName: string): Workspa
 		defaultAgent: textOf(record.defaultAgent) ?? "",
 		agents: parseAgents(record.agents),
 		draft: parseDraft(record.draft),
-		inherited: parseInherited(record.inherited),
 		subagent: booleanOf(record.subagent) ?? false,
 		can: parseCan(record.can),
 		resolvedAgentName: isRecord(record.resolved) ? textOf(record.resolved.name) : undefined,
@@ -1255,7 +1238,6 @@ interface WorkspaceExtras {
 	defaultThinking: string;
 	defaultAgent: string;
 	agents: AgentOption[];
-	inherited: InheritedFlags;
 	subagent: boolean;
 	can: ConsoleCan;
 	resolvedAgentName: string | undefined;
@@ -1279,8 +1261,6 @@ const EMPTY_CAN: ConsoleCan = {
 	administer: true,
 };
 
-const EMPTY_INHERITED: InheritedFlags = { model: false, thinking: false, agent: false };
-
 const EMPTY_CAPABILITIES: ConsoleCapabilities = {
 	steer: true,
 	subagents: false,
@@ -1295,7 +1275,6 @@ const EMPTY_EXTRAS: WorkspaceExtras = {
 	defaultThinking: "",
 	defaultAgent: "",
 	agents: [],
-	inherited: EMPTY_INHERITED,
 	subagent: false,
 	can: EMPTY_CAN,
 	resolvedAgentName: undefined,
@@ -1315,7 +1294,6 @@ export interface ComposerPins {
 	defaultModel: ConsoleBinding | undefined;
 	defaultThinking: string;
 	defaultAgent: string;
-	inherited: InheritedFlags;
 	agents: AgentOption[];
 	subagent: boolean;
 	can: ConsoleCan;
@@ -1336,11 +1314,6 @@ export function thinkingLevelsFor(
 	const provider = providers.find((entry) => entry.id === providerId);
 	const model = provider?.models.find((entry) => entry.id === modelId);
 	return model?.thinkingLevels ?? [];
-}
-
-export function inheritedPinLabel(inherited: InheritedFlags): string {
-	if (inherited.model && inherited.thinking && inherited.agent) return "inherits install";
-	return "pinned";
 }
 
 /** The optimistic run's view of the backend, until a state confirms it and then ends it. */
@@ -1977,7 +1950,6 @@ export function useGatewayConsoleData(
 				defaultThinking: parsed.defaultThinking,
 				defaultAgent: parsed.defaultAgent,
 				agents: parsed.agents,
-				inherited: parsed.inherited,
 				subagent: parsed.subagent,
 				can: parsed.can,
 				resolvedAgentName: parsed.resolvedAgentName,
@@ -3615,7 +3587,6 @@ export function useGatewayConsoleData(
 			defaultModel: extras.defaultModel,
 			defaultThinking: extras.defaultThinking,
 			defaultAgent: extras.defaultAgent,
-			inherited: extras.inherited,
 			agents: extras.agents,
 			subagent: extras.subagent,
 			can: extras.can,

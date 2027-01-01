@@ -480,20 +480,6 @@ export function useConsoleController({
 				if (thinkingLevel !== undefined) change.thinkingLevel = thinkingLevel;
 				void real.setConversationAgent(change);
 			},
-			resetPins: () => {
-				if (!realMode) {
-					setAgent("general");
-					setModel("sonnet-4.5");
-					setEffort("medium");
-					return;
-				}
-				void real.setConversationAgent({
-					provider: "",
-					modelId: "",
-					thinkingLevel: "",
-					definition: "",
-				});
-			},
 		},
 	};
 	const commands = createCommandRegistry(createConsoleCommands(commandEnv));
