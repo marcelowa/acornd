@@ -660,16 +660,17 @@ export function WideShell({
 						</div>
 
 						{!realMode || commands.available("session.new") ? (
-							<button
-								type="button"
-								className="rail-foot"
-								onClick={() => void commands.run("session.new")}
-								disabled={!commands.available("session.new")}
-								data-testid="new-session"
-							>
-								<span className="cross" />
-								New session
-							</button>
+							<div className="rail-foot">
+								<Button
+									variant="primary"
+									className="rail-new"
+									onClick={() => void commands.run("session.new")}
+									disabled={!commands.available("session.new")}
+									data-testid="new-session"
+								>
+									+ New session
+								</Button>
+							</div>
 						) : null}
 						{realMode && !railPrefs.railCollapsed ? (
 							<div
