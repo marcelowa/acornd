@@ -353,7 +353,7 @@ test-suite: ## the Go suites, unit and feature, no hypervisor needed and no stat
 		cd gateway && ACORND_NO_SANDBOX=1 ACORND_COVER_DIR=$(COVER_DIR)/e2e \
 			go test -short -race -count=1 -shuffle=on -parallel $(TEST_PARALLEL) \
 				-covermode=atomic -coverpkg=./... -coverprofile=$(COVER_DIR)/unit.cover ./...; \
-		status=$$?; cd ..; $(MAKE) coverage-report; exit $$status; \
+		status=$$?; cd ..; $(MAKE) coverage-report || status=1; exit $$status; \
 	else \
 		cd gateway && ACORND_NO_SANDBOX=1 go test -short -race -count=1 -shuffle=on -parallel $(TEST_PARALLEL) ./...; \
 	fi
