@@ -118,7 +118,12 @@ jobs:
     # every pass. The package's live tests ask for ACORND_LIVE_SANDBOX, which `make test-sandbox`
     # sets and this job does not. A sweep that reported a nested microVM's abort as a survivor is
     # what #18 was, and mutation-report separates "a mutant lived" from "no verdict at all".
+    # A mutant that hangs costs its whole timeout: gremlins' coefficient times the coverage run's
+    # wall time, 20s to 40s here. The Makefile's 500 allowed hours, so this sets the same 10 and
+    # 30 minutes as ci.yml. `-count=1` keeps the coverage run from coming out of Go's test cache,
+    # which would shrink the allowance to seconds.
     needs: mutation-plan
+    timeout-minutes: 30
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
@@ -135,6 +140,8 @@ jobs:
         id: mutants
         env:
           PACKAGE: ${{ matrix.package }}
+          MUTATION_TIMEOUT: "10"
+          GOFLAGS: -count=1
           MUTATIONS_OUTPUT: ${{ runner.temp }}/mutation-${{ matrix.id }}.json
         run: |
           set +e

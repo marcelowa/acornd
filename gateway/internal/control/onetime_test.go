@@ -195,6 +195,9 @@ func TestTwoOneTimeAnswersCannotShareAPlaceholder(t *testing.T) {
 		prompt, _ := control.ClaimSecretRequest(pending.RequestID)
 		prompts = append(prompts, prompt)
 	}
+	if len(prompts) != 2 {
+		t.Fatalf("cards = %+v", prompts)
+	}
 	// Both wait for lifecycle, so both have checked before either installs.
 	control.lifecycle.Lock()
 	results := make(chan error, len(prompts))
@@ -208,7 +211,8 @@ func TestTwoOneTimeAnswersCannotShareAPlaceholder(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	control.lifecycle.Unlock()
-	first, second := <-results, <-results
+	first := await(t, results, "the first answer")
+	second := await(t, results, "the second answer")
 	if (first == nil) == (second == nil) {
 		t.Fatalf("answers = %v, %v", first, second)
 	}
