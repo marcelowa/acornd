@@ -143,6 +143,21 @@ html.preview .titlebar .lights {
 	font: 600 11px var(--font-mono);
 	flex: none;
 }
+.wsbar .av:is(.ok, .run, .err, .idle) {
+	color: var(--panel);
+}
+.wsbar .av.ok {
+	background: var(--ok);
+}
+.wsbar .av.run {
+	background: var(--warn);
+}
+.wsbar .av.err {
+	background: var(--err);
+}
+.wsbar .av.idle {
+	background: var(--fg-faint);
+}
 .wsbar .n {
 	flex: 1;
 	font-size: var(--text-reading);
@@ -156,12 +171,6 @@ html.preview .titlebar .lights {
 	color: inherit;
 	text-align: left;
 	cursor: pointer;
-}
-.wsbar-meta {
-	font-family: var(--font-mono);
-	font-size: var(--text-micro);
-	color: var(--fg-faint);
-	white-space: nowrap;
 }
 .tri {
 	width: 0;

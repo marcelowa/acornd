@@ -317,6 +317,7 @@ test("switches workspaces and replaces sessions and transcript", async ({ page }
 	await expect(page.getByTestId("workspace-popover")).toHaveCount(0);
 	await expect(page.getByTestId("workspace-switcher")).toContainText("Team room");
 	await expect(page.getByTestId("workspace-switcher")).toContainText("room · ready");
+	await expect(page.getByTestId("workspace-switcher")).toHaveAttribute("title", "room · ready");
 	await expect(page.getByTestId("conversation-team-chat")).toContainText("Team chat");
 	await expect(page.getByTestId("conversation-personal-chat")).toHaveCount(0);
 	await expect(page.getByTestId("transcript")).toContainText("Team transcript");
