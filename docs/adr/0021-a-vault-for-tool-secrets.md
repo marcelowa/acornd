@@ -372,8 +372,7 @@ before. A new control test, `TestWireFixturesNeverCarryDeferredSecretFields`, gr
 fixture for `expiresAt`, `ttl` and a task field, so a later change cannot reintroduce one without a
 test noticing (`feat: add the secret-lifecycle wire fields for issue #155`).
 
-Until something can deliver a one-time value, control refuses a one-time ask and stores nothing:
-a card for it would end with the value in the vault. A conversation that asks again for a name it
+A conversation that asks again for a name it
 is already waiting on keeps one card.
 
 **Built since:** the durable queue that persists a request before the tool is told to stop, and the
@@ -386,8 +385,12 @@ once answered or cancelled, keeps the id, name and outcome (never the value) in 
 newest 200, so the card stays one line. A dialog was the alternative: it covered the conversation
 the person needed to read and blocked the message box.
 
-**Not built:** the engine and proxy work a one-time value's delivery needs, the one-time card, and
-the approved-remove flow.
+**Built after that:** one-time delivery. The answer adds a single-use grant to the running proxy,
+in memory only. It is tied to the run that receives the continuation and dropped unused when that
+run ends, so an unused value does not stay usable by later commands. The card's record moves from
+`active` to `used` or `unused`.
+
+**Not built:** the approved-remove flow.
 
 ## Amendment — 2026-12-31: the default placeholder is `$ACORND_<NAME>`
 
