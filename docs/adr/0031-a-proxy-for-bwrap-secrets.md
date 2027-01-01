@@ -273,3 +273,9 @@ lock, before the request is forwarded, so of two requests carrying one placehold
 the value, and an upstream that fails has still spent it. A spent or revoked grant keeps its
 placeholder and hosts, without the value, so a later use is refused rather than forwarded. A
 one-time value never starts a listener, but a live one keeps the listener up.
+
+## Amendment — 2027-01-01: a listener change is reported as `worker-sandbox`
+
+Starting the first listener or stopping the last one changes the sandbox's arguments, so the
+restart owed is reported as `worker-sandbox` (ADR 0021), not `worker`. It stays so while it is
+owed, even if a later change needs less.

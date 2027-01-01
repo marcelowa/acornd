@@ -390,7 +390,29 @@ in memory only. It is tied to the run that receives the continuation and dropped
 run ends, so an unused value does not stay usable by later commands. The card's record moves from
 `active` to `used` or `unused`.
 
-**Not built:** the approved-remove flow.
+## Amendment — 2027-01-01: removal needs a person, and cleanup
+
+**Removal.** The `secret` tool's `remove` action only queues a request. Nothing is deleted until
+a person presses `Remove` on the card; `Keep`, Stop, hide, a restart or an unanswered card delete
+nothing, and nothing removes a secret on its own. The request records the entry it names: the
+workspace's own value, or else the global one. The answer deletes exactly that entry; if it is
+gone, nothing else is touched and the request stays. A global entry is the admin's to remove. The
+continuation says the secret was removed, or that the global value now applies.
+
+**Restart reporting.** `restartKind` is `worker`, `sandbox` or `worker-sandbox`, replacing the
+two-value rule above. `worker-sandbox` is a proxy engine starting or stopping its listener, which
+changes the sandbox's arguments; a changed name or placeholder under a running listener is
+`worker`; a microsandbox name change is `sandbox`; an environment engine is `worker`. The removal
+card and the workspace's secrets list say this before the delete, from a projection that changes
+nothing.
+
+**Cleanup.** Forgetting or purging a workspace deletes its own vault entries, unless another
+workspace uses the same folder. Global entries stay. A running gateway compares each running
+workspace's effective entries every 5 seconds and applies an edit it did not make, such as one
+from `acornd secrets`.
+
+**Without a secrets proxy** the card shows no substitution locations, so it saves `headers` only,
+whatever the agent suggested.
 
 ## Amendment — 2026-12-31: the default placeholder is `$ACORND_<NAME>`
 

@@ -179,7 +179,9 @@ truth and a reconnect is safe (S7).
 the worker `queued`, and the run ends. `State.pending` carries the queue to every client. An answer
 or cancellation claims the request first, so only one counts. The answer writes the vault and records
 a continuation in the same file; `control` sends it as a new prompt, after any owed restart, and
-removes it once accepted. A crash between those two sends it again.
+removes it once accepted. A crash between those two sends it again. A removal is answered the same
+way and deletes only then. `Workspaces` also re-reads the vault for running workspaces every 5
+seconds, to apply edits another process made.
 
 ## The worker
 
