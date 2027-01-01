@@ -307,6 +307,10 @@ type Workspaces struct {
 	openings sync.WaitGroup
 	// openingsWait is how long Close waits for them, a field so a test need not spend it.
 	openingsWait time.Duration
+	// evicting holds the idle workspaces being closed, under mu. They have left controls, so Close
+	// waits for them, with the openings.
+	evicting  map[*Control]Workspace
+	evictions sync.WaitGroup
 
 	// engines is the machine's answer for the chooser. It is kept because the probe behind it
 	// does real work (bubblewrap runs a user namespace) and the answer rarely moves — but it
@@ -337,6 +341,7 @@ func NewWorkspaces(opts WorkspacesOptions) *Workspaces {
 		cancel:       cancel,
 		opening:      map[string]Workspace{},
 		openingsWait: openingsTimeout,
+		evicting:     map[*Control]Workspace{},
 	}
 }
 
@@ -397,11 +402,12 @@ func (w *Workspaces) resumeContinuations(ctx context.Context) {
 	}
 }
 
-// openingsTimeout is how long Close waits for cancelled openings to end. A cancelled one is done in
-// seconds, and `acornd stop` kills the gateway after 30: the rest is for stopping what is open.
+// openingsTimeout is how long Close waits for cancelled openings, and for idle workspaces already
+// being closed, to end. A cancelled opening is done in seconds, and `acornd stop` kills the gateway
+// after 30: the rest is for stopping what is open.
 const openingsTimeout = 10 * time.Second
 
-// Close stops every workspace, including the ones still opening.
+// Close stops every workspace, including the ones still opening or being evicted.
 func (w *Workspaces) Close() {
 	// A workspace that started opening now would register its control after the sweep below.
 	w.mu.Lock()
@@ -415,9 +421,10 @@ func (w *Workspaces) Close() {
 		controls = append(controls, control)
 	}
 	w.controls = map[string]*Control{}
-	stuck := slices.Collect(maps.Values(w.opening))
+	stuck := slices.AppendSeq(slices.Collect(maps.Values(w.opening)), maps.Values(w.evicting))
 	w.mu.Unlock()
-	// An opening that ignored the cancel still owns its control, so only its sandbox is stopped.
+	// An opening or eviction that outlasted the wait still owns its control, so only its sandbox is
+	// stopped.
 	for _, workspace := range stuck {
 		w.stopSandbox(workspace)
 	}
@@ -426,18 +433,19 @@ func (w *Workspaces) Close() {
 	}
 }
 
-// waitForOpenings waits for the openings in progress, for no longer than openingsWait.
+// waitForOpenings waits for the openings and evictions in progress, for no longer than openingsWait.
 func (w *Workspaces) waitForOpenings() {
 	done := make(chan struct{})
 	go func() {
 		w.openings.Wait()
 		w.resuming.Wait()
+		w.evictions.Wait()
 		close(done)
 	}()
 	select {
 	case <-done:
 	case <-time.After(w.openingsWait):
-		workerpool.Log("a workspace was still opening after %s: stopping its sandbox", w.openingsWait)
+		workerpool.Log("a workspace was still opening or being evicted after %s: stopping its sandbox", w.openingsWait)
 	}
 }
 
@@ -1391,14 +1399,23 @@ func (w *Workspaces) evictIdle(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			stopping := w.evictCandidates()
-			for _, control := range stopping {
-				control.Close()
-			}
-			if len(stopping) > 0 {
-				workerpool.Log("stopped %d idle workspace(s)", len(stopping))
-			}
+			w.evict()
 		}
+	}
+}
+
+// evict is one sweep: it closes the idle workspaces, one after another.
+func (w *Workspaces) evict() {
+	stopping := w.evictCandidates()
+	for _, control := range stopping {
+		control.Close()
+		w.mu.Lock()
+		delete(w.evicting, control)
+		w.mu.Unlock()
+		w.evictions.Done()
+	}
+	if len(stopping) > 0 {
+		workerpool.Log("stopped %d idle workspace(s)", len(stopping))
 	}
 }
 
@@ -1412,6 +1429,10 @@ func (w *Workspaces) evictIdle(ctx context.Context) {
 func (w *Workspaces) evictCandidates() []*Control {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// Close takes what is still here, and must not gain an eviction while it waits.
+	if w.closed {
+		return nil
+	}
 	var stopping []*Control
 	for name, control := range w.controls {
 		if name == PersonalWorkspaceName {
@@ -1436,6 +1457,8 @@ func (w *Workspaces) evictCandidates() []*Control {
 		w.progress[name] = Progress{Status: StatusStopped, Since: time.Now()}
 		stopping = append(stopping, control)
 		delete(w.controls, name)
+		w.evicting[control] = w.registry[name]
+		w.evictions.Add(1)
 	}
 	return stopping
 }
