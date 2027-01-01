@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -39,9 +41,30 @@ func newPinner(cfg Config) *pinner {
 	}
 	dial := cfg.Dial
 	if dial == nil {
-		dial = (&net.Dialer{}).DialContext
+		// Checked on the address being connected to, so a second DNS answer cannot pass it.
+		dial = (&net.Dialer{Control: refuseAddresses(cfg.Refused)}).DialContext
 	}
 	return &pinner{lookup: lookup, dial: dial, seen: map[string]pinnedAnswer{}}
+}
+
+// refuseAddresses refuses the machine itself and the ranges the workspace may not reach.
+func refuseAddresses(refused []netip.Prefix) func(string, string, syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		target, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return fmt.Errorf("secrets proxy: %q is not an address: %w", address, err)
+		}
+		ip := target.Addr().Unmap().WithZone("")
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
+			return fmt.Errorf("%s is inside the machine this workspace runs on: the proxy does not connect there", ip)
+		}
+		for _, prefix := range refused {
+			if prefix.Contains(ip) {
+				return fmt.Errorf("%s is on a private network this workspace may not reach", ip)
+			}
+		}
+		return nil
+	}
 }
 
 // dialPinned resolves a host if the answer it has is stale, refuses an address the value must not

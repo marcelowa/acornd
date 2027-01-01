@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/netip"
 )
 
 // ErrUsage is a flag the command does not know, or no command to become: the entry point exits
@@ -85,6 +86,16 @@ func configure(c configurer, address, gateway string, refusePrivate bool) error 
 		}
 	}
 	return nil
+}
+
+// Refused is the ranges a workspace without a grant cannot reach, for what dials on its behalf
+// from outside its namespace: the secrets proxy.
+func Refused() []netip.Prefix {
+	prefixes := make([]netip.Prefix, len(refusedRanges))
+	for index, refused := range refusedRanges {
+		prefixes[index] = netip.MustParsePrefix(refused)
+	}
+	return prefixes
 }
 
 // refusedRanges are the ranges a workspace without a grant cannot reach. They are code, not

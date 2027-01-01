@@ -34,6 +34,12 @@ func oneTimeControl(t *testing.T) (*Control, *fakeWorker, string) {
 	return control, worker, path
 }
 
+func (c *Control) hasOneTimeGrants() bool {
+	c.oneTime.mu.Lock()
+	defer c.oneTime.mu.Unlock()
+	return len(c.oneTime.grants) > 0
+}
+
 func askOneTime(t *testing.T, control *Control, worker *fakeWorker, id, name string) protocol.Command {
 	t.Helper()
 	control.handleSecretRequest(protocol.Frame{
@@ -139,6 +145,29 @@ func TestAOneTimeGrantEndsWhenUsedStoppedOrRestarted(t *testing.T) {
 	}
 }
 
+// Issue #211: a workspace with no stored secret takes a one-time value on first use.
+func TestAOneTimeRequestNeedsNoStoredSecret(t *testing.T) {
+	control, worker, _ := newPendingTestControl(t)
+	manager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: &stuckProxyDriver{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.opts.Sandbox = manager
+	t.Cleanup(control.stopSecretsProxy)
+	policy := control.opts.Workspace.SandboxPolicy(control.opts.DataDir, control.opts.UserHome)
+	control.applyProxyToPolicy(&policy, manager, sandbox.DeliverySubstitute, &sandboxSecrets{})
+	if policy.SecretProxy == nil {
+		t.Fatal("a workspace with no secrets has no proxy")
+	}
+	if answer := askOneTime(t, control, worker, "s1", "OTP"); !answer.Queued {
+		t.Fatalf("answer = %+v", answer)
+	}
+	worker.answer["prompt"] = map[string]string{"submissionId": "42"}
+	if _, err := answerOneTime(t, control, oneTimeTestValue); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A gateway restart loses the value, and the card says it was not used.
 func TestALiveOneTimeValueDoesNotSurviveARestart(t *testing.T) {
 	control, worker, path := oneTimeControl(t)
@@ -172,7 +201,7 @@ func TestOneTimeRefusals(t *testing.T) {
 	}
 
 	answer := askOneTime(t, control, worker, "s2", "OTHER")
-	if !answer.Cancelled || !strings.Contains(answer.Reason, "already has a running secrets proxy") {
+	if !answer.Cancelled || !strings.Contains(answer.Reason, "secrets proxy, which is not running") {
 		t.Errorf("request without a proxy = %+v", answer)
 	}
 }

@@ -82,7 +82,7 @@ func (c *Control) proxyRestartFor(delivered []sandbox.Secret) string {
 	c.mu.RLock()
 	running := c.proxy != nil
 	c.mu.RUnlock()
-	wanted := len(delivered) > 0 || c.hasOneTimeGrants()
+	wanted := c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome).Egress
 	if running != wanted {
 		return restartWorkerSandboxKind
 	}

@@ -1,7 +1,11 @@
 package sandbox
 
 import (
+	"bytes"
+	"encoding/pem"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -29,9 +33,13 @@ func SecretProxyFor(policy *Policy, workspaceDir, rootfs string) (*SandboxSecret
 	if err != nil || number <= 0 || number > 65535 {
 		return nil, fmt.Errorf("sandbox: the secrets proxy port %q is not a port", port)
 	}
-	ca, err := os.ReadFile(policy.SecretProxy.CAFile)
+	ca, err := readCertificates(policy.SecretProxy.CAFile)
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: reading the secrets proxy's CA: %w", err)
+	}
+	certFile := filepath.Join(workspaceDir, "proxy-ca.crt")
+	if err := os.WriteFile(certFile, ca, 0o644); err != nil {
+		return nil, fmt.Errorf("sandbox: writing the secrets proxy's certificate: %w", err)
 	}
 	bundleFile := filepath.Join(workspaceDir, "ca-bundle.pem")
 	if err := WriteTrustBundle(bundleFile, ImageRoots(rootfs), ca); err != nil {
@@ -41,8 +49,64 @@ func SecretProxyFor(policy *Policy, workspaceDir, rootfs string) (*SandboxSecret
 		URL:        policy.SecretProxy.URL,
 		BundleFile: bundleFile,
 		Bundle:     GuestCABundle,
+		CertFile:   certFile,
 		Port:       number,
 	}, nil
+}
+
+// readCertificates is the certificates in a PEM file and nothing else. The proxy keeps its key in
+// the same file, and a sandbox must never be handed it.
+func readCertificates(path string) ([]byte, error) {
+	rest, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var certificates []byte
+	for {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if block.Type == "CERTIFICATE" {
+			certificates = append(certificates, pem.EncodeToMemory(block)...)
+		}
+	}
+	if len(certificates) == 0 {
+		return nil, fmt.Errorf("%s holds no certificate", path)
+	}
+	return certificates, nil
+}
+
+// InstallTrust is the sandbox's half: it makes the system bundle trust the proxy, keeping what the
+// sandbox already trusts. No certificate at certPath means there is nothing to do.
+func InstallTrust(certPath, seedPath, bundlePath string) error {
+	cert, err := os.ReadFile(certPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || len(cert) == 0 {
+		return err
+	}
+	bundle, err := os.ReadFile(bundlePath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	switch {
+	case bytes.Contains(bundle, bytes.TrimSpace(cert)):
+		return nil
+	case bytes.Contains(bundle, []byte("-----BEGIN CERTIFICATE-----")):
+		bundle = appendBlock(appendBlock(nil, bundle), cert)
+	default:
+		// No bundle, or the empty file an earlier bind left: start from the image's and the CA.
+		if bundle, err = os.ReadFile(seedPath); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(bundlePath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(bundlePath, bundle, 0o644)
 }
 
 // ImageRoots is the roots a sandbox would have trusted before this install's CA was added: its own
@@ -91,7 +155,7 @@ func ProxyNeedsRestart(running *SandboxSecretProxy, wanted *SecretProxy) bool {
 		return running != nil || wanted != nil
 	}
 	_, port, err := net.SplitHostPort(wanted.Addr())
-	if err != nil {
+	if err != nil || running.CertFile == "" {
 		return true
 	}
 	number, err := strconv.Atoi(port)

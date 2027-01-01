@@ -279,3 +279,37 @@ one-time value never starts a listener, but a live one keeps the listener up.
 Starting the first listener or stopping the last one changes the sandbox's arguments, so the
 restart owed is reported as `worker-sandbox` (ADR 0021), not `worker`. It stays so while it is
 owed, even if a later change needs less.
+
+## Amendment — 2027-01-01: every workspace with network access has the proxy (issue #211)
+
+A one-time value needs a proxy that is already running, so a workspace with no stored secret
+could not take one. The proxy now runs for every bwrap and youki workspace with its network on,
+with or without secrets. This replaces "a one-time value never starts a listener" above, and the
+restart owed when the first secret appears or the last one is removed: the listener stays, and
+only the worker restarts for the changed names. A workspace with its network off, and the
+microsandbox and environment engines, are unchanged. A sandbox booted before this is restarted
+once; its disk is kept.
+
+Running it everywhere changes what the proxy must not break:
+
+- **Private networks.** The proxy dials from the machine, outside the sandbox's routes. It
+  refuses the machine's loopback always, and the ranges ADR 0025 refuses unless the workspace
+  was granted private networks. The check is on the address being connected to. The proxy also
+  no longer tunnels through the gateway's own `HTTPS_PROXY`.
+- **The token.** It is asked for only where a secret's host is reached. A request to any other
+  host is forwarded without it, because Chromium reads `HTTPS_PROXY` and drops its password.
+  Anything on the machine that can reach the port can use it as a forwarder to such hosts, within
+  the rules above; no value is behind that.
+- **The trust bundle.** It is no longer bound over `/etc/ssl/certs/ca-certificates.crt`: that
+  made `update-ca-certificates`, and so installing `ca-certificates`, fail. The certificate and a
+  starting bundle are bound beside it, and the supervisor writes the system bundle as a real
+  file, keeping the roots the sandbox already has. A sandbox on the machine's read-only root
+  keeps the bind.
+- **The CA's key.** The bundle was built from the whole of `ca.pem`, which put the private key
+  inside every sandbox with a secret. Only the certificate goes in now. An install that ran such a
+  sandbox should delete `<data dir>/proxy/ca.pem` with the gateway stopped, so a new CA is made.
+- **Plain HTTP** is forwarded with the client's own `Accept-Encoding`, and with no secrets the
+  body is streamed rather than held.
+
+A command's `NO_PROXY` covers loopback, `0.0.0.0` and the sandbox's own address. A name that only
+the machine's or the sandbox's `/etc/hosts` knows can resolve differently through the proxy.

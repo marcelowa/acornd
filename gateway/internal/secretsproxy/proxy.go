@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -50,7 +51,11 @@ type Config struct {
 	// the gate it feeds is the thing worth testing: a name that answers differently to a check and a
 	// dial is the attack this proxy is supposed to stop.
 	Lookup func(ctx context.Context, host string) ([]net.IP, error)
-	// Dial opens the connection the proxy forwards on. Nil dials normally.
+	// Refused is the address ranges this workspace may not reach. The proxy dials from the machine,
+	// outside the sandbox's routes, so it has to refuse what those routes refuse. The machine's
+	// own loopback is refused whatever this holds.
+	Refused []netip.Prefix
+	// Dial opens the connection the proxy forwards on. Nil dials normally, with Refused enforced.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
@@ -126,13 +131,19 @@ func (p *Proxy) build() *goproxy.ProxyHttpServer {
 	// Both are wrong here: a secret going to a host whose certificate was not checked is a secret
 	// given to whoever answered, and the machine's own proxy is not this workspace's egress.
 	server.Tr = &http.Transport{
-		Proxy:             nil,
-		ForceAttemptHTTP2: true,
-		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		Proxy:              nil,
+		DisableCompression: true,
+		ForceAttemptHTTP2:  true,
+		TLSClientConfig:    &tls.Config{MinVersion: tls.VersionTLS12},
 		// Every forwarded request is dialled through the pin, so a name a secret may reach is
 		// resolved once and the connection goes to the address that was decided on.
 		DialContext: p.dial,
 	}
+	// The library tunnels through the gateway's own HTTPS_PROXY when it has one, which would skip
+	// the address check in dial.
+	server.ConnectDial = nil
+	// A request that names no secret's host goes on as the client wrote it.
+	server.KeepAcceptEncoding = true
 	// Per instance: a cache shared between workspaces would hold certificates one workspace's CA
 	// signed and the next could present.
 	server.CertStore = newCertCache()
@@ -288,16 +299,19 @@ func (p *Proxy) Serve(ctx context.Context) error {
 	}
 }
 
-// connect decides one CONNECT: authenticated or not, intercepted or tunnelled.
+// connect decides one CONNECT: tunnelled, or authenticated and intercepted.
+//
+// The token guards the values, so only a secret's destination asks for it. Chromium reads
+// HTTPS_PROXY and drops the password in it, and would otherwise reach nothing at all.
 func (p *Proxy) connect(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
-	if !p.authorised(ctx.Req.Header) {
-		ctx.Resp = refusal(ctx.Req, http.StatusProxyAuthRequired, "this proxy needs its session token in Proxy-Authorization")
-		return &goproxy.ConnectAction{Action: goproxy.ConnectReject}, host
-	}
 	if !allowsAnyHost(p.currentGrants(), hostOnly(host)) {
 		// Nothing for this host: a tunnel keeps the client's own TLS, so a certificate it pins is
 		// the one it sees. Interception is the exception for a secret's destination, not the rule.
 		return &goproxy.ConnectAction{Action: goproxy.ConnectAccept}, host
+	}
+	if p.needsToken(p.currentGrants(), hostOnly(host), ctx.Req.Header) {
+		ctx.Resp = refusal(ctx.Req, http.StatusProxyAuthRequired, "this proxy needs its session token in Proxy-Authorization")
+		return &goproxy.ConnectAction{Action: goproxy.ConnectReject}, host
 	}
 	return &goproxy.ConnectAction{Action: goproxy.ConnectMitm, TLSConfig: goproxy.TLSConfigFromCA(&p.ca.certificate)}, host
 }
@@ -310,12 +324,13 @@ func (p *Proxy) request(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request
 		return req, nil
 	}
 	// The inner requests of an intercepted tunnel were authenticated by its CONNECT. A plain HTTP
-	// proxy request was not, and carries the token itself.
-	if req.URL.Scheme == "http" && !p.authorised(req.Header) {
+	// proxy request was not, and carries the token itself when it is for a secret's host.
+	host := req.URL.Hostname()
+	grants := p.currentGrants()
+	if req.URL.Scheme == "http" && p.needsToken(grants, host, req.Header) {
 		return req, refusal(req, http.StatusProxyAuthRequired, "this proxy needs its session token in Proxy-Authorization")
 	}
-	host := req.URL.Hostname()
-	body, oversized, err := bufferBody(req)
+	body, oversized, err := bufferBody(req, grants)
 	if err != nil {
 		return req, refusal(req, http.StatusBadRequest, "the proxy could not read the request body")
 	}
@@ -365,6 +380,11 @@ func (p *Proxy) substitute(req *http.Request, body *[]byte, grants []Grant) *htt
 	return nil
 }
 
+// needsToken is whether a request to a secret's host came without this proxy's credential.
+func (p *Proxy) needsToken(grants []Grant, host string, header http.Header) bool {
+	return allowsAnyHost(grants, host) && !p.authorised(header)
+}
+
 // authorised answers whether the request carries this proxy's token. Constant time: the listener
 // is on loopback, which every process on the machine can dial, so the token is the boundary and a
 // comparison that leaks it a byte at a time is not one.
@@ -397,10 +417,11 @@ func (p *Proxy) authorised(header http.Header) bool {
 	return false
 }
 
-// bufferBody reads at most maxBody and says whether the body was longer. The bytes are put back
+// bufferBody reads at most maxBody and says whether the body was longer. With no grants there is
+// no placeholder to look for, so the body is streamed rather than held. The bytes are put back
 // for a request that is forwarded untouched, so a body the proxy merely looked at is not lost.
-func bufferBody(req *http.Request) ([]byte, bool, error) {
-	if req.Body == nil || req.Body == http.NoBody {
+func bufferBody(req *http.Request, grants []Grant) ([]byte, bool, error) {
+	if len(grants) == 0 || req.Body == nil || req.Body == http.NoBody {
 		return nil, false, nil
 	}
 	body, err := io.ReadAll(io.LimitReader(req.Body, maxBody+1))

@@ -130,7 +130,8 @@ func TestStopAndHideDropQueuedSecretRequests(t *testing.T) {
 	}
 }
 
-// An engine that cannot deliver a one-time value says so and queues nothing.
+// A workspace that cannot deliver a one-time value says so and queues nothing: its network is off,
+// or its engine has no proxy.
 func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
@@ -139,13 +140,14 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 	rule.Reply = "the one-time request finished"
 	s := start(t, withScript(rule))
 	c := s.client()
-	root := c.waitForConversation("personal")
-	c.prompt("personal", root, "ask for a one-time code")
-	view := c.waitForText("personal", root, "the one-time request finished")
+	c.createWorkspaceWith("sealed", map[string]any{"network": "off"})
+	root := c.waitForConversation("sealed")
+	c.prompt("sealed", root, "ask for a one-time code")
+	view := c.waitForText("sealed", root, "the one-time request finished")
 	if result := view.lastToolResult(); !strings.Contains(result, "One-time values ") {
 		t.Errorf("the tool should say why:\n%s", result)
 	}
-	if pending := c.pendingSecrets("personal"); len(pending) != 0 {
+	if pending := c.pendingSecrets("sealed"); len(pending) != 0 {
 		t.Errorf("a refused request was queued: %+v", pending)
 	}
 }

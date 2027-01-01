@@ -7,7 +7,11 @@ import (
 	"testing"
 )
 
-const testCA = "-----BEGIN CERTIFICATE-----\nthe install CA\n-----END CERTIFICATE-----\n"
+// "the install CA" in a certificate block, and a key that must never leave the machine.
+const (
+	testCert = "-----BEGIN CERTIFICATE-----\ndGhlIGluc3RhbGwgQ0E=\n-----END CERTIFICATE-----\n"
+	testCA   = testCert + "-----BEGIN RSA PRIVATE KEY-----\nc2VjcmV0\n-----END RSA PRIVATE KEY-----\n"
+)
 
 func testProxyPolicy(t *testing.T, url, ca string) *Policy {
 	t.Helper()
@@ -45,8 +49,15 @@ func TestSecretProxyForBuildsTheBundleAndPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "the image roots") || !strings.Contains(string(raw), "the install CA") {
+	if !strings.Contains(string(raw), "the image roots") || !strings.Contains(string(raw), testCert) {
 		t.Errorf("the bundle should carry both roots:\n%s", raw)
+	}
+	certificate, err := os.ReadFile(proxy.CertFile)
+	if err != nil || string(certificate) != testCert {
+		t.Errorf("certificate file = %q, %v", certificate, err)
+	}
+	if strings.Contains(string(raw)+string(certificate), "PRIVATE KEY") {
+		t.Error("the sandbox was handed the CA's private key")
 	}
 }
 
@@ -113,7 +124,7 @@ func TestProxyNeedsRestart(t *testing.T) {
 	proxy := func(port string) *SecretProxy {
 		return &SecretProxy{URL: "http://acornd:token@127.0.0.1:" + port}
 	}
-	running := &SandboxSecretProxy{Port: 18443}
+	running := &SandboxSecretProxy{Port: 18443, CertFile: "proxy-ca.crt"}
 	for _, tc := range []struct {
 		name    string
 		running *SandboxSecretProxy
@@ -124,6 +135,7 @@ func TestProxyNeedsRestart(t *testing.T) {
 		{"the first proxy", nil, proxy("18443"), true},
 		{"the last proxy removed", running, nil, true},
 		{"the same port is a rotation", running, proxy("18443"), false},
+		{"a boot from before the key was kept out", &SandboxSecretProxy{Port: 18443}, proxy("18443"), true},
 		{"a moved port", running, proxy("18444"), true},
 		{"a URL with no port", running, proxy(""), true},
 	} {
@@ -132,5 +144,44 @@ func TestProxyNeedsRestart(t *testing.T) {
 				t.Fatalf("ProxyNeedsRestart = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The sandbox keeps what it already trusts, gains the proxy once, and starts from the image's
+// roots when it has none or only the empty file an earlier bind left.
+func TestInstallTrust(t *testing.T) {
+	const own = "-----BEGIN CERTIFICATE-----\nb3du\n-----END CERTIFICATE-----\n"
+	dir := t.TempDir()
+	cert, seed := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "seed.pem")
+	write := func(path, content string) {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	bundle := filepath.Join(dir, "certs", "bundle.crt")
+	if err := InstallTrust(cert, seed, bundle); err != nil {
+		t.Fatalf("no proxy: %v", err)
+	}
+	write(cert, testCert)
+	write(seed, "seeded\n"+testCert)
+	if err := InstallTrust(cert, seed, bundle); err != nil || read(bundle) != "seeded\n"+testCert {
+		t.Fatalf("no bundle: %q, %v", read(bundle), err)
+	}
+	write(bundle, "")
+	if err := InstallTrust(cert, seed, bundle); err != nil || read(bundle) != "seeded\n"+testCert {
+		t.Fatalf("empty bundle: %q, %v", read(bundle), err)
+	}
+	write(bundle, own)
+	for range 2 {
+		if err := InstallTrust(cert, seed, bundle); err != nil || read(bundle) != own+testCert {
+			t.Fatalf("own roots: %q, %v", read(bundle), err)
+		}
 	}
 }

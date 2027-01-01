@@ -48,7 +48,7 @@ func TestARemovalSaysWhatItWillRestart(t *testing.T) {
 		t.Errorf("one of two secrets = %+v", effect)
 	}
 	last, worker, _ := removalControl(t, "ONE")
-	if effect := last.RemovalEffect(vault.Workspace, "ONE"); effect.RestartKind != "worker-sandbox" {
+	if effect := last.RemovalEffect(vault.Workspace, "ONE"); effect.RestartKind != "worker" {
 		t.Errorf("the last secret = %+v", effect)
 	}
 	last.handleSecretRequest(protocol.Frame{
@@ -58,7 +58,7 @@ func TestARemovalSaysWhatItWillRestart(t *testing.T) {
 		t.Fatalf("answer = %+v", answer)
 	}
 	pending := last.StateFor(Caller{}, "7").Pending
-	if len(pending) != 1 || pending[0].RestartKind != "worker-sandbox" || pending[0].Scope != "workspace" {
+	if len(pending) != 1 || pending[0].RestartKind != "worker" || pending[0].Scope != "workspace" {
 		t.Fatalf("pending = %+v", pending)
 	}
 }
