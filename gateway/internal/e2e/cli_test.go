@@ -23,6 +23,12 @@ import (
 // payload a command reads when the value must not be in argv.
 func cli(t *testing.T, dir string, stdin string, args ...string) (string, string, int) {
 	t.Helper()
+	return cliWith(t, dir, nil, stdin, args...)
+}
+
+// cliWith is cli with more environment, for the command that needs it.
+func cliWith(t *testing.T, dir string, env []string, stdin string, args ...string) (string, string, int) {
+	t.Helper()
 	if skipReason != "" {
 		t.Skip(skipReason)
 	}
@@ -32,6 +38,7 @@ func cli(t *testing.T, dir string, stdin string, args ...string) (string, string
 		// These commands are the automated tests the host engine exists for: a test may add
 		// `--sandbox host`, and a normal install may not.
 		"ACORND_TEST_HOST=1")
+	command.Env = append(command.Env, env...)
 	if coverDir != "" {
 		// The same rule as the gateway above: `make cover` instruments this binary, and a child
 		// started without saying where to write is a child whose work is invisible.
