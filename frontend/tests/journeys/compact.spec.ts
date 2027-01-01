@@ -537,6 +537,8 @@ test("compact settings list opens real panes with counts and actions", async ({ 
 	await expect(page.getByText("GITHUB_TOKEN").first()).toBeVisible();
 	await page.getByTestId("secret-add").click();
 	await expect(page.getByTestId("secret-form")).toBeVisible();
+	await page.getByTestId("secret-cancel").click();
+	await expect(page.getByTestId("secret-form")).toHaveCount(0);
 	await page.getByRole("button", { name: "Back" }).click();
 	await page.getByTestId("settings-pane-people").click();
 	await expect(page.getByText("marcelo@waisman.dev").first()).toBeVisible();
