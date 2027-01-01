@@ -151,7 +151,7 @@ func TestAOneTimeSecretRequestIsRefused(t *testing.T) {
 }
 
 // The agent asks to remove a secret. Nothing is deleted until a person confirms; then the
-// restart is reported, the next turn is told the secret is gone, and the list shows it.
+// restart the list announced is reported, the next turn is told the secret is gone, and the list shows it.
 func TestAnApprovedRemovalDeletesTheSecretAndSaysSo(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
@@ -180,8 +180,16 @@ func TestAnApprovedRemovalDeletesTheSecretAndSaysSo(t *testing.T) {
 		t.Fatalf("pending = %+v, stored = %+v: asking must not delete", pending, listed.Own)
 	}
 
+	// What forgetting it restarts depends on the engine here: nothing where none can run.
+	var announced struct {
+		Own []struct {
+			RestartKind string `json:"restartKind"`
+		} `json:"own"`
+	}
+	c.get("/api/workspaces/personal/secrets", &announced)
 	status, body = c.do(http.MethodPost, secretAnswerPath(root, pending[0].RequestID), map[string]any{"action": "remove"})
-	if status != http.StatusOK || !strings.Contains(string(body), `"restartRequired":true`) {
+	restarts := strings.Contains(string(body), `"restartRequired":true`)
+	if status != http.StatusOK || restarts != (announced.Own[0].RestartKind != "") {
 		t.Fatalf("confirm the removal: %d %s", status, body)
 	}
 	view := c.waitForText("personal", root, "carried on without it")
