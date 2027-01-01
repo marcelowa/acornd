@@ -853,7 +853,7 @@ function SecretEditor({
 							? "Rotate value"
 							: overriding
 								? "Override here"
-								: "Save secret"}
+								: "Save"}
 				</Button>
 				<Button
 					className="btn-sm"

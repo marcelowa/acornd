@@ -5822,18 +5822,15 @@ button.chip:hover {
 .secret-card-warn {
 	color: var(--warn);
 }
-/* The card's answers: leave on the left, act on the right. Labels that do not fit on one row
- * stack, and wrap-reverse puts the second button, the primary one, on top. */
+/* The card's answers, at the right: leave, then act. Labels that do not fit on one row stack,
+ * and wrap-reverse puts the second button, the primary one, on top. */
 .secret-card-foot {
 	display: flex;
 	flex-wrap: wrap-reverse;
-	justify-content: space-between;
+	justify-content: flex-end;
 	gap: 8px;
 	padding: 8px 11px;
 	border-top: var(--hairline) solid var(--line-soft);
-}
-.secret-card-foot .btn:last-child {
-	margin-inline-start: auto;
 }
 .compact .secret-card-foot .btn {
 	flex: 1 0 auto;
