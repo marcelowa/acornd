@@ -52,7 +52,7 @@ func TestTheCommandLineNamesPeopleAndTakesAccessAway(t *testing.T) {
 	if !strings.Contains(claimed, "administers this install") {
 		t.Errorf("claim said %q", claimed)
 	}
-	added := capture(t, func() { peopleAdd([]string{"--data-dir", dir, "--name", "Ana", "ana@example.com"}) })
+	added := capture(t, func() { peopleAdd([]string{"ana@example.com", "--name", "Ana", "--data-dir", dir}) })
 	if !strings.Contains(added, "may sign in from now on") {
 		t.Errorf("add said %q", added)
 	}
@@ -78,7 +78,8 @@ func TestTheCommandLineNamesPeopleAndTakesAccessAway(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(records) != 2 || records[0].Email != "me@example.com" || records[1].State != people.Revoked {
+	if len(records) != 2 || records[0].Email != "me@example.com" || records[1].State != people.Revoked ||
+		records[0].Name != "Me" || records[1].Name != "Ana" {
 		t.Errorf("the book reads %+v", records)
 	}
 }
