@@ -374,6 +374,14 @@ type Control struct {
 	lifecycle sync.Mutex
 	// wakeMu admits one wake's provision at a time. It comes after lifecycle.
 	wakeMu sync.Mutex
+	// starts counts the sandbox starts in progress. Close cancels closing, which refuses new
+	// ones, and waits startsWait for the rest before it stops the sandbox. startsMu guards the
+	// step from checking closing to counting.
+	startsMu     sync.Mutex
+	starts       sync.WaitGroup
+	closing      context.Context
+	beginClosing context.CancelFunc
+	startsWait   time.Duration
 	// startMu admits one worker start or restart at a time. proxyMu makes a proxy start or stop,
 	// and the restart it owes, one step for a one-time answer. Both come after lifecycle.
 	startMu sync.Mutex
@@ -401,7 +409,9 @@ func New(opts Options) *Control {
 		landing:              map[string]string{},
 		pendingRequests:      map[string]*pendingRequest{},
 		pendingContinuations: map[string]*pendingContinuation{},
+		startsWait:           openingsTimeout,
 	}
+	c.closing, c.beginClosing = context.WithCancel(context.Background())
 	c.hub.prepare()
 	return c
 }
@@ -545,6 +555,8 @@ func (c *Control) Close() {
 	if c.stop != nil {
 		c.stop()
 	}
+	// Before anything is torn down: a start still running would bring back what this stops.
+	c.endStarts()
 	// After the loops: a worker that is still settling must not find its proxy gone.
 	c.mu.Lock()
 	stopProxy := c.proxyStop
