@@ -42,6 +42,7 @@ import type {
 	SecretsAnswer,
 	SecretMeta,
 	SecretAnswerInput,
+	SecretRemoveInput,
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
@@ -1751,7 +1752,7 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			_workspace: string,
 			_conversation: string,
 			_requestId: string,
-			_input: SecretAnswerInput,
+			_input: SecretAnswerInput | SecretRemoveInput,
 		): Promise<SecretAnswerResult> {
 			return {};
 		},

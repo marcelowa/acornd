@@ -4,11 +4,13 @@ import {
 	asked,
 	askedLongAgo,
 	askedOnce,
+	askedRemoval,
 	askedTwice,
 	github,
 	npm,
 	oneTimeRow,
 	otp,
+	removeGithub,
 	pendingFixture,
 	queuedRow,
 	transcriptFixture,
@@ -29,6 +31,7 @@ const once = transcriptFixture(askedOnce, { waiting: [otp] });
 const spent = transcriptFixture(asked, {
 	answered: [{ ...github, outcome: "used", oneTime: true }],
 });
+const removal = transcriptFixture(askedRemoval(), { waiting: [removeGithub] });
 const list = pendingFixture([
 	queuedRow({ conversationId: "8" }),
 	oneTimeRow({ conversationId: "8" }),
@@ -89,6 +92,13 @@ for (const theme of ["dark", "light"]) {
 			await open(page, { ...once, ...shape.options }, theme);
 			await expect(page.getByTestId("secret-request-card")).toBeVisible();
 			await shoot(page, `secret-one-time-${shape.name}-${theme}.png`);
+		});
+
+		test(`removal card, ${shape.name}, ${theme}`, async ({ page }) => {
+			await page.setViewportSize(shape.viewport);
+			await open(page, { ...removal, ...shape.options }, theme);
+			await expect(page.getByTestId("secret-remove-card")).toBeVisible();
+			await shoot(page, `secret-remove-${shape.name}-${theme}.png`);
 		});
 
 		test(`used one-time secret, ${shape.name}, ${theme}`, async ({ page }) => {

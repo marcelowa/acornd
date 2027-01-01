@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { SecretAnswerInput } from "../bridge";
+import type { SecretAnswerInput, SecretRemoveInput } from "../bridge";
 import { SecretCard } from "../components/SecretCard";
 import { SecretInput } from "../components/SecretInput";
 
@@ -174,7 +174,10 @@ describe("the secret request card", () => {
 
 	it("hides placeholder and format on an environment engine and sends no placeholder claim", async () => {
 		const onAnswer = vi.fn(
-			async (_requestId: string, _input: SecretAnswerInput): Promise<void> => undefined,
+			async (
+				_requestId: string,
+				_input: SecretAnswerInput | SecretRemoveInput,
+			): Promise<void> => undefined,
 		);
 		render(
 			<SecretCard
@@ -226,6 +229,28 @@ describe("the secret request card", () => {
 		);
 		expect(screen.queryByTestId("secret-request-sub-query")).toBeNull();
 		expect(screen.queryByTestId("secret-query-body-warning")).toBeNull();
+	});
+
+	it("saves only headers when there is no secrets proxy", async () => {
+		const onAnswer = vi.fn(async () => undefined);
+		render(
+			<SecretCard
+				request={{ ...request, substitution: { headers: false, query: true, body: true } }}
+				substitutes={false}
+				onAnswer={onAnswer}
+				onCancel={async () => undefined}
+			/>,
+		);
+		fireEvent.change(screen.getByTestId("secret-request-value"), { target: { value: "v" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+		await waitFor(() =>
+			expect(onAnswer).toHaveBeenCalledWith(
+				"s1",
+				expect.objectContaining({
+					substitution: { headers: true, query: false, body: false },
+				}),
+			),
+		);
 	});
 
 	it("allows a blank value for an existing secret and keeps the stored value", async () => {

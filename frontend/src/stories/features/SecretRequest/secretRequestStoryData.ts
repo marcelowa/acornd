@@ -108,7 +108,22 @@ export interface AskedSecret {
 	description: string;
 	hosts: string[];
 	oneTime?: boolean | undefined;
+	/** A request to delete the stored value, with what the gateway says about it. */
+	action?: "remove" | undefined;
+	scope?: "workspace" | "global" | undefined;
+	revealsGlobal?: boolean | undefined;
+	restartKind?: "worker" | "sandbox" | "worker-sandbox" | undefined;
 }
+
+export const removeGithub: AskedSecret = {
+	requestId: "remove-github",
+	name: "GITHUB_TOKEN",
+	description: "Read-only token for the release script",
+	hosts: ["api.github.com"],
+	action: "remove",
+	scope: "workspace",
+	restartKind: "worker-sandbox",
+};
 
 export const github: AskedSecret = {
 	requestId: "github",
@@ -164,12 +179,15 @@ function entriesOf(turns: readonly Turn[]): unknown[] {
 						type: "toolCall",
 						id: callId,
 						name: "secret",
-						arguments: { action: "request", name: turn.ask.name },
+						arguments: { action: turn.ask.action ?? "request", name: turn.ask.name },
 					},
 				],
 			});
 			add("pi.tool-result", {
-				content: `Queued ${turn.ask.name} for the user.`,
+				content:
+					turn.ask.action === "remove"
+						? `Queued the request to remove ${turn.ask.name} for the user.`
+						: `Queued ${turn.ask.name} for the user.`,
 				toolCallId: callId,
 				toolName: "secret",
 			});
@@ -189,6 +207,11 @@ export const asked: Turn[] = [
 	...opening,
 	{ ask: github },
 	{ agent: "I will continue when GITHUB_TOKEN is saved." },
+];
+
+export const askedRemoval = (secret: AskedSecret = removeGithub): Turn[] => [
+	{ user: "The release is out. Drop the GitHub token." },
+	{ ask: secret },
 ];
 
 export const askedOnce: Turn[] = [...opening, { ask: otp }];
@@ -230,7 +253,7 @@ export interface TranscriptSecretOptions {
 	waiting?: readonly AskedSecret[] | undefined;
 	answered?:
 		| readonly (AskedSecret & {
-				outcome: "saved" | "cancelled" | "active" | "used" | "unused";
+				outcome: "saved" | "cancelled" | "active" | "used" | "unused" | "removed" | "kept";
 		  })[]
 		| undefined;
 	/** Why the gateway refuses an answer. */
@@ -257,7 +280,7 @@ export function transcriptFixture(
 		...request,
 		conversationId: "7",
 		toolCallId: `call-${request.requestId}`,
-		action: "request",
+		action: request.action ?? "request",
 		queued: true,
 	}));
 	state.answeredSecrets = answered.map(({ requestId, name, outcome, oneTime }) => ({

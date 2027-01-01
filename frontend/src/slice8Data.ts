@@ -426,6 +426,11 @@ function parseSecret(raw: unknown): SecretMeta | undefined {
 		overrides: booleanOf(raw.overrides) ?? false,
 		overridden: booleanOf(raw.overridden) ?? false,
 		source: textOf(raw.source),
+		...(raw.restartKind === "worker" ||
+		raw.restartKind === "sandbox" ||
+		raw.restartKind === "worker-sandbox"
+			? { restartKind: raw.restartKind }
+			: {}),
 	};
 }
 

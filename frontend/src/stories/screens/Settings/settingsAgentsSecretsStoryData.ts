@@ -123,6 +123,17 @@ export const secretsOverriddenFixture: SecretsAnswer = (() => {
 	return rebuildSecrets(workspace, global, own);
 })();
 
+export const secretsRestartFixture: SecretsAnswer = (() => {
+	const workspace = clone(defaultSlice8Secrets.workspace);
+	const global = defaultSlice8Secrets.global.map((secret) => clone(secret));
+	const own = defaultSlice8Secrets.own.map((secret) =>
+		secret.name === "NPM_TOKEN"
+			? { ...clone(secret), restartKind: "worker" as const }
+			: clone(secret),
+	);
+	return rebuildSecrets(workspace, global, own);
+})();
+
 export const secretsMultiLocationFixture: SecretsAnswer = (() => {
 	const workspace = clone(defaultSlice8Secrets.workspace);
 	const global = defaultSlice8Secrets.global.map((secret) => clone(secret));

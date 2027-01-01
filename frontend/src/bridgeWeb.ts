@@ -51,6 +51,7 @@ import type {
 	RunsAnswer,
 	SecretsAnswer,
 	SecretAnswerInput,
+	SecretRemoveInput,
 	SecretAnswerResult,
 	SecretWrite,
 	SlashCommand,
@@ -1651,7 +1652,7 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 			workspace: string,
 			conversation: string,
 			requestId: string,
-			input: SecretAnswerInput,
+			input: SecretAnswerInput | SecretRemoveInput,
 		): Promise<SecretAnswerResult> {
 			const raw = await requestPost(
 				conversationPath(

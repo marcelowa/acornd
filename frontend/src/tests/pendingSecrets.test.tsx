@@ -4,7 +4,6 @@ import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets
 import { SecretCard } from "../components/SecretCard";
 import { parseWorkspaceState } from "../gatewayData";
 import {
-	answerableSecret,
 	answeredFrom,
 	applySecretEvent,
 	hydratePendingSecrets,
@@ -60,10 +59,62 @@ describe("pending secret data", () => {
 		}
 	});
 
-	it("never offers a value card for a remove request", () => {
-		expect(answerableSecret(request("a"))).toBe(true);
-		expect(answerableSecret(request("a", { oneTime: true }))).toBe(true);
-		expect(answerableSecret(request("a", { action: "remove" }))).toBe(false);
+	it("leaves a removal as Removed or Kept", () => {
+		const removal = request("a", { action: "remove", toolCallId: "call-a", name: "TOKEN" });
+		expect(answeredFrom(removal, "saved")[0]?.outcome).toBe("removed");
+		expect(answeredFrom(removal, "cancelled")[0]?.outcome).toBe("kept");
+	});
+});
+
+describe("the removal card", () => {
+	const removal = (extra: Partial<WireSecretEvent> = {}) =>
+		request("a", { action: "remove", name: "TOKEN", scope: "workspace", ...extra });
+
+	it("removes only on Remove and keeps on Keep", async () => {
+		const onAnswer = vi.fn(async () => undefined);
+		const onCancel = vi.fn(async () => undefined);
+		render(
+			<SecretCard
+				request={removal({ restartKind: "worker-sandbox" })}
+				onAnswer={onAnswer}
+				onCancel={onCancel}
+			/>,
+		);
+		expect(screen.queryByTestId("secret-request-value")).toBeNull();
+		expect(screen.getByText("worker and sandbox will restart")).toBeInTheDocument();
+		expect(screen.getByText("Commands will lose access to this secret.")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("a"));
+		expect(onAnswer).not.toHaveBeenCalled();
+		await waitFor(() => expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled());
+		fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+		await waitFor(() => expect(onAnswer).toHaveBeenCalledWith("a", { action: "remove" }));
+	});
+
+	it("says the global value applies again instead of losing access", () => {
+		render(
+			<SecretCard
+				request={removal({ revealsGlobal: true })}
+				onAnswer={nothing}
+				onCancel={nothing}
+			/>,
+		);
+		expect(screen.getByText(/the global value will apply here again/)).toBeInTheDocument();
+		expect(screen.queryByText("Commands will lose access to this secret.")).toBeNull();
+	});
+
+	it("lets only the admin remove a global secret", () => {
+		render(
+			<SecretCard
+				request={removal({ scope: "global" })}
+				admin={false}
+				onAnswer={nothing}
+				onCancel={nothing}
+			/>,
+		);
+		expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
 	});
 });
 

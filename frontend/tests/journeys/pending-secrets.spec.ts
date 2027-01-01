@@ -4,11 +4,13 @@ import {
 	asked,
 	askedLongAgo,
 	askedOnce,
+	askedRemoval,
 	askedTwice,
 	github,
 	npm,
 	oneTimeRow,
 	otp,
+	removeGithub,
 	pendingFixture,
 	queuedRow,
 	transcriptFixture,
@@ -310,6 +312,25 @@ for (const scenario of [
 		await page.getByTestId("pending-secrets-toggle").click();
 		await page.getByTestId(`pending-secret-${TOKEN}`).click();
 		await expect(page.getByRole("form", { name: "Set GITHUB_TOKEN" })).toBeVisible();
+	});
+}
+
+for (const choice of [
+	{ press: "Remove", method: "answer_secret_request", line: "secretGITHUB_TOKENRemoved" },
+	{ press: "Keep", method: "cancel_secret_request", line: "secretGITHUB_TOKENKept" },
+]) {
+	test(`a removal waits for the person, who presses ${choice.press}`, async ({ page }) => {
+		await open(page, transcriptFixture(askedRemoval(), { waiting: [removeGithub] }));
+		const card = page.getByTestId("secret-remove-card");
+		await expect(card).toContainText("worker and sandbox will restart");
+		await expect(card.getByTestId("secret-request-value")).toHaveCount(0);
+		expect(await callsTo(page, "answer_secret_request")).toEqual([]);
+		await card.getByRole("button", { name: choice.press }).click();
+		await expect(card).toHaveCount(0);
+		await expect(page.getByTestId("secret-answered")).toHaveText(choice.line);
+		expect(await callsTo(page, choice.method)).toEqual([
+			expect.objectContaining({ requestId: "remove-github" }),
+		]);
 	});
 }
 

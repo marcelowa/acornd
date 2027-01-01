@@ -7,11 +7,22 @@ export interface AnsweredSecret {
 	toolCallId: string;
 	name: string;
 	oneTime?: boolean | undefined;
-	/** A one-time value is not saved: it is "active", then "used" or "unused". */
-	outcome: "saved" | "cancelled" | "active" | "used" | "unused";
+	/**
+	 * A removal is "removed" or "kept". A one-time value is not saved: it is "active", then
+	 * "used" or "unused".
+	 */
+	outcome: "saved" | "cancelled" | "active" | "used" | "unused" | "removed" | "kept";
 }
 
-const OUTCOMES: readonly unknown[] = ["saved", "cancelled", "active", "used", "unused"];
+const OUTCOMES: readonly unknown[] = [
+	"saved",
+	"cancelled",
+	"active",
+	"used",
+	"unused",
+	"removed",
+	"kept",
+];
 
 /** Read `State.answeredSecrets`. */
 export function parseAnsweredSecrets(raw: unknown): AnsweredSecret[] {
@@ -57,12 +68,14 @@ export function answeredFrom(
 		requestId === undefined ||
 		conversationId === undefined ||
 		toolCallId === undefined ||
-		name === undefined ||
-		!answerableSecret(request)
+		name === undefined
 	) {
 		return [];
 	}
 	const closed = { requestId, conversationId, toolCallId, name };
+	if (request.action === "remove") {
+		return [{ ...closed, outcome: outcome === "saved" ? "removed" : "kept" }];
+	}
 	if (request.oneTime !== true) return [{ ...closed, outcome }];
 	return [
 		{
@@ -116,9 +129,4 @@ export function applySecretEvent(
 	return current.some((item) => item.requestId === event.requestId)
 		? current.map((item) => (item.requestId === event.requestId ? event : item))
 		: [...current, event];
-}
-
-/** Whether the card can answer a request. A remove request has no value to type. */
-export function answerableSecret(item: WireSecretEvent): boolean {
-	return item.action !== "remove";
 }
