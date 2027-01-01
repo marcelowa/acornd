@@ -359,7 +359,7 @@ func removalRefusal(caller control.Caller, prompt control.SecretPrompt, scope st
 }
 
 // answerRemoval deletes exactly the entry the card showed, after a person confirmed it. An
-// entry that is already gone deletes nothing else and leaves the request waiting.
+// entry that is already gone deletes nothing else, and the request is closed as removed.
 func (s *Server) answerRemoval(w http.ResponseWriter, r *http.Request, store *vault.Store, ctl *control.Control, prompt control.SecretPrompt) {
 	scope := vault.Scope(prompt.Scope)
 	workspace := ""
@@ -367,18 +367,21 @@ func (s *Server) answerRemoval(w http.ResponseWriter, r *http.Request, store *va
 		workspace = ctl.WorkspacePath()
 	}
 	effect := s.workspaces.RemovalEffect(scope, workspace, prompt.Name)
-	if err := store.Delete(scope, workspace, prompt.Name); err != nil {
+	// Gone already means another card or a save that failed half way removed it. What was
+	// confirmed is true, and refusing would leave a card that can only say Kept.
+	err := store.Delete(scope, workspace, prompt.Name)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
 		ctl.ReleaseSecretRequest(prompt.RequestID)
-		if errors.Is(err, vault.ErrNotFound) {
-			http.Error(w, prompt.Name+" is no longer stored, so nothing was removed", http.StatusNotFound)
-			return
-		}
 		secretFailure(w, err)
 		return
 	}
 	// Asked after the delete: what is left under the name is what shows through now.
 	reveals := scope == vault.Workspace && ctl.GlobalSecretExists(prompt.Name)
 	s.applySecrets(r, scope, workspace)
+	if err != nil {
+		// Whatever restart the earlier delete still owes.
+		effect = control.SecretEffect{RestartRequired: ctl.SecretsRestart(), RestartKind: ctl.SecretsRestartKind()}
+	}
 	if !ctl.ResolveSecretClaim(prompt, control.SecretResolution{
 		Action:          "remove",
 		Removed:         true,
@@ -387,7 +390,7 @@ func (s *Server) answerRemoval(w http.ResponseWriter, r *http.Request, store *va
 		RestartRequired: effect.RestartRequired,
 		RestartKind:     effect.RestartKind,
 	}) {
-		unrecorded(w, ctl, prompt, "the secret was removed, but the request is still waiting: cancel it",
+		unrecorded(w, ctl, prompt, "the secret was removed, but the request is still waiting: answer it again",
 			"the secret was removed, but the request was already stopped")
 		return
 	}

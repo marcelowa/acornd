@@ -396,7 +396,8 @@ run ends, so an unused value does not stay usable by later commands. The card's 
 a person presses `Remove` on the card; `Keep`, Stop, hide, a restart or an unanswered card delete
 nothing, and nothing removes a secret on its own. The request records the entry it names: the
 workspace's own value, or else the global one. The answer deletes exactly that entry; if it is
-gone, nothing else is touched and the request stays. A global entry is the admin's to remove. The
+already gone, nothing else is touched and the request closes as removed, so a card cannot be left
+with only `Keep` to press. A global entry is the admin's to remove. The
 continuation says the secret was removed, or that the global value now applies.
 
 **Restart reporting.** `restartKind` is `worker`, `sandbox` or `worker-sandbox`, replacing the
@@ -454,3 +455,8 @@ gateway writes the vault later it drops the marker; a later upgrade runs the ide
 again. The script bridge also closes the gap where `msb modify --secret` always creates
 `$MSB_<NAME>`: after the CLI adds a new secret to an existing sandbox, the bridge sets its desired
 placeholder; adding or changing a placeholder without that path is still refused.
+
+**One-time values, after review.** A grant is checked and installed in one step, so two answers
+cannot take one name or placeholder. It is refused while the sandbox still owes the restart that
+would let it reach the proxy. A stored secret that takes a live value's name or placeholder ends
+it unused. Spent and dropped values stay in memory, only so a support bundle can redact them.

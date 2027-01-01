@@ -22,6 +22,9 @@ const noProxyForOneTime = "One-time values need a workspace that already has a r
 const proxyGoneForOneTime = "The workspace no longer has a running secrets proxy, so the one-time value " +
 	"was not applied. The request is still waiting; cancel it or try again."
 
+const sandboxNotReadyForOneTime = "The sandbox has to restart before it can use the secrets proxy. " +
+	"Try again after the running work ends, or ask for a stored secret."
+
 // oneTimeGrant is one live value. It is never serialized.
 type oneTimeGrant struct {
 	id             string
@@ -44,6 +47,9 @@ type oneTimeStore struct {
 	grants map[string]*oneTimeGrant
 	// ended is the grants that are over, for a continuation that has not been sent yet.
 	ended map[string]bool
+	// spent is the values of ended grants. A server may have echoed one into a log, so a support
+	// bundle still redacts it.
+	spent []string
 }
 
 // OneTimeAnswer is what the card sent for a one-time request.
@@ -98,15 +104,19 @@ func (c *Control) AnswerOneTime(prompt SecretPrompt, answer OneTimeAnswer) (OneT
 		},
 	}
 	result := OneTimeResult{Placeholder: entry.Placeholder, Hosts: entry.Hosts, Substitution: substitution}
-	recorded := c.ResolveSecretClaim(prompt, SecretResolution{
+	outcome := SecretResolution{
 		OneTime:      true,
 		Active:       true,
 		Placeholder:  result.Placeholder,
 		Hosts:        result.Hosts,
 		Substitution: &substitution,
 		Format:       entry.Format,
-		activate:     func() { c.addOneTime(grant) },
-	})
+		admit:        func() (func(), error) { return c.admitOneTime(entry, grant) },
+	}
+	recorded, err := c.resolveClaim(prompt, outcome)
+	if err != nil {
+		return OneTimeResult{}, false, err
+	}
 	return result, recorded, nil
 }
 
@@ -127,6 +137,10 @@ func (c *Control) oneTimeRefusal(noProxy string) string {
 	c.mu.RUnlock()
 	if !running || !c.opts.Workspace.SandboxPolicy(c.opts.DataDir, c.opts.UserHome).Egress {
 		return noProxy
+	}
+	// A proxy that started after the sandbox did is not one its commands can reach yet.
+	if kind := c.SecretsRestartKind(); kind == restartSandboxKind || kind == restartWorkerSandboxKind {
+		return sandboxNotReadyForOneTime
 	}
 	return ""
 }
@@ -167,60 +181,98 @@ func (c *Control) oneTimeEntry(in vault.Upsert) (vault.Entry, error) {
 	if err != nil {
 		return vault.Entry{}, err
 	}
-	var effective []vault.Entry
-	if c.opts.Vault != nil {
-		if effective, err = c.opts.Vault.Resolve(c.opts.Workspace.Path); err != nil {
-			return vault.Entry{}, err
-		}
+	stored, err := c.storedEntries()
+	if err != nil {
+		return vault.Entry{}, err
 	}
 	c.oneTime.mu.Lock()
-	for _, live := range c.oneTime.grants {
-		effective = append(effective, vault.Entry{
-			Name: live.grant.Name, Value: live.grant.Value, Placeholder: live.grant.Placeholder,
-		})
-	}
-	c.oneTime.mu.Unlock()
-	if slices.ContainsFunc(effective, func(other vault.Entry) bool { return other.Name == entry.Name }) {
-		return vault.Entry{}, SecretRefusedError{
-			Message: entry.Name + " is already stored. Choose a different name for a one-time value.",
-		}
-	}
-	if err := vault.ValidateEffectiveSet(append(effective, entry)); err != nil {
+	defer c.oneTime.mu.Unlock()
+	if err := c.fitsOneTimeLocked(stored, entry); err != nil {
 		return vault.Entry{}, err
 	}
 	return entry, nil
 }
 
-func (c *Control) addOneTime(grant oneTimeGrant) {
+func (c *Control) storedEntries() ([]vault.Entry, error) {
+	if c.opts.Vault == nil {
+		return nil, nil
+	}
+	return c.opts.Vault.Resolve(c.opts.Workspace.Path)
+}
+
+// fitsOneTimeLocked is whether a one-time entry can sit beside the stored and the live ones.
+func (c *Control) fitsOneTimeLocked(stored []vault.Entry, entry vault.Entry) error {
+	sameName := func(other vault.Entry) bool { return other.Name == entry.Name }
+	if slices.ContainsFunc(stored, sameName) {
+		return SecretRefusedError{
+			Message: entry.Name + " is already stored. Choose a different name for a one-time value.",
+		}
+	}
+	effective := slices.Clone(stored)
+	for _, live := range c.oneTime.grants {
+		if live.grant.Name == entry.Name {
+			return SecretRefusedError{
+				Message: entry.Name + " already has a live one-time value. Wait until it is used, or choose a different name.",
+			}
+		}
+		effective = append(effective, vault.Entry{
+			Name: live.grant.Name, Value: live.grant.Value, Placeholder: live.grant.Placeholder,
+		})
+	}
+	return vault.ValidateEffectiveSet(append(effective, entry))
+}
+
+// admitOneTime checks and installs a grant in one step, so two answers cannot take one
+// placeholder and the proxy cannot stop in between. The returned function takes it back.
+func (c *Control) admitOneTime(entry vault.Entry, grant oneTimeGrant) (func(), error) {
+	c.proxyMu.Lock()
+	defer c.proxyMu.Unlock()
+	if refusal := c.oneTimeRefusal(proxyGoneForOneTime); refusal != "" {
+		return nil, SecretRefusedError{Message: refusal}
+	}
+	stored, err := c.storedEntries()
+	if err != nil {
+		return nil, err
+	}
 	c.mu.RLock()
 	proxy := c.proxy
 	c.mu.RUnlock()
 	c.oneTime.mu.Lock()
 	defer c.oneTime.mu.Unlock()
+	if err := c.fitsOneTimeLocked(stored, entry); err != nil {
+		return nil, err
+	}
 	if c.oneTime.grants == nil {
 		c.oneTime.grants = map[string]*oneTimeGrant{}
 		c.oneTime.ended = map[string]bool{}
 	}
 	c.oneTime.grants[grant.id] = &grant
-	if proxy != nil {
-		proxy.Add(grant.grant)
-	}
+	proxy.Add(grant.grant)
 	workerpool.Log("secrets %s: one-time %s created", c.opts.Workspace.Name, grant.grant.Name)
+	return func() {
+		c.oneTime.mu.Lock()
+		defer c.oneTime.mu.Unlock()
+		delete(c.oneTime.grants, grant.id)
+		proxy.Remove(grant.id)
+	}, nil
 }
 
 // setProxyGrants gives the proxy the stored secrets and the live one-time values together.
 func (c *Control) setProxyGrants(proxy *secretsproxy.Proxy, delivered []sandbox.Secret) {
 	grants := grantsForActive(delivered, c.activeSubstitutes())
-	stored := map[string]bool{}
+	names, placeholders := map[string]bool{}, map[string]bool{}
 	for _, grant := range grants {
-		stored[grant.Placeholder] = true
+		names[grant.Name], placeholders[grant.Placeholder] = true, true
 	}
+	// A stored secret that takes a live one-time value's name or placeholder ends it, so its
+	// card does not go on saying it is active.
+	c.dropOneTime(func(live oneTimeGrant) bool {
+		return names[live.grant.Name] || placeholders[live.grant.Placeholder]
+	})
 	c.oneTime.mu.Lock()
 	defer c.oneTime.mu.Unlock()
 	for _, live := range c.oneTime.grants {
-		if !stored[live.grant.Placeholder] {
-			grants = append(grants, live.grant)
-		}
+		grants = append(grants, live.grant)
 	}
 	proxy.SetGrants(grants)
 }
@@ -231,11 +283,11 @@ func (c *Control) hasOneTimeGrants() bool {
 	return len(c.oneTime.grants) > 0
 }
 
-// oneTimeValues is the live values, for redaction only.
+// oneTimeValues is the live and ended values, for redaction only.
 func (c *Control) oneTimeValues() []string {
 	c.oneTime.mu.Lock()
 	defer c.oneTime.mu.Unlock()
-	values := make([]string, 0, len(c.oneTime.grants))
+	values := slices.Clone(c.oneTime.spent)
 	for _, live := range c.oneTime.grants {
 		values = append(values, live.grant.Value)
 	}
@@ -290,6 +342,12 @@ func (c *Control) oneTimeSettled(conversationID, submission string) {
 	})
 }
 
+func (c *Control) endOneTimeLocked(id string) {
+	c.oneTime.spent = append(c.oneTime.spent, c.oneTime.grants[id].grant.Value)
+	delete(c.oneTime.grants, id)
+	c.oneTime.ended[id] = true
+}
+
 // dropOneTime ends the matching grants unused.
 func (c *Control) dropOneTime(match func(oneTimeGrant) bool) {
 	c.mu.RLock()
@@ -304,8 +362,7 @@ func (c *Control) dropOneTime(match func(oneTimeGrant) bool) {
 		if proxy != nil {
 			proxy.Revoke(id)
 		}
-		delete(c.oneTime.grants, id)
-		c.oneTime.ended[id] = true
+		c.endOneTimeLocked(id)
 		dropped = append(dropped, *live)
 	}
 	c.oneTime.mu.Unlock()
@@ -320,8 +377,7 @@ func (c *Control) oneTimeUsed(id, name, host string) {
 	c.oneTime.mu.Lock()
 	live := c.oneTime.grants[id]
 	if live != nil {
-		delete(c.oneTime.grants, id)
-		c.oneTime.ended[id] = true
+		c.endOneTimeLocked(id)
 	}
 	c.oneTime.mu.Unlock()
 	if live == nil {

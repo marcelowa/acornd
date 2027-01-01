@@ -242,6 +242,8 @@ func appliedFingerprint(delivered []sandbox.Secret) string {
 // proxy that is already listening is given the new grants instead of a second listener, which is
 // what makes a rotation live rather than a restart.
 func (c *Control) startSecretsProxy(delivery sandbox.Delivery, delivered []sandbox.Secret) (*secretsproxy.Proxy, error) {
+	c.proxyMu.Lock()
+	defer c.proxyMu.Unlock()
 	proxy, _, err := c.ensureSecretsProxy(delivery, delivered)
 	return proxy, err
 }
@@ -249,7 +251,7 @@ func (c *Control) startSecretsProxy(delivery sandbox.Delivery, delivered []sandb
 // ensureSecretsProxy is startSecretsProxy with the fact its caller needs: whether the workspace's
 // proxy topology changed. Starting the first proxy or stopping the last one is a change the guest
 // and the worker cannot absorb, because both learned the old topology when they started; a grant
-// swap under the same listener is not.
+// swap under the same listener is not. The caller holds proxyMu.
 func (c *Control) ensureSecretsProxy(delivery sandbox.Delivery, delivered []sandbox.Secret) (*secretsproxy.Proxy, bool, error) {
 	c.mu.Lock()
 	running := c.proxy
@@ -488,11 +490,26 @@ func resolveEntries(entries []vault.Entry, delivery sandbox.Delivery) sandboxSec
 // cannot change a running process's environment, so its worker is restarted. A stopped
 // workspace has nothing to apply: its next start reads the vault.
 func (c *Control) ApplySecrets(ctx context.Context, deferRestart bool) error {
-	c.noteVaultSeen()
+	// Taken before the entries are read, so a write in between is applied again.
+	fingerprint := c.vaultFingerprint()
 	manager, resolved, delivery, ok, err := c.secretsTarget()
 	if err != nil || !ok {
 		return err
 	}
+	if err := c.applyResolved(ctx, manager, resolved, delivery, deferRestart); err != nil {
+		return err
+	}
+	c.setVaultSeen(fingerprint)
+	return nil
+}
+
+func (c *Control) applyResolved(
+	ctx context.Context,
+	manager *sandbox.Manager,
+	resolved sandboxSecrets,
+	delivery sandbox.Delivery,
+	deferRestart bool,
+) error {
 	if resolved.problem != "" {
 		c.recordSecrets(resolved.state, resolved.problem, nil)
 		return nil
@@ -543,8 +560,12 @@ func (c *Control) applyEngineSecrets(ctx context.Context, manager *sandbox.Manag
 // change is different: the worker learned the old placeholder literal at start, so it needs a
 // restart and the proxy keeps serving the old literal until then.
 func (c *Control) applyProxySecrets(ctx context.Context, resolved sandboxSecrets, deferRestart bool) error {
+	// Held until the owed restart is recorded: a one-time answer must not see the new proxy
+	// without it.
+	c.proxyMu.Lock()
 	_, changed, err := c.ensureSecretsProxy(sandbox.DeliverySubstitute, resolved.delivered)
 	if err != nil {
+		c.proxyMu.Unlock()
 		c.recordSecrets(resolved.state, err.Error(), nil)
 		return err
 	}
@@ -556,6 +577,7 @@ func (c *Control) applyProxySecrets(ctx context.Context, resolved sandboxSecrets
 		kind = restartWorkerSandboxKind
 	}
 	c.recordSecretsWithKind(resolved.state, "", &restart, kind)
+	c.proxyMu.Unlock()
 	if restart && !deferRestart && !c.AnyRunning() {
 		// Nobody is running: apply it now instead of waiting for a submission that may be
 		// hours away. A run in flight, or a card answered during one, waits for that run.
@@ -1104,9 +1126,9 @@ type SecretResolution struct {
 	Substitution    *protocol.Substitution
 	Format          string
 
-	// activate installs a one-time grant once the answer is on file and before anything can
-	// send its continuation.
-	activate func()
+	// admit installs a one-time grant before the answer is put on file, or refuses. The returned
+	// function takes it back when the answer cannot be recorded.
+	admit func() (func(), error)
 }
 
 // ResolveSecretClaim records the outcome for a request the caller already claimed through
@@ -1114,9 +1136,16 @@ type SecretResolution struct {
 // intent, publishes the outcome, and dispatches the continuation. The tool was already told
 // queued and is not called again. A caller without the claim token cannot commit another answer.
 func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResolution) bool {
+	recorded, err := c.resolveClaim(prompt, outcome)
+	return recorded && err == nil
+}
+
+// resolveClaim is ResolveSecretClaim with the reason an answer was refused before anything was
+// recorded. A refused claim is still held: the caller releases it.
+func (c *Control) resolveClaim(prompt SecretPrompt, outcome SecretResolution) (bool, error) {
 	request, ok := c.claimedPending(prompt.RequestID, prompt.ClaimToken)
 	if !ok {
-		return false
+		return false, nil
 	}
 	action := actionOfRequest(request)
 	if outcome.Action != "" {
@@ -1128,18 +1157,21 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 		if err != nil {
 			c.ReleaseSecretRequest(request.ID)
 			workerpool.Log("cancel secret request: %v", err)
-			return false
+			return false, nil
 		}
 		c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: cancelledEvent(request, action, oneTime, outcome)})
 		c.publish(protocol.Frame{Type: "state"})
-		return true
+		return true, nil
 	}
 	continuation := c.continuationFor(request, action, oneTime, outcome)
-	err := c.commitAnswer(request.ID, continuation, outcome.activate)
+	refused, err := c.commitAnswer(request.ID, continuation, outcome.admit)
+	if refused != nil {
+		return false, refused
+	}
 	if err != nil {
 		c.ReleaseSecretRequest(request.ID)
 		workerpool.Log("resolve secret request: %v", err)
-		return false
+		return false, nil
 	}
 	restartKind := c.restartKindFor(outcome.RestartKind, outcome.RestartRequired)
 	c.publish(protocol.Frame{Type: "secret", ConversationID: request.ConversationID, Secret: resolvedEvent(request, action, oneTime, outcome, continuation, restartKind)})
@@ -1148,7 +1180,7 @@ func (c *Control) ResolveSecretClaim(prompt SecretPrompt, outcome SecretResoluti
 	if continuation != nil {
 		c.dispatchPendingContinuations(context.Background())
 	}
-	return true
+	return true, nil
 }
 
 func cancelledEvent(request pendingRequest, action string, oneTime bool, outcome SecretResolution) *protocol.SecretEvent {
@@ -1360,19 +1392,27 @@ func resolvedEvent(request pendingRequest, action string, oneTime bool, outcome 
 	return event
 }
 
-// commitAnswer records an answer. A one-time grant is installed under the lock continuations are
-// sent under, so none can be sent between the record and its value.
-func (c *Control) commitAnswer(requestID string, continuation *pendingContinuation, activate func()) error {
-	if activate == nil {
-		return c.commitPendingResolution(requestID, continuation)
+// commitAnswer records an answer. A one-time grant is admitted first, and under the lock
+// continuations are sent under, so none can be sent between the value and its record.
+func (c *Control) commitAnswer(
+	requestID string,
+	continuation *pendingContinuation,
+	admit func() (func(), error),
+) (refused, failed error) {
+	if admit == nil {
+		return nil, c.commitPendingResolution(requestID, continuation)
 	}
 	c.lifecycle.Lock()
 	defer c.lifecycle.Unlock()
-	if err := c.commitPendingResolution(requestID, continuation); err != nil {
-		return err
+	undo, err := admit()
+	if err != nil {
+		return err, nil
 	}
-	activate()
-	return nil
+	if err := c.commitPendingResolution(requestID, continuation); err != nil {
+		undo()
+		return nil, err
+	}
+	return nil, nil
 }
 
 // cancelSecrets cancels pending requests for one conversation when its run is stopped,

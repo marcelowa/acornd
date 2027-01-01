@@ -132,3 +132,39 @@ func TestForgettingAWorkspaceDeletesItsSecretsAndNoOthers(t *testing.T) {
 		t.Fatalf("left = %+v %v", left, err)
 	}
 }
+
+// A change made while the worker is down is not marked as applied, so it is applied later.
+func TestAVaultEditWhileTheWorkerIsDownIsNotForgotten(t *testing.T) {
+	control, _, store := removalControl(t, "ONE", "TWO")
+	control.noteVaultSeen()
+	control.conversations = []protocol.ConversationInfo{{ID: "7", Running: true}}
+	if err := store.Delete(vault.Workspace, control.opts.Workspace.Path, "TWO"); err != nil {
+		t.Fatal(err)
+	}
+	control.workerUp = false
+	if err := control.ApplySecrets(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	control.workerUp = true
+
+	control.reconcileVault(context.Background())
+
+	if !control.SecretsRestart() {
+		t.Error("the removal never reached the workspace")
+	}
+}
+
+// The card asks what is true now, not what was true when the agent asked.
+func TestAPendingRemovalSaysWhetherTheGlobalValueStillShowsThrough(t *testing.T) {
+	control, worker, store := removalControl(t, "ONE")
+	control.handleSecretRequest(protocol.Frame{
+		Type: "secret_request", ID: "s1", ConversationID: "7", Action: "remove", Name: "ONE",
+	})
+	waitForSecretAnswer(t, worker, "s1")
+	if _, err := store.Upsert(vault.Upsert{Name: "ONE", Scope: vault.Global, Description: "d", Value: "g"}); err != nil {
+		t.Fatal(err)
+	}
+	if pending := control.pendingSnapshot(); len(pending) != 1 || !pending[0].RevealsGlobal {
+		t.Errorf("pending = %+v", pending)
+	}
+}

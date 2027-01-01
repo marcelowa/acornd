@@ -132,10 +132,12 @@ func (c *Control) vaultFingerprint() string {
 	return string(sum[:])
 }
 
-// noteVaultSeen records the vault state about to be applied. It is taken before the entries
-// are read for delivery, so a write in between is applied again rather than missed.
+// noteVaultSeen records the vault state a starting worker is about to read.
 func (c *Control) noteVaultSeen() {
-	fingerprint := c.vaultFingerprint()
+	c.setVaultSeen(c.vaultFingerprint())
+}
+
+func (c *Control) setVaultSeen(fingerprint string) {
 	c.mu.Lock()
 	c.vaultSeen = fingerprint
 	c.mu.Unlock()

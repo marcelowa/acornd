@@ -441,3 +441,23 @@ func TestASandboxThatCannotBeProducedIsReportedAsAState(t *testing.T) {
 		t.Error("the state should still name the engine that was asked for")
 	}
 }
+
+// Restarts come from web requests, the deferred restart and the vault sweep. Two that overlap
+// must not leave two harnesses over one storage.
+func TestOverlappingStartsLeaveOneWorker(t *testing.T) {
+	control := New(Options{
+		Workspace:     Workspace{Name: "w", Path: t.TempDir()},
+		DataDir:       t.TempDir(),
+		StoragePath:   t.TempDir() + "/storage",
+		WorkerCommand: []string{"cat"},
+		OnStage:       func(string) { time.Sleep(100 * time.Millisecond) },
+	})
+	t.Cleanup(control.stopWorker)
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- control.startWorker(context.Background()) }()
+	}
+	if first, second := <-results, <-results; (first == nil) == (second == nil) {
+		t.Fatalf("starts = %v, %v", first, second)
+	}
+}

@@ -204,6 +204,19 @@ func (p *Proxy) Revoke(id string) {
 	p.finishLocked(id, "is no longer available")
 }
 
+// Remove takes back a grant that was never handed out, so the same one can be added again.
+func (p *Proxy) Remove(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := make([]Grant, 0, len(p.grants))
+	for _, grant := range p.grants {
+		if grant.ID != id {
+			next = append(next, grant)
+		}
+	}
+	p.grants = next
+}
+
 // finishLocked turns one live single-use grant into a refusal. The slice is replaced rather than
 // written, because a request may still be reading the old one.
 func (p *Proxy) finishLocked(id, why string) {

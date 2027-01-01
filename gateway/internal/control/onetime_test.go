@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/protocol"
 	"github.com/marcelowa/acornd/gateway/internal/sandbox"
@@ -173,5 +174,82 @@ func TestOneTimeRefusals(t *testing.T) {
 	answer := askOneTime(t, control, worker, "s2", "OTHER")
 	if !answer.Cancelled || !strings.Contains(answer.Reason, "already has a running secrets proxy") {
 		t.Errorf("request without a proxy = %+v", answer)
+	}
+}
+
+// Two cards for one name, both past their first check: only one may take the placeholder.
+func TestTwoOneTimeAnswersCannotShareAPlaceholder(t *testing.T) {
+	control, worker, _ := oneTimeControl(t)
+	control.handleSecretRequest(protocol.Frame{
+		Type: "secret_request", ID: "s1", ConversationID: "7", Name: "OTP",
+		Description: "a code", Hosts: []string{"api.example.com"}, OneTime: true,
+	})
+	waitForSecretAnswer(t, worker, "s1")
+	control.handleSecretRequest(protocol.Frame{
+		Type: "secret_request", ID: "s2", ConversationID: "8", Name: "OTP",
+		Description: "a code", Hosts: []string{"api.example.com"}, OneTime: true,
+	})
+	waitForSecretAnswer(t, worker, "s2")
+	var prompts []SecretPrompt
+	for _, pending := range control.pendingSnapshot() {
+		prompt, _ := control.ClaimSecretRequest(pending.RequestID)
+		prompts = append(prompts, prompt)
+	}
+	// Both wait for lifecycle, so both have checked before either installs.
+	control.lifecycle.Lock()
+	results := make(chan error, len(prompts))
+	for _, prompt := range prompts {
+		go func() {
+			_, _, err := control.AnswerOneTime(prompt, OneTimeAnswer{
+				Value: prompt.RequestID, Description: "a code", Hosts: prompt.Hosts,
+			})
+			results <- err
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	control.lifecycle.Unlock()
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("answers = %v, %v", first, second)
+	}
+	if err := errors.Join(first, second); !strings.Contains(err.Error(), "already has a live one-time value") {
+		t.Errorf("refusal = %v", err)
+	}
+	if got := len(control.oneTimeValues()); got != 1 {
+		t.Errorf("live values = %d", got)
+	}
+}
+
+func TestAOneTimeValueWaitsForTheSandboxThatCanReachTheProxy(t *testing.T) {
+	control, worker, _ := oneTimeControl(t)
+	askOneTime(t, control, worker, "s1", "OTP")
+	restart := true
+	control.recordSecretsWithKind(nil, "", &restart, restartWorkerSandboxKind)
+	if _, err := answerOneTime(t, control, oneTimeTestValue); err == nil ||
+		!strings.Contains(err.Error(), "has to restart") {
+		t.Fatalf("answer = %v", err)
+	}
+	if control.hasOneTimeGrants() || len(control.pendingSnapshot()) != 1 {
+		t.Fatalf("pending = %+v", control.pendingSnapshot())
+	}
+}
+
+// A stored secret that takes the name ends the one-time value, and a bundle still redacts it.
+func TestAStoredSecretEndsALiveOneTimeValueOfItsName(t *testing.T) {
+	control, worker, _ := oneTimeControl(t)
+	askOneTime(t, control, worker, "s1", "OTP")
+	if _, err := answerOneTime(t, control, oneTimeTestValue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.startSecretsProxy(sandbox.DeliverySubstitute, []sandbox.Secret{{
+		Name: "OTP", Value: "kept-value", Hosts: []string{"api.example.com"}, Headers: true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if control.hasOneTimeGrants() || oneTimeOutcome(t, control) != outcomeUnused {
+		t.Fatalf("outcome = %s", oneTimeOutcome(t, control))
+	}
+	if got := control.supportOptions().Ephemeral; len(got) != 1 || got[0] != oneTimeTestValue {
+		t.Errorf("redaction values = %v", got)
 	}
 }

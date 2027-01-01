@@ -293,16 +293,20 @@ func TestAWorkspaceRemovalRevealsTheGlobalValue(t *testing.T) {
 	}
 }
 
-// An entry that is gone by the time the card is confirmed deletes nothing else.
-func TestAStaleRemovalDeletesNothing(t *testing.T) {
+// An entry that is gone by the time the card is confirmed deletes nothing else, and the request
+// closes as removed rather than staying with only Keep to press.
+func TestAStaleRemovalDeletesNothingAndCloses(t *testing.T) {
 	fixture := newQueuedFixture(t, removal("s1", "OLD"))
 	id := fixture.ids["r1"]
 	if err := fixture.store.Delete(vault.Global, "", "OLD"); err != nil {
 		t.Fatal(err)
 	}
 
-	assertRefused(t, fixture.answer(t, "me@example.com", id, `{"action":"remove"}`), http.StatusNotFound, "nothing was removed")
-	fixture.assertPending(t, id)
+	recorder := fixture.answer(t, "me@example.com", id, `{"action":"remove"}`)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"removed":true`) {
+		t.Fatalf("remove = %d %s", recorder.Code, recorder.Body.String())
+	}
+	fixture.waitForPrompt(t, "the global secret OLD was removed")
 }
 
 // An answer the queue file cannot record is not reported as a success.

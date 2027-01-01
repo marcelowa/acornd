@@ -372,6 +372,10 @@ type Control struct {
 	// only starts when no run is active; a prompt accepted during one waits, and a restart
 	// waits for an admitted prompt's run. It is not the worker's lifetime lock.
 	lifecycle sync.Mutex
+	// startMu admits one worker start or restart at a time. proxyMu makes a proxy start or stop,
+	// and the restart it owes, one step for a one-time answer. Both come after lifecycle.
+	startMu sync.Mutex
+	proxyMu sync.Mutex
 	// vaultSeen is a digest of the vault entries last applied here, guarded by mu.
 	vaultSeen string
 	// oneTime is the live one-time values: memory only.

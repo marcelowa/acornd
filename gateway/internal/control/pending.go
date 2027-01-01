@@ -551,6 +551,10 @@ func (c *Control) pendingSnapshot() []PendingSecret {
 		// Worked out now rather than stored: it depends on what is running.
 		effect := c.RemovalEffect(vault.Scope(pending[index].Scope), pending[index].Name)
 		pending[index].RestartRequired, pending[index].RestartKind = effect.RestartRequired, effect.RestartKind
+		// So does whether a global value shows through afterwards.
+		if scope, reveals, found := c.removeBacking(pending[index].Name); found && scope == pending[index].Scope {
+			pending[index].RevealsGlobal = reveals
+		}
 	}
 	return pending
 }
@@ -938,7 +942,7 @@ func continuationDetail(item pendingContinuation) (detail, tail string) {
 		if item.active {
 			return oneTimeActiveDetail(item), ""
 		}
-		return fmt.Sprintf("the one-time value %s is no longer available because it is not stored and the gateway restarted. Ask for it again if you still need it.", item.Name), ""
+		return fmt.Sprintf("the one-time value %s is no longer available because it is not stored and was dropped before it could be used: the gateway restarted, the workspace closed or the worker stopped. Ask for it again if you still need it.", item.Name), ""
 	}
 	detail = fmt.Sprintf("the secret %s is now available to commands in the sandbox.", item.Name)
 	return detail, fmt.Sprintf("Use the environment variable %s.", item.Name)
