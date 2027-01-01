@@ -105,19 +105,6 @@ export function CompactSessions({
 					<span>{workspaceTitle}</span>
 					<span className="tri" />
 				</button>
-				{capabilities.multiGateway ? (
-					<button
-						type="button"
-						className="mchip mono compact-gateway-chip"
-						title="Switch gateway"
-						onClick={openGateways}
-						data-testid="compact-gateway-chip"
-					>
-						<Dot tone={gatewayTone} />
-						<span>{gatewayRow?.name ?? "No gateway"}</span>
-						<span className="tri" />
-					</button>
-				) : null}
 				<button
 					type="button"
 					className="micon"
@@ -254,9 +241,6 @@ export function CompactSessions({
 									const selected = realMode
 										? real.selectedConversationId === id
 										: selectedId === id;
-									const child = realMode
-										? realItem?.root === false
-										: previewItem?.child === true;
 									const tone = realMode
 										? realItem?.running === true
 											? runState(true, realItem.updatedAt, new Date()) ===
@@ -280,7 +264,7 @@ export function CompactSessions({
 										>
 											<button
 												type="button"
-												className={`msrow${selected ? " sel" : ""}${child ? " child" : ""}`}
+												className={`msrow${selected ? " sel" : ""}`}
 												onClick={() => {
 													void commands.run("session.select", {
 														conversationId: id,

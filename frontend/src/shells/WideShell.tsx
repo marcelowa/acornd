@@ -416,7 +416,7 @@ export function WideShell({
 															{renaming !== null &&
 															renaming.id === conversation.id ? (
 																<div
-																	className={`srow srow-edit${conversation.id === real.selectedConversationId ? " sel" : ""}${conversation.root ? "" : " child"}`}
+																	className={`srow srow-edit${conversation.id === real.selectedConversationId ? " sel" : ""}`}
 																	data-testid={`conversation-${conversation.id}`}
 																>
 																	<input
@@ -506,7 +506,7 @@ export function WideShell({
 																<>
 																	<button
 																		type="button"
-																		className={`srow${conversation.id === real.selectedConversationId ? " sel" : ""}${conversation.root ? "" : " child"}`}
+																		className={`srow${conversation.id === real.selectedConversationId ? " sel" : ""}`}
 																		onClick={() =>
 																			void commands.run(
 																				"session.select",
@@ -614,7 +614,7 @@ export function WideShell({
 										<button
 											type="button"
 											key={session.id}
-											className={`srow${session.id === selectedId ? " sel" : ""}${session.child ? " child" : ""}`}
+											className={`srow${session.id === selectedId ? " sel" : ""}`}
 											onClick={() =>
 												void commands.run("session.select", {
 													conversationId: session.id,
@@ -660,16 +660,17 @@ export function WideShell({
 						</div>
 
 						{!realMode || commands.available("session.new") ? (
-							<button
-								type="button"
-								className="rail-foot"
-								onClick={() => void commands.run("session.new")}
-								disabled={!commands.available("session.new")}
-								data-testid="new-session"
-							>
-								<span className="cross" />
-								New session
-							</button>
+							<div className="rail-foot">
+								<Button
+									variant="primary"
+									className="rail-new"
+									onClick={() => void commands.run("session.new")}
+									disabled={!commands.available("session.new")}
+									data-testid="new-session"
+								>
+									+ New session
+								</Button>
+							</div>
 						) : null}
 						{realMode && !railPrefs.railCollapsed ? (
 							<div
