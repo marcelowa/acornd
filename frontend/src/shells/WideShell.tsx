@@ -129,6 +129,11 @@ export function WideShell({
 		return () => window.removeEventListener("keydown", onKey);
 	}, [setPaletteOpen, setSwitcherOpen, setWorkspaceMenuOpen, setSessionMenu, setPicker]);
 
+	const switcherName = real.workspace?.title ?? real.workspaceName;
+	// The icon's colour carries the status, so the words live in the tooltip and for screen readers.
+	const switcherDetail =
+		real.workspace === undefined ? "" : `${real.workspace.kind} · ${real.workspace.status}`;
+
 	return (
 		<div
 			className={appClass}
@@ -247,6 +252,7 @@ export function WideShell({
 									<button
 										type="button"
 										className="wsbar wsbar-button"
+										title={switcherDetail === "" ? undefined : switcherDetail}
 										onClick={() => {
 											setSwitcherOpen(false);
 											setWorkspaceMenuOpen((value) => !value);
@@ -254,18 +260,17 @@ export function WideShell({
 										aria-expanded={workspaceMenuOpen}
 										data-testid="workspace-switcher"
 									>
-										<div className="av">
-											{(real.workspace?.title ?? real.workspaceName)
-												.slice(0, 1)
-												.toUpperCase()}
+										<div
+											className={`av${real.workspace === undefined ? "" : ` ${workspaceTone(real.workspace)}`}`}
+											aria-hidden="true"
+										>
+											{switcherName.slice(0, 1).toUpperCase()}
 										</div>
-										<span className="n">
-											{real.workspace?.title ?? real.workspaceName}
+										<span className="n" dir="auto">
+											{switcherName}
 										</span>
-										{real.workspace !== undefined ? (
-											<span className="wsbar-meta">
-												{real.workspace.kind} · {real.workspace.status}
-											</span>
+										{switcherDetail !== "" ? (
+											<span className="sr-only">{switcherDetail}</span>
 										) : null}
 										<span className="tri" />
 									</button>

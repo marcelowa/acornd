@@ -254,3 +254,13 @@ export const workspaceErrorFixture: FakeGatewayOptions = {
 	...consoleFixture(),
 	loadWorkspaceErrors: { home: "gateway is offline" },
 };
+
+export function workspaceButtonFixture(status: string, title?: string): FakeGatewayOptions {
+	return customConsole((state) => {
+		const patch = { status, running: status === "ready", ...(title ? { title } : {}) };
+		state.workspace = { ...asRecord(state.workspace), ...patch };
+		state.workspaces = (state.workspaces as unknown[]).map((item, index) =>
+			index === 0 ? { ...asRecord(item), ...patch } : item,
+		);
+	});
+}
