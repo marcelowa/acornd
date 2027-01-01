@@ -115,9 +115,9 @@ export const SecretRequestValidationDisabled: Story = {
 		await clickTestId("secret-request-sub-body");
 		await waitForDialogText("secret-request-card", "Choose at least one location.");
 		await waitUntil(() => {
-			const button = findButtonIn("secret-request-card", "Save secret");
+			const button = findButtonIn("secret-request-card", "Save");
 			return button !== null && button.disabled;
-		}, "Save secret did not become disabled");
+		}, "Save did not become disabled");
 	},
 };
 
@@ -132,7 +132,7 @@ export const SecretRequestSaving: Story = {
 	play: async () => {
 		await openSecretRequest();
 		holdBridgeMethod("answerSecretRequest");
-		await clickDialogButton("secret-request-card", "Save secret");
+		await clickDialogButton("secret-request-card", "Save");
 		await waitForTestIdText("secret-request-card", "Saving…");
 	},
 };
@@ -147,13 +147,13 @@ export const SecretRequestSaveError: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-card", "Save secret");
+		await clickDialogButton("secret-request-card", "Save");
 		await waitForDialogText("secret-request-card", SECRET_REFUSAL);
 	},
 };
 
 export const SecretRequestCancelled: Story = {
-	name: "Secret request: Cancel request — the card is removed",
+	name: "Secret request: Cancel — the card is removed",
 	parameters: {
 		storybook: {
 			fixture: secretFixture(),
@@ -162,7 +162,7 @@ export const SecretRequestCancelled: Story = {
 	},
 	play: async () => {
 		await openSecretRequest();
-		await clickDialogButton("secret-request-card", "Cancel request");
+		await clickDialogButton("secret-request-card", "Cancel");
 		await waitUntilGone("secret-request-card");
 	},
 };

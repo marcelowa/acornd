@@ -298,7 +298,7 @@ for (const scenario of secretAxisCases) {
 		await dialog.getByTestId("secret-request-value").fill("secret-value");
 		await dialog.getByTestId("secret-request-sub-query").check();
 		await expect(dialog.getByTestId("secret-query-body-warning")).toBeVisible();
-		await dialog.getByRole("button", { name: "Save secret" }).click();
+		await dialog.getByRole("button", { name: "Save" }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect
 			.poll(async () =>

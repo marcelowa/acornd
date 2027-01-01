@@ -25,7 +25,7 @@ describe("the secret request card", () => {
 				onCancel={onCancel}
 			/>,
 		);
-		const save = screen.getByRole("button", { name: "Save secret" });
+		const save = screen.getByRole("button", { name: "Save" });
 		expect(save).toBeDisabled();
 		expect(screen.getByText(/allowed hosts \(required\)/)).toBeInTheDocument();
 		expect(screen.getByText(/A secret with no hosts cannot be used/)).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("the secret request card", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Every workspace" }));
 		expect(screen.getByText("Every workspace will be able to use it.")).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(onAnswer).toHaveBeenCalledWith("s1", {
 				value: "ghp_secret",
@@ -104,11 +104,11 @@ describe("the secret request card", () => {
 				format: "form ID",
 			}),
 		);
-		fireEvent.click(screen.getByRole("button", { name: "Cancel request" }));
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 		await waitFor(() => expect(onCancel).toHaveBeenCalledWith("s1"));
 	});
 
-	it("has no other way out than Cancel request", () => {
+	it("has no other way out than Cancel", () => {
 		const onCancel = vi.fn(async () => undefined);
 		render(
 			<SecretCard request={request} onAnswer={async () => undefined} onCancel={onCancel} />,
@@ -204,7 +204,7 @@ describe("the secret request card", () => {
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "ghp_secret" },
 		});
-		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
 		const input = onAnswer.mock.calls[0]?.[1];
 		expect(input).toEqual({
@@ -242,7 +242,7 @@ describe("the secret request card", () => {
 			/>,
 		);
 		fireEvent.change(screen.getByTestId("secret-request-value"), { target: { value: "v" } });
-		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(onAnswer).toHaveBeenCalledWith(
 				"s1",
@@ -271,7 +271,7 @@ describe("the secret request card", () => {
 			"placeholder",
 			"blank keeps the stored value",
 		);
-		const save = screen.getByRole("button", { name: "Save secret" });
+		const save = screen.getByRole("button", { name: "Save" });
 		expect(save).toBeEnabled();
 		fireEvent.click(save);
 		await waitFor(() =>
@@ -311,7 +311,7 @@ describe("the secret request card", () => {
 			target: { value: "9-digit ID number" },
 		});
 		fireEvent.click(screen.getByTestId("secret-request-sub-query"));
-		fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(refusal);
 		expect(alert).not.toHaveTextContent("ghp_secret");

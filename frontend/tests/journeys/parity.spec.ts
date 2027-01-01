@@ -496,7 +496,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	);
 	await expect(dialog.getByTestId("secret-request-format")).toHaveValue("ghp_ prefix");
 	await expect(dialog.getByTestId("secret-query-body-warning")).toHaveCount(0);
-	await expect(dialog.getByRole("button", { name: "Save secret" })).toBeDisabled();
+	await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 	const value = dialog.getByTestId("secret-request-value");
 	await expect(value).toHaveAttribute("type", "text");
 	await value.fill("ghp_secret_value");
@@ -506,7 +506,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	);
 	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
 	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
-	await dialog.getByRole("button", { name: "Save secret" }).click();
+	await dialog.getByRole("button", { name: "Save" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect
 		.poll(async () =>
@@ -534,7 +534,7 @@ test("answers and cancels a mid-run secret request without putting the value in 
 	await openApp(page);
 	const cancelDialog = page.getByTestId("secret-request-card");
 	await expect(cancelDialog).toBeVisible();
-	await cancelDialog.getByRole("button", { name: "Cancel request" }).click();
+	await cancelDialog.getByRole("button", { name: "Cancel" }).click();
 	await expect(cancelDialog).toHaveCount(0);
 	await expect
 		.poll(async () =>
@@ -592,7 +592,7 @@ test("answers an existing secret request with a blank value and keeps stored met
 		"blank keeps the stored value",
 	);
 	await expect(dialog.getByTestId("secret-query-body-warning")).toBeVisible();
-	await dialog.getByRole("button", { name: "Save secret" }).click();
+	await dialog.getByRole("button", { name: "Save" }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect
 		.poll(async () =>
@@ -666,7 +666,7 @@ test("shows a server refusal on the secret request card and keeps the entered fi
 	await dialog.getByText("Options").click();
 	await dialog.getByTestId("secret-request-placeholder").fill("123456789");
 	await dialog.getByTestId("secret-request-format").fill("9-digit ID number");
-	await dialog.getByRole("button", { name: "Save secret" }).click();
+	await dialog.getByRole("button", { name: "Save" }).click();
 	await expect(dialog.getByRole("alert")).toHaveText(refusal);
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByTestId("secret-request-placeholder")).toHaveValue("123456789");

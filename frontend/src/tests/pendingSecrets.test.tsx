@@ -153,7 +153,7 @@ describe("the one-time card", () => {
 		);
 		expect(screen.getByText("one-time")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "This workspace" })).toBeNull();
-		expect(screen.queryByRole("button", { name: "Save secret" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 		fireEvent.change(screen.getByTestId("secret-request-value"), {
 			target: { value: "123" },
 		});

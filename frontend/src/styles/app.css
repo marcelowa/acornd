@@ -5782,17 +5782,6 @@ button.chip:hover {
 .secret-card .secret-label {
 	overflow-wrap: anywhere;
 }
-.secret-card-entry {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-.secret-card-entry .secret-input {
-	flex: 1 1 200px;
-}
-.secret-card-entry .btn {
-	margin-inline-start: auto;
-}
 .secret-card textarea.secret-card-area {
 	flex: none;
 	width: 100%;
@@ -5833,10 +5822,21 @@ button.chip:hover {
 .secret-card-warn {
 	color: var(--warn);
 }
+/* The card's answers: leave on the left, act on the right. Labels that do not fit on one row
+ * stack, and wrap-reverse puts the second button, the primary one, on top. */
 .secret-card-foot {
 	display: flex;
-	justify-content: flex-end;
+	flex-wrap: wrap-reverse;
+	justify-content: space-between;
 	gap: 8px;
+	padding: 8px 11px;
+	border-top: var(--hairline) solid var(--line-soft);
+}
+.secret-card-foot .btn:last-child {
+	margin-inline-start: auto;
+}
+.compact .secret-card-foot .btn {
+	flex: 1 0 auto;
 }
 
 .secret-cue-anchor {
