@@ -174,6 +174,42 @@ func (c *Control) recordProvisionedSecrets(ctx context.Context, manager *sandbox
 // back. It covers a start, not an install: a worker only exists after the first provision.
 const sandboxWakeTimeout = 2 * time.Minute
 
+// beginStart admits one sandbox start, which Close cancels and waits for. The returned
+// function ends it. A closing control admits none.
+func (c *Control) beginStart(ctx context.Context) (context.Context, func(), error) {
+	c.startsMu.Lock()
+	defer c.startsMu.Unlock()
+	if c.closing.Err() != nil {
+		return nil, nil, errClosed
+	}
+	c.starts.Add(1)
+	ctx, cancel := context.WithCancel(ctx)
+	unhook := context.AfterFunc(c.closing, cancel)
+	return ctx, func() {
+		unhook()
+		cancel()
+		c.starts.Done()
+	}, nil
+}
+
+// endStarts refuses new sandbox starts and waits for those in progress, for no longer than
+// startsWait.
+func (c *Control) endStarts() {
+	c.startsMu.Lock()
+	c.beginClosing()
+	c.startsMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		c.starts.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(c.startsWait):
+		workerpool.Log("a sandbox was still starting for %s after %s: stopping it", c.opts.Workspace.Name, c.startsWait)
+	}
+}
+
 // answerSandboxWake starts a sandbox the engine stopped for being idle, then tells the
 // worker to attach. The worker cannot start it itself: a substitute secret's stored config
 // names a host variable whose value lives in this process's vault, and a start from the
@@ -181,9 +217,7 @@ const sandboxWakeTimeout = 2 * time.Minute
 func (c *Control) answerSandboxWake(frame protocol.Frame) {
 	ctx, cancel := context.WithTimeout(context.Background(), sandboxWakeTimeout)
 	defer cancel()
-	c.lifecycle.Lock()
-	state := c.provisionSandbox(ctx)
-	c.lifecycle.Unlock()
+	state := c.provisionForWake(ctx)
 
 	c.mu.Lock()
 	c.sandbox = state
@@ -202,6 +236,24 @@ func (c *Control) answerSandboxWake(frame protocol.Frame) {
 	}); err != nil {
 		workerpool.Log("answer sandbox wake: %v", err)
 	}
+}
+
+// provisionForWake waits out a secret restart, except a worker restart: that one holds
+// lifecycle until its new worker has answered, and the worker may be waiting for this wake.
+func (c *Control) provisionForWake(ctx context.Context) SandboxState {
+	if !c.secretRestart.Load() {
+		c.lifecycle.Lock()
+		defer c.lifecycle.Unlock()
+	}
+	c.wakeMu.Lock()
+	defer c.wakeMu.Unlock()
+	// After the locks: a wake still waiting for one has started nothing for Close to wait for.
+	ctx, done, err := c.beginStart(ctx)
+	if err != nil {
+		return SandboxState{Problem: err.Error()}
+	}
+	defer done()
+	return c.provisionSandbox(ctx)
 }
 
 // sandboxRefusal is why there is no sandbox, when there is not one: an engine this build has

@@ -88,6 +88,8 @@ Lock order inside `control` (comments in `workspaces.go` and `hub.go`): the regi
 then `Workspaces.mu`, then a `Control`'s `mu`, then the update hub's `mu`. Never the reverse.
 `lockorder_test.go` holds one of these edges. A `Control`'s queue has its own order: `lifecycle`,
 then `pendingWriteMu`, then `pendingMu`.
+Every path that starts a sandbox asks `beginStart` first, so `Close` can cancel it and wait for it
+before it stops the sandbox. A new such path has to do the same.
 
 ## Who may call the console
 
@@ -196,7 +198,8 @@ in `Bypassing`.
 `WorkerDeps` is the process's edges: `openStorage`, `openSandbox`, `now`, `exit` and `write`.
 **`deps.write` is the one way a frame leaves the process.** `worker/src/main.ts` only reads
 arguments, opens real storage and a real sandbox, and wires `deps.write` to stdout. Tests pass
-fakes.
+fakes. It reads stdin from the start, because starting can wait on a `sandbox_wake` answer; other
+lines are held until the worker has started.
 
 One module per engine implements `SandboxEngine`: `microsandbox.ts`, `bwrap.ts`, `youki.ts`,
 `host.ts`. `main.ts` picks one by the `--sandbox-engine` argument control passes.
