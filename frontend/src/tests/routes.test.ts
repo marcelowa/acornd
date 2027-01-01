@@ -100,6 +100,12 @@ const routeCases: Array<{
 		window: null,
 	},
 	{
+		name: "one provider's settings",
+		target: { kind: "settings", pane: "models", provider: "openai", workspace: "home" },
+		path: "/settings/models/openai?workspace=home",
+		window: "settings",
+	},
+	{
 		name: "update for a tag",
 		target: { kind: "update", tag: "v0.14.4" },
 		path: "/update/v0.14.4",
@@ -139,6 +145,7 @@ describe("route target mapping", () => {
 	it("parses root and in-app paths, and rejects malformed or unknown addresses", () => {
 		expect(parseRouteTarget("/")).toEqual({ kind: "console" });
 		expect(parseRouteTarget("/settings/")).toEqual({ kind: "settings" });
+		expect(parseRouteTarget("/settings/secrets/openai")).toBeNull();
 		expect(parseRouteTarget("/settings/secrets?workspace=team")).toEqual({
 			kind: "settings",
 			pane: "secrets",

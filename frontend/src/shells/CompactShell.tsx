@@ -718,6 +718,7 @@ export function CompactShell({
 			content = (
 				<CompactSettingsScreen
 					pane={pane}
+					providerId={route.provider}
 					gatewayId={gatewayId}
 					gatewayName={gatewayName}
 					workspace={settingsWorkspace}
@@ -725,6 +726,14 @@ export function CompactShell({
 					onThemeChange={onThemeChange}
 					onOpenPane={(target) =>
 						void navigation.open({ kind: "settings", pane: target })
+					}
+					onOpenProvider={(provider) =>
+						void navigation.open({
+							kind: "settings",
+							pane: "models",
+							provider,
+							workspace: route.workspace,
+						})
 					}
 					onOpenReleases={() => void navigation.open({ kind: "update" })}
 					onOpenGateways={() => void navigation.open({ kind: "gateways" })}

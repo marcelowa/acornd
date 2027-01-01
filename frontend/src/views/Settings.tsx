@@ -13,6 +13,7 @@ import {
 	formatContextWindow,
 	providerConnectLabel,
 	providerStatusText,
+	toggledModels,
 } from "../providerData";
 import { useProviderSettings, type ProviderSettings } from "../useProviderSettings";
 import { RealAccountPane } from "../settings/RealAccountPane";
@@ -826,7 +827,7 @@ function ModelsPane() {
 	);
 }
 
-function RealStatusStrips({ settings }: { settings: ProviderSettings }) {
+export function RealStatusStrips({ settings }: { settings: ProviderSettings }) {
 	return (
 		<>
 			{settings.error !== null ? (
@@ -1044,13 +1045,10 @@ export function RealModelsPane({
 	const visibleAllModels = allModels.filter(({ provider, model }) => matches(provider, model));
 
 	const toggle = async (provider: ProviderInfo, model: ProviderCatalogModel): Promise<void> => {
-		const allowed = new Set(allowedModelsFor(settings.allowlist, provider.id));
-		if (allowed.has(model.id)) allowed.delete(model.id);
-		else allowed.add(model.id);
-		const nextModels = provider.models
-			.filter((item) => allowed.has(item.id))
-			.map((item) => item.id);
-		await settings.setAllowlist(provider.id, nextModels);
+		await settings.setAllowlist(
+			provider.id,
+			toggledModels(provider, settings.allowlist, model.id),
+		);
 	};
 
 	const allowAll = async (): Promise<void> => {

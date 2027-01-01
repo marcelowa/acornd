@@ -4,7 +4,13 @@ export type RouteTarget =
 	| { kind: "console"; workspace?: string | undefined; conversation?: string | undefined }
 	| { kind: "sessions" }
 	| { kind: "inspector" }
-	| { kind: "settings"; pane?: string | undefined; workspace?: string | undefined }
+	| {
+			kind: "settings";
+			pane?: string | undefined;
+			/** One provider's screen under the models pane; compact only. */
+			provider?: string | undefined;
+			workspace?: string | undefined;
+	  }
 	| { kind: "workspaces" }
 	| { kind: "workspace"; workspace: string }
 	| { kind: "runs" }
@@ -39,10 +45,13 @@ export function routeTargetToPath(target: RouteTarget): string {
 		case "inspector":
 			return "/inspector";
 		case "settings": {
-			const pane =
+			let pane =
 				target.pane !== undefined && target.pane !== ""
 					? `/settings/${encodeURIComponent(target.pane)}`
 					: "/settings";
+			if (target.pane === "models" && target.provider !== undefined) {
+				pane += `/${encodeURIComponent(target.provider)}`;
+			}
 			return target.workspace !== undefined && target.workspace !== ""
 				? `${pane}?workspace=${encodeURIComponent(target.workspace)}`
 				: pane;
@@ -201,10 +210,11 @@ export function parseRouteTarget(input: string | URL): RouteTarget | null {
 		case "inspector":
 			return second === undefined ? { kind: "inspector" } : null;
 		case "settings": {
-			if (second !== undefined && third !== undefined) return null;
+			if (decoded.length > 3 || (third !== undefined && second !== "models")) return null;
 			const workspace = url.searchParams.get("workspace") ?? "";
 			const target: Extract<RouteTarget, { kind: "settings" }> = { kind: "settings" };
 			if (second !== undefined && second !== "") target.pane = second;
+			if (third !== undefined && third !== "") target.provider = third;
 			if (workspace !== "") target.workspace = workspace;
 			return target;
 		}

@@ -32,4 +32,16 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page.getByTestId("composer-sheet")).toBeVisible();
 		await expect(page).toHaveScreenshot(`compact-composer-sheet-${theme}.png`);
 	});
+
+	test(`compact providers, ${theme}`, async ({ page }) => {
+		await openCompact(page, theme);
+		await page.goto(
+			`/settings/models?preview=1&view=settings&layout=compact&host=mobile&theme=${theme}`,
+		);
+		await expect(page.getByTestId("provider-select-openai")).toBeVisible();
+		await expect(page).toHaveScreenshot(`compact-providers-${theme}.png`);
+		await page.getByTestId("provider-select-openai").click();
+		await expect(page.getByTestId("provider-sign-out")).toBeVisible();
+		await expect(page).toHaveScreenshot(`compact-provider-${theme}.png`);
+	});
 }
