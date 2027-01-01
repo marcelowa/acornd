@@ -3,10 +3,12 @@ import { defaultHostCapabilities } from "../../src/bridge";
 import {
 	asked,
 	askedLongAgo,
+	askedOnce,
 	askedTwice,
 	github,
 	npm,
 	oneTimeRow,
+	otp,
 	pendingFixture,
 	queuedRow,
 	transcriptFixture,
@@ -40,9 +42,18 @@ async function swipe(
 	to: { x: number; y: number },
 ): Promise<void> {
 	const session = await page.context().newCDPSession(page);
-	await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-	await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
-	await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await session.send("Input.dispatchTouchEvent", {
+		type: "touchStart",
+		touchPoints: [from],
+	});
+	await session.send("Input.dispatchTouchEvent", {
+		type: "touchMove",
+		touchPoints: [to],
+	});
+	await session.send("Input.dispatchTouchEvent", {
+		type: "touchEnd",
+		touchPoints: [],
+	});
 	await session.detach();
 }
 
@@ -75,7 +86,12 @@ test("a client that connects later gets the card where the agent asked, and it e
 });
 
 test("an answered request stays one line for a client that connects later", async ({ page }) => {
-	await open(page, transcriptFixture(asked, { answered: [{ ...github, outcome: "cancelled" }] }));
+	await open(
+		page,
+		transcriptFixture(asked, {
+			answered: [{ ...github, outcome: "cancelled" }],
+		}),
+	);
 	await expect(page.getByTestId("secret-answered")).toHaveText("secretGITHUB_TOKENCancelled");
 	await expect(page.getByTestId("secret-request-card")).toHaveCount(0);
 });
@@ -106,14 +122,24 @@ for (const scenario of [
 	{ name: "wide with a mouse", options: {}, focused: true },
 	{
 		name: "wide with touch",
-		options: { inputCapabilities: { touch: true, hover: false, pointer: "coarse" as const } },
+		options: {
+			inputCapabilities: {
+				touch: true,
+				hover: false,
+				pointer: "coarse" as const,
+			},
+		},
 		focused: false,
 	},
 	{
 		name: "compact on mobile",
 		options: {
 			capabilities: defaultHostCapabilities("mobile"),
-			inputCapabilities: { touch: true, hover: false, pointer: "coarse" as const },
+			inputCapabilities: {
+				touch: true,
+				hover: false,
+				pointer: "coarse" as const,
+			},
 			layout: "compact" as const,
 		},
 		focused: false,
@@ -173,7 +199,11 @@ for (const scenario of [
 		name: "compact on touch",
 		options: {
 			capabilities: defaultHostCapabilities("mobile"),
-			inputCapabilities: { touch: true, hover: false, pointer: "coarse" as const },
+			inputCapabilities: {
+				touch: true,
+				hover: false,
+				pointer: "coarse" as const,
+			},
 			layout: "compact" as const,
 		},
 		touch: true,
@@ -183,7 +213,10 @@ for (const scenario of [
 		test.use({ hasTouch: scenario.touch });
 
 		test("only Cancel request dismisses the secret card", async ({ page }) => {
-			await open(page, { ...pendingFixture([queuedRow()]), ...scenario.options });
+			await open(page, {
+				...pendingFixture([queuedRow()]),
+				...scenario.options,
+			});
 			const card = page.getByTestId("secret-request-card");
 			await expect(card).toBeVisible();
 			await page.getByTestId("secret-request-value").fill("half typed");
@@ -216,31 +249,50 @@ for (const scenario of [
 test("only the admin is offered every workspace", async ({ page }) => {
 	const fixture = pendingFixture([queuedRow()]);
 	const state = fixture.workspaceStates?.home as Record<string, unknown>;
-	await open(page, { ...fixture, workspaceStates: { home: { ...state, admin: false } } });
+	await open(page, {
+		...fixture,
+		workspaceStates: { home: { ...state, admin: false } },
+	});
 	const card = page.getByTestId("secret-request-card");
 	await expect(card).toContainText("This workspace");
 	await expect(card.getByRole("button", { name: "This workspace" })).toHaveCount(0);
 	await expect(card.getByRole("button", { name: "Every workspace" })).toHaveCount(0);
 });
 
-test("a one-time request is listed but gets no card that would store it", async ({ page }) => {
-	await open(page, pendingFixture([oneTimeRow()]));
-	await page.getByTestId("pending-secrets-toggle").click();
-	await expect(
-		page.getByTestId(`pending-secret-${String(oneTimeRow().requestId)}`),
-	).toBeVisible();
-	await expect(page.getByTestId("secret-request-card")).toHaveCount(0);
+test("a one-time value is used once from its card and never saved", async ({ page }) => {
+	await open(page, transcriptFixture(askedOnce, { waiting: [otp] }));
+	const card = page.getByTestId("secret-request-card");
+	await expect(card).toContainText("one-time");
+	await expect(card.getByRole("button", { name: "Save secret" })).toHaveCount(0);
+	await expect(card.getByRole("button", { name: "This workspace" })).toHaveCount(0);
+	await page.getByTestId("secret-request-value").fill("493021");
+	await card.getByRole("button", { name: "Use once" }).click();
+	await expect(card).toHaveCount(0);
+	await expect(page.getByTestId("secret-answered")).toHaveText("secretNPM_OTPone-timeActive");
+	expect(await callsTo(page, "answer_secret_request")).toEqual([
+		expect.objectContaining({ conversation: "7", requestId: "otp" }),
+	]);
+	await expect(page.locator("body")).not.toContainText("493021");
 });
 
 for (const scenario of [
 	{ name: "wide with a mouse", options: {} },
 	{
 		name: "wide with touch",
-		options: { inputCapabilities: { touch: true, hover: false, pointer: "coarse" as const } },
+		options: {
+			inputCapabilities: {
+				touch: true,
+				hover: false,
+				pointer: "coarse" as const,
+			},
+		},
 	},
 	{
 		name: "compact on mobile",
-		options: { capabilities: defaultHostCapabilities("mobile"), layout: "compact" as const },
+		options: {
+			capabilities: defaultHostCapabilities("mobile"),
+			layout: "compact" as const,
+		},
 	},
 	{
 		name: "compact on desktop with a mouse",
@@ -272,7 +324,13 @@ test("a run that ends by queuing a secret sends one desktop notification", async
 		workspaceStates: { home: state },
 		// The run's end arrives with the same snapshot that carries the request.
 		sendScripts: {
-			"7": [{ delayMs: 100, kind: "state", data: { ...state, pending: [queuedRow()] } }],
+			"7": [
+				{
+					delayMs: 100,
+					kind: "state",
+					data: { ...state, pending: [queuedRow()] },
+				},
+			],
 		},
 	});
 	await page.getByTestId("composer-input").fill("Deploy it");
@@ -288,7 +346,10 @@ test("a run that ends by queuing a secret sends one desktop notification", async
 test("a later run in a session with a waiting secret still says it finished", async ({ page }) => {
 	const fixture = pendingFixture([queuedRow()]);
 	const waiting = fixture.workspaceStates?.home as Record<string, unknown>;
-	const session = { ...(waiting.conversation as Record<string, unknown>), running: false };
+	const session = {
+		...(waiting.conversation as Record<string, unknown>),
+		running: false,
+	};
 	const state = { ...waiting, conversation: session, conversations: [session] };
 	await open(page, {
 		...fixture,

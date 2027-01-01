@@ -3,10 +3,12 @@ import { defaultHostCapabilities } from "../src/bridge";
 import {
 	asked,
 	askedLongAgo,
+	askedOnce,
 	askedTwice,
 	github,
 	npm,
 	oneTimeRow,
+	otp,
 	pendingFixture,
 	queuedRow,
 	transcriptFixture,
@@ -20,7 +22,13 @@ const compact: FakeGatewayOptions = {
 
 const card = transcriptFixture(askedTwice, { waiting: [github, npm] });
 const offScreen = transcriptFixture(askedLongAgo, { waiting: [github] });
-const answered = transcriptFixture(asked, { answered: [{ ...github, outcome: "saved" }] });
+const answered = transcriptFixture(asked, {
+	answered: [{ ...github, outcome: "saved" }],
+});
+const once = transcriptFixture(askedOnce, { waiting: [otp] });
+const spent = transcriptFixture(asked, {
+	answered: [{ ...github, outcome: "used", oneTime: true }],
+});
 const list = pendingFixture([
 	queuedRow({ conversationId: "8" }),
 	oneTimeRow({ conversationId: "8" }),
@@ -49,7 +57,11 @@ async function shoot(page: Page, name: string): Promise<void> {
 for (const theme of ["dark", "light"]) {
 	for (const shape of [
 		{ name: "wide", options: {}, viewport: { width: 1440, height: 900 } },
-		{ name: "compact", options: compact, viewport: { width: 390, height: 844 } },
+		{
+			name: "compact",
+			options: compact,
+			viewport: { width: 390, height: 844 },
+		},
 	]) {
 		test(`queued secret card, ${shape.name}, ${theme}`, async ({ page }) => {
 			await page.setViewportSize(shape.viewport);
@@ -70,6 +82,20 @@ for (const theme of ["dark", "light"]) {
 			await open(page, { ...answered, ...shape.options }, theme);
 			await expect(page.getByTestId("secret-answered")).toBeVisible();
 			await shoot(page, `secret-answered-${shape.name}-${theme}.png`);
+		});
+
+		test(`one-time secret card, ${shape.name}, ${theme}`, async ({ page }) => {
+			await page.setViewportSize(shape.viewport);
+			await open(page, { ...once, ...shape.options }, theme);
+			await expect(page.getByTestId("secret-request-card")).toBeVisible();
+			await shoot(page, `secret-one-time-${shape.name}-${theme}.png`);
+		});
+
+		test(`used one-time secret, ${shape.name}, ${theme}`, async ({ page }) => {
+			await page.setViewportSize(shape.viewport);
+			await open(page, { ...spent, ...shape.options }, theme);
+			await expect(page.getByTestId("secret-answered")).toBeVisible();
+			await shoot(page, `secret-one-time-used-${shape.name}-${theme}.png`);
 		});
 
 		test(`pending secrets list, ${shape.name}, ${theme}`, async ({ page }) => {

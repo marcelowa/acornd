@@ -19,11 +19,13 @@ import {
 	asked,
 	askedLong,
 	askedLongAgo,
+	askedOnce,
 	askedTwice,
 	github,
 	long,
 	npm,
 	openSecretRequest,
+	otp,
 	revealCard,
 	scrollPast,
 	secretFixture,
@@ -269,6 +271,56 @@ export const SecretRequestAnsweredCancelled: Story = {
 	play: async () => {
 		await shownCard("secret-answered");
 	},
+};
+
+export const SecretRequestOneTime: Story = {
+	name: "Secret request: One-time — no scope, Use once",
+	parameters: state(transcriptFixture(askedOnce, { waiting: [otp] })),
+	play: reveal,
+};
+
+const NO_PROXY_REFUSAL =
+	"The workspace no longer has a running secrets proxy, so the one-time value was not applied. The request is still waiting; cancel it or try again.";
+
+export const SecretRequestOneTimeRefused: Story = {
+	name: "Secret request: One-time — refused, value kept",
+	parameters: state(transcriptFixture(askedOnce, { waiting: [otp], error: NO_PROXY_REFUSAL })),
+	play: async () => {
+		await reveal();
+		await fillTestId("secret-request-value", "493021");
+		await clickDialogButton("secret-request-card", "Use once");
+		await waitForDialogText("secret-request-card", NO_PROXY_REFUSAL);
+	},
+};
+
+function ended(outcome: "active" | "used" | "unused") {
+	return state(
+		transcriptFixture(answeredTurns("saved", otp), {
+			answered: [{ ...otp, outcome }],
+		}),
+	);
+}
+
+async function showAnswered(): Promise<void> {
+	await shownCard("secret-answered");
+}
+
+export const SecretRequestOneTimeActive: Story = {
+	name: "Secret request: One-time — Active, one line",
+	parameters: ended("active"),
+	play: showAnswered,
+};
+
+export const SecretRequestOneTimeUsed: Story = {
+	name: "Secret request: One-time — Used, one line",
+	parameters: ended("used"),
+	play: showAnswered,
+};
+
+export const SecretRequestOneTimeUnused: Story = {
+	name: "Secret request: One-time — Not used, one line",
+	parameters: ended("unused"),
+	play: showAnswered,
 };
 
 export const SecretRequestKeyboard: Story = {

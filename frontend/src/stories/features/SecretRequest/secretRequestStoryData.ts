@@ -31,7 +31,9 @@ export function secretEventData(overrides: Record<string, unknown> = {}): Record
  */
 export function secretFixture(options: SecretFixtureOptions = {}): FakeGatewayOptions {
 	const base = consoleFixture();
-	const workspaceStates: Record<string, unknown> = { ...(base.workspaceStates ?? {}) };
+	const workspaceStates: Record<string, unknown> = {
+		...(base.workspaceStates ?? {}),
+	};
 	if (options.substitutes === false) {
 		const state = cloneRecord(workspaceStates.home);
 		const engines = Array.isArray(state.engines) ? state.engines : [];
@@ -83,7 +85,12 @@ export function pendingFixture(pending: Record<string, unknown>[]): FakeGatewayO
 	const conversations = Array.isArray(state.conversations) ? state.conversations : [];
 	state.conversations = [
 		...conversations,
-		{ ...cloneRecord(conversations[0]), id: "8", title: "Budget page: images", running: false },
+		{
+			...cloneRecord(conversations[0]),
+			id: "8",
+			title: "Budget page: images",
+			running: false,
+		},
 	];
 	state.pending = pending;
 	const history = entriesOf([{ user: "Deploy the release." }]);
@@ -100,6 +107,7 @@ export interface AskedSecret {
 	name: string;
 	description: string;
 	hosts: string[];
+	oneTime?: boolean | undefined;
 }
 
 export const github: AskedSecret = {
@@ -107,6 +115,14 @@ export const github: AskedSecret = {
 	name: "GITHUB_TOKEN",
 	description: "Read-only token for the release script",
 	hosts: ["api.github.com"],
+};
+
+export const otp: AskedSecret = {
+	requestId: "otp",
+	name: "NPM_OTP",
+	description: "Two-factor code for this publish",
+	hosts: ["registry.npmjs.org"],
+	oneTime: true,
 };
 
 export const npm: AskedSecret = {
@@ -164,7 +180,9 @@ function entriesOf(turns: readonly Turn[]): unknown[] {
 
 const opening: Turn[] = [
 	{ user: "Cut the release and publish the notes." },
-	{ agent: "The release script reads the repository through the API, so it needs a token." },
+	{
+		agent: "The release script reads the repository through the API, so it needs a token.",
+	},
 ];
 
 export const asked: Turn[] = [
@@ -172,6 +190,8 @@ export const asked: Turn[] = [
 	{ ask: github },
 	{ agent: "I will continue when GITHUB_TOKEN is saved." },
 ];
+
+export const askedOnce: Turn[] = [...opening, { ask: otp }];
 
 export const askedLong: Turn[] = [...opening, { ask: long }];
 
@@ -192,9 +212,12 @@ export const askedLongAgo: Turn[] = [
 	]).flat(),
 ];
 
-export const answeredTurns = (outcome: "saved" | "cancelled"): Turn[] => [
+export const answeredTurns = (
+	outcome: "saved" | "cancelled",
+	secret: AskedSecret = github,
+): Turn[] => [
 	...opening,
-	{ ask: github },
+	{ ask: secret },
 	{
 		agent:
 			outcome === "saved"
@@ -205,14 +228,20 @@ export const answeredTurns = (outcome: "saved" | "cancelled"): Turn[] => [
 
 export interface TranscriptSecretOptions {
 	waiting?: readonly AskedSecret[] | undefined;
-	answered?: readonly (AskedSecret & { outcome: "saved" | "cancelled" })[] | undefined;
+	answered?:
+		| readonly (AskedSecret & {
+				outcome: "saved" | "cancelled" | "active" | "used" | "unused";
+		  })[]
+		| undefined;
+	/** Why the gateway refuses an answer. */
+	error?: string | undefined;
 	admin?: boolean | undefined;
 }
 
 /** The console fixture with one conversation whose transcript holds the requests. */
 export function transcriptFixture(
 	turns: readonly Turn[],
-	{ waiting = [], answered = [], admin = true }: TranscriptSecretOptions = {},
+	{ waiting = [], answered = [], admin = true, error }: TranscriptSecretOptions = {},
 ): FakeGatewayOptions {
 	const base = consoleFixture();
 	const state = cloneRecord(base.workspaceStates?.home);
@@ -231,9 +260,10 @@ export function transcriptFixture(
 		action: "request",
 		queued: true,
 	}));
-	state.answeredSecrets = answered.map(({ requestId, name, outcome }) => ({
+	state.answeredSecrets = answered.map(({ requestId, name, outcome, oneTime }) => ({
 		requestId,
 		name,
+		oneTime,
 		outcome,
 		conversationId: "7",
 		toolCallId: `call-${requestId}`,
@@ -245,9 +275,13 @@ export function transcriptFixture(
 	};
 	return {
 		...base,
+		...(error === undefined ? {} : { secretErrors: { answer: error } }),
 		workspaceStates: { home: state },
 		entries: { "home/7": view.entries },
-		snapshot: { version: "0.1.0-journey", view } as FakeGatewayOptions["snapshot"] & object,
+		snapshot: {
+			version: "0.1.0-journey",
+			view,
+		} as FakeGatewayOptions["snapshot"] & object,
 	};
 }
 
