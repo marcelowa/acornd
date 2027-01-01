@@ -309,7 +309,7 @@ for (const scenario of [
 		await expect(page.getByTestId("secret-badge-8")).toContainText("2");
 		await page.getByTestId("pending-secrets-toggle").click();
 		await page.getByTestId(`pending-secret-${TOKEN}`).click();
-		await expect(page.getByTestId("secret-request-card")).toContainText("GITHUB_TOKEN");
+		await expect(page.getByRole("form", { name: "Set GITHUB_TOKEN" })).toBeVisible();
 	});
 }
 
