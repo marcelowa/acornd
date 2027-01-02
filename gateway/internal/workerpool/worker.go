@@ -63,14 +63,15 @@ func New(config Config) *Worker {
 
 // OnExit registers the single observer of this process's end. Control needs it: a dead
 // worker is otherwise indistinguishable from a quiet one, because every read control
-// serves comes from its own cache.
+// serves comes from its own cache. Close waits for the handler, so it must not call Close.
 func (w *Worker) OnExit(handler func(error)) {
 	w.exitMu.Lock()
 	defer w.exitMu.Unlock()
 	w.onExit = handler
 }
 
-// OnFrame registers the single consumer of unprompted frames. Call before Start.
+// OnFrame registers the single consumer of unprompted frames. Call before Start. Close waits
+// for the handler, so it must not call Close.
 func (w *Worker) OnFrame(handler func(protocol.Frame)) {
 	w.frameMu.Lock()
 	defer w.frameMu.Unlock()
@@ -112,19 +113,23 @@ func (w *Worker) Start(ctx context.Context) error {
 	}
 	w.cmd = cmd
 	w.stdin = stdin
-	go w.readStdout(stdout)
-	go w.readStderr(stderr)
+	var readers sync.WaitGroup
+	readers.Go(func() { w.readStdout(stdout) })
+	readers.Go(func() { w.readStderr(stderr) })
 	// Reap the process and announce it once, however it ended.
 	go func() {
 		waitErr := cmd.Wait()
 		w.exitMu.Lock()
 		handler := w.onExit
 		w.exitMu.Unlock()
-		close(w.exited)
+		// Settle callers first: a frame handler waiting on one would hold its reader open.
 		w.fail(errors.New("worker process ended"))
+		readers.Wait()
 		if handler != nil {
 			handler(waitErr)
 		}
+		// Last, so that Close returns only when nothing of this worker is still running.
+		close(w.exited)
 	}()
 	return nil
 }
@@ -202,7 +207,8 @@ func mergeEnv(base, extra []string) []string {
 	return out
 }
 
-// Close sends shutdown and waits briefly for the process to end.
+// Close sends shutdown, waits briefly for the process to end, and returns once its frames,
+// diagnostics and exit have been handled.
 func (w *Worker) Close() {
 	w.mu.Lock()
 	if w.closed {
