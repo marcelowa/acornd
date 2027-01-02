@@ -5,13 +5,12 @@ export interface SessionRow {
 	tone: "run" | "ok" | "idle" | "warn" | "err";
 	age: string;
 	cost: string;
-	child?: boolean;
 }
 
 export const sessions: SessionRow[] = [
 	{ id: "1", title: "Refactor the SSE hub", tone: "run", age: "2m", cost: "$0.42" },
-	{ id: "1a", title: "stream audit", tone: "run", age: "1m", cost: "$0.09", child: true },
-	{ id: "1b", title: "hub tests", tone: "idle", age: "3m", cost: "$0.14", child: true },
+	{ id: "1a", title: "stream audit", tone: "run", age: "1m", cost: "$0.09" },
+	{ id: "1b", title: "hub tests", tone: "idle", age: "3m", cost: "$0.14" },
 	{ id: "2", title: "Budget page: images", tone: "run", age: "4m", cost: "$0.19" },
 	{ id: "3", title: "Fixture drift in wire tests", tone: "ok", age: "1h 12m", cost: "$1.18" },
 	{ id: "4", title: "ADR 0041 review", tone: "warn", age: "3h", cost: "$2.71" },

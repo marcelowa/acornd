@@ -19,13 +19,18 @@ interface Props {
 	onClose: () => void;
 }
 
+/** Stable, so it runs when the selection moves to a row and not on every render. */
+function scrollToRow(row: HTMLButtonElement | null): void {
+	row?.scrollIntoView?.({ block: "nearest" });
+}
+
 export function Palette({ commands, sessions, showShortcutHints, onClose }: Props) {
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState(0);
 
 	const items = useMemo<Item[]>(() => {
 		const list: Item[] = [];
-		for (const session of sessions.filter((row) => !row.child)) {
+		for (const session of sessions) {
 			list.push({
 				key: `session-${session.id}`,
 				section: "Sessions",
@@ -151,7 +156,10 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 										type="button"
 										key={item.key}
 										className={`pi-row${index === selected ? " on" : ""}`}
-										onMouseEnter={() => setSelected(index)}
+										// Move, not enter: a list scrolled by the arrow keys
+										// slides rows under a resting pointer.
+										onMouseMove={() => setSelected(index)}
+										ref={index === selected ? scrollToRow : undefined}
 										onClick={() => choose(item)}
 										disabled={item.disabled === true}
 										data-testid={`palette-item-${item.key}`}

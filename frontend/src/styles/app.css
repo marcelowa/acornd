@@ -3266,6 +3266,9 @@ button.chip:hover {
 .app.touch-targets .gw-act {
 	min-height: 40px;
 }
+.app.touch-targets .pi-row {
+	height: 40px;
+}
 .app.touch-targets .gw-input,
 .app.touch-targets .gw-field input,
 .app.touch-targets .ob-input,
