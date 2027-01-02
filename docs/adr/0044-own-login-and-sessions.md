@@ -191,7 +191,10 @@ drops that user's least-recently-used session and never touches another user's s
 Every authenticated request hashes the cookie token, looks up its session record, checks
 expiry, and loads the person through `people.Admit` read-only. A revoked person or ended session
 is refused on the next request, and a role change takes effect on the next request. The person's
-`last_seen` date is updated only at login or redemption, not by read requests. Signing out ends
+`last_seen` time is updated at login, at redemption, and by what the person does: a request that
+is not GET, HEAD or OPTIONS, proved by their session cookie, written at most once in five minutes
+(issue #244; it used to change only at login or redemption). Reads never count, because an idle
+tab reads on its own, and neither does the install token. Signing out ends
 the current record and clears the cookie. The Devices list returns only metadata with a
 `current` marker; revoking one record or "sign out all" affects only the caller's sessions. Reset
 and person removal revoke all of that person's sessions.
@@ -465,7 +468,8 @@ P17/P18/P20/P21/P54, U2/U4/U5/U9). The main suites:
   `TestLookupForRequestReportsRenewalBeforeSliding`.
 - HTTP login, links, step-up, People/account and security: `httpapi.TestAFreshInstallSaysSetupAndHidesAnyOwner`,
   `TestClaimWithPasswordCreatesAdminSessionAndDisablesCode`,
-  `TestOldEightCharacterSetupCodeStillClaims`, `TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly`,
+  `TestOldEightCharacterSetupCodeStillClaims`, `TestPasswordLoginSetsCookieAndRecordsLastSeen`,
+  `TestLastSeenMovesForWhatAPersonDoesAndNotForReads`,
   `TestUnknownEmailAndWrongPasswordAnswerTheSame`, `TestSuccessfulPasswordLoginRehashesWeakHash`,
   `TestTokenLoginCreatesAdminSessionAndRotationKeepsIt`,
   `TestInstallTokenSignsInBeforeAnAdminExists`,
