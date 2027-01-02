@@ -103,7 +103,9 @@ device cookie. Loopback and forwarded headers are never proof. The old Access as
 
 Every session request hashes the cookie token, looks it up in `sessions.json`, checks expiry and
 loads the person through `people.Admit` read-only. Revocation, reset, removal and role changes
-therefore apply on the next request. The person's `last_seen` changes only at login or redemption.
+therefore apply on the next request. The person's `last_seen` changes at login, at redemption and
+on what the person does: a changing request made with their session, written at most once in five
+minutes. Reads and the install token leave it alone.
 Sessions slide for 180 days of inactivity, touch at most once per hour, renew the cookie's
 `Max-Age` when under 90 days remain, keep at most 20 per user (dropping that user's least recently
 used only), and survive restarts in `sessions.json`. Cookie is `HttpOnly`, `SameSite=Lax`, `Path=/`,

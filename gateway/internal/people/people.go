@@ -569,9 +569,26 @@ func (b *Book) Admit(email string) (Person, error) {
 	return person, nil
 }
 
-// RecordLogin is the one book write a successful login makes: the person's last_seen time, and
+// activityInterval is the least time between two writes of one person's last_seen by RecordActivity,
+// so a person typing (every saved draft is a request) does not rewrite the book each time.
+const activityInterval = 5 * time.Minute
+
+// RecordLogin is the book write a successful login makes: the person's last_seen time, and
 // nothing else. It is separate from Admit so a request that only reads the book leaves it alone.
 func (b *Book) RecordLogin(email string) (Person, error) {
+	return b.recordSeen(email, 0)
+}
+
+// RecordActivity moves last_seen for something a signed-in person did, unless it moved within
+// activityInterval. The caller decides what a person did; background reads must not reach it.
+func (b *Book) RecordActivity(email string) error {
+	_, err := b.recordSeen(email, activityInterval)
+	return err
+}
+
+// recordSeen stamps an active person's last_seen unless the stored time is within minGap of now.
+// A date-only or empty last_seen is no time at all, so it is always stamped.
+func (b *Book) recordSeen(email string, minGap time.Duration) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -592,6 +609,10 @@ func (b *Book) RecordLogin(email string) (Person, error) {
 		}
 		if records[index].State != Active {
 			return Person{}, ErrInvited{Email: address}
+		}
+		seen, err := time.Parse(time.RFC3339, records[index].LastSeen)
+		if err == nil && b.now().Sub(seen).Abs() < minGap {
+			return records[index], nil
 		}
 		records[index].LastSeen = b.stamp()
 		if err := b.write(records); err != nil {

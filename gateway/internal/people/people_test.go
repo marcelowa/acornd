@@ -301,6 +301,39 @@ func TestADateOnlyRecordKeepsItsDate(t *testing.T) {
 	}
 }
 
+// Activity is limited so that requests do not rewrite the book, and it adds nobody: an address the
+// book does not name is refused.
+func TestRecordActivityWritesOncePerInterval(t *testing.T) {
+	b := book(t)
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	b.Now = func() time.Time { return now }
+	if _, err := b.ClaimWithPassword("ana@example.com", "Ana", activeAnasPassword(t)); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	for _, step := range []struct {
+		after time.Duration
+		want  string
+	}{
+		{0, "2026-10-30T12:00:00Z"},
+		{activityInterval - time.Second, "2026-10-30T12:00:00Z"},
+		{time.Second, "2026-10-30T12:05:00Z"},
+		// A clock set back must not leave a time in the future standing.
+		{-time.Hour, "2026-10-30T11:05:00Z"},
+	} {
+		now = now.Add(step.after)
+		if err := b.RecordActivity("ana@example.com"); err != nil {
+			t.Fatalf("record activity: %v", err)
+		}
+		person, _, err := b.Find("ana@example.com")
+		if err != nil || person.LastSeen != step.want {
+			t.Errorf("at %s: last seen = %q (%v), want %q", now, person.LastSeen, err, step.want)
+		}
+	}
+	if err := b.RecordActivity("nobody@example.com"); !errors.As(err, &ErrUnknown{}) {
+		t.Errorf("err = %v, want unknown", err)
+	}
+}
+
 // The refusal is what a family member reads on a page, so it is asserted as a sentence rather than as a
 // type: "access denied" for a person who was removed is a support thread.
 func TestTheRefusalsSayWhatToDo(t *testing.T) {
