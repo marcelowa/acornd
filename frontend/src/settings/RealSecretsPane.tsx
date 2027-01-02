@@ -25,7 +25,13 @@ type Editor =
 	| { kind: "create"; scope: "workspace" | "global" }
 	| { kind: "override"; secret: SecretMeta }
 	// Proposed (mocks only): one form for value and settings.
-	| { kind: "edit"; scope: "global" | "workspace"; secret: SecretMeta; overriddenHere: boolean }
+	| {
+			kind: "edit";
+			scope: "global" | "workspace";
+			secret: SecretMeta;
+			overriddenHere: boolean;
+			canNarrow: boolean;
+	  }
 	| { kind: "rotate"; scope: "global" | "workspace"; secret: SecretMeta };
 
 function scopeLabelOf(secret: SecretMeta): string {
@@ -57,12 +63,14 @@ export function RealSecretsPane({
 	const [busy, setBusy] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const data = resource.data;
-	const substitutes = data?.substitutes === true;
+	// Proposed: every engine that has secrets substitutes them; one that cannot has none.
+	const noSandbox = mocks.plainSecrets === true && data !== null && data.substitutes !== true;
+	const substitutes = mocks.plainSecrets === true || data?.substitutes === true;
 
 	useEffect(() => {
 		if (data === null) return;
-		onCount(String(secretCount(data.secrets)));
-	}, [data, onCount]);
+		onCount(noSandbox ? undefined : String(secretCount(data.secrets)));
+	}, [data, noSandbox, onCount]);
 
 	const remove = async (scope: string, name: string): Promise<void> => {
 		if (busy !== null) return;
@@ -274,6 +282,10 @@ export function RealSecretsPane({
 							secret,
 							overriddenHere:
 								actionScope === "global" && overriddenNames.has(secret.name),
+							canNarrow:
+								actionScope === "global" &&
+								!noSandbox &&
+								!overriddenNames.has(secret.name),
 						})
 					}
 					onForget={(actionScope, name) => void remove(actionScope, name)}
@@ -319,29 +331,37 @@ export function RealSecretsPane({
 						entry with the same name.
 					</div>
 				)}
-				{renderGroup(
-					effective,
-					(secret) =>
-						secret.source === "global"
-							? "inherited from global"
-							: secret.overrides === true
-								? "replaces the global value"
-								: "this workspace",
-					"workspace",
+				{noSandbox ? (
+					<div className="dim" style={{ fontSize: 13, marginBottom: 18 }}>
+						Secrets need a sandbox.
+					</div>
+				) : (
+					<>
+						{renderGroup(
+							effective,
+							(secret) =>
+								secret.source === "global"
+									? "inherited from global"
+									: secret.overrides === true
+										? "replaces the global value"
+										: "this workspace",
+							"workspace",
+						)}
+						<div style={{ marginBottom: 18 }}>
+							<Button
+								className="btn-sm"
+								disabled={busy !== null}
+								onClick={() => {
+									setEditor({ kind: "create", scope: "workspace" });
+									setConfirming(undefined);
+								}}
+								data-testid="secret-add"
+							>
+								Add to this workspace
+							</Button>
+						</div>
+					</>
 				)}
-				<div style={{ marginBottom: 18 }}>
-					<Button
-						className="btn-sm"
-						disabled={busy !== null}
-						onClick={() => {
-							setEditor({ kind: "create", scope: "workspace" });
-							setConfirming(undefined);
-						}}
-						data-testid="secret-add"
-					>
-						Add to this workspace
-					</Button>
-				</div>
 
 				<h3 className="card-h">Global</h3>
 				{mocks.plainSecrets ? null : (
@@ -471,7 +491,7 @@ function SecretEditor({
 	const source = editor.kind === "override" ? "workspace" : editor.scope;
 	const editing = editor.kind === "edit";
 	// A global secret can also be saved as this workspace's own, which needs a value of its own.
-	const canNarrow = editor.kind === "edit" && editor.scope === "global" && !editor.overriddenHere;
+	const canNarrow = editor.kind === "edit" && editor.canNarrow;
 	const [onlyHere, setOnlyHere] = useState(false);
 	const narrowing = canNarrow && onlyHere;
 	const initial = initialFor(editor);
@@ -810,13 +830,9 @@ function SecretEditor({
 									</div>
 								</>
 							) : null}
-							{mocks.plainSecrets && substitutes ? null : (
+							{mocks.plainSecrets ? null : (
 								<div className="frow">
-									<span className="field-label">
-										{mocks.plainSecrets
-											? "give value to commands"
-											: "sandbox value"}
-									</span>
+									<span className="field-label">sandbox value</span>
 									<div style={{ flex: 1 }}>
 										<div
 											className="seg"
@@ -831,7 +847,7 @@ function SecretEditor({
 												disabled={busy}
 												data-testid="secret-allow-env"
 											>
-												{mocks.plainSecrets ? "yes" : "may enter"}
+												may enter
 											</button>
 											<button
 												type="button"
@@ -841,7 +857,7 @@ function SecretEditor({
 												disabled={busy}
 												data-testid="secret-keep-env"
 											>
-												{mocks.plainSecrets ? "no" : "keep out"}
+												keep out
 											</button>
 										</div>
 									</div>
@@ -849,7 +865,7 @@ function SecretEditor({
 							)}
 						</>
 					)}
-					{mocks.plainSecrets && (substitutes || !allowEnv) ? null : (
+					{mocks.plainSecrets ? null : (
 						<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
 							{delivery}
 						</div>

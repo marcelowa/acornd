@@ -79,17 +79,8 @@ export function SecretGroup(props: MockSecretGroupProps) {
 							<dd>{secretLocationsLabel(secret, substitutes)}</dd>
 							<dt>Scope</dt>
 							<dd>{note === "" ? scope : `${scope}, ${note}`}</dd>
-							{substitutes ? (
-								<>
-									<dt>Placeholder</dt>
-									<dd className="mono">{secret.placeholder || "—"}</dd>
-								</>
-							) : (
-								<>
-									<dt>Give value to commands</dt>
-									<dd>{secret.allowEnv ? "yes" : "no"}</dd>
-								</>
-							)}
+							<dt>Placeholder</dt>
+							<dd className="mono">{secret.placeholder || "—"}</dd>
 							{secret.format ? (
 								<>
 									<dt>Format hint</dt>

@@ -221,7 +221,7 @@ export function RealPeoplePane({
 				) : null}
 				{addOpen ? (
 					<form
-						className="card"
+						className={`card${mocks.plainPeople ? " mock-add-person" : ""}`}
 						style={{ marginBottom: 16 }}
 						onSubmit={submitAdd}
 						noValidate
@@ -533,11 +533,14 @@ export function RealPeoplePane({
 						className="pdlg"
 						role="dialog"
 						aria-modal="true"
-						aria-label={`${editing.name ?? editing.email}: models they may choose`}
+						aria-label={`${editing.name ?? editing.email}: ${mocks.plainPeople ? "allowed models" : "models they may choose"}`}
 						data-testid="person-models-dialog"
 					>
 						<div className="pdlg-head">
-							<span>{editing.name ?? editing.email}: models they may choose</span>
+							<span>
+								{editing.name ?? editing.email}:{" "}
+								{mocks.plainPeople ? "allowed models" : "models they may choose"}
+							</span>
 							<button
 								type="button"
 								className="hact"
@@ -586,7 +589,30 @@ export function RealPeoplePane({
 										</div>
 										{provider.models.map((model) => {
 											const value = `${provider.id}/${model.id}`;
-											return (
+											return mocks.plainPeople ? (
+												<div key={value} className="mock-model">
+													<span style={{ fontSize: 12 }}>
+														{model.name}
+													</span>
+													<span
+														className="dim mono"
+														style={{ fontSize: 11 }}
+													>
+														{model.id}
+													</span>
+													<button
+														type="button"
+														role="switch"
+														className={`tgl${chosen.has(value) ? " on" : ""}`}
+														aria-checked={chosen.has(value)}
+														aria-label={model.name}
+														onClick={() => toggleModel(value)}
+														data-testid={`person-model-${value}`}
+													>
+														<i />
+													</button>
+												</div>
+											) : (
 												<label
 													key={value}
 													className="row"

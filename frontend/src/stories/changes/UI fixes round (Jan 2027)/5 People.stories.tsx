@@ -100,7 +100,7 @@ export const Detail: Story = {
 };
 
 export const AddPerson: Story = {
-	name: "5.3 Add person without explanation",
+	name: "5.3 Add person: no explanation, stacked fields on a phone",
 	parameters,
 	play: async () => {
 		await waitForTestId("people-cards");
@@ -111,7 +111,7 @@ export const AddPerson: Story = {
 };
 
 export const Models: Story = {
-	name: "5.4 Models dialog without explanation",
+	name: "5.4 Allowed models: switches, no explanation",
 	parameters,
 	play: async () => {
 		await openPerson();

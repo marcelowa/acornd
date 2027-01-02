@@ -35,7 +35,8 @@ async function openEdit(row: string): Promise<void> {
 }
 
 const overridden = () => secretsStory({ slice8: { secrets: secretsOverriddenFixture } });
-const hostEngine = () => secretsStory({ slice8: { engines: envEngines } });
+// The host engine is the one engine that cannot substitute; the fixture says the same of its engine.
+const noSandbox = () => secretsStory({ slice8: { engines: envEngines } });
 
 export const List: Story = {
 	name: "4.1 + 4.2 Secrets list: name and rotated, no meta text",
@@ -134,19 +135,29 @@ export const EditReplacedGlobal: Story = {
 	},
 };
 
-export const HostDetail: Story = {
-	name: "4.6a Host engine: details say whether commands get the value",
-	parameters: hostEngine(),
+export const NoSandboxList: Story = {
+	name: "4.6a Workspace without a sandbox: no workspace secrets",
+	parameters: noSandbox(),
 	play: async () => {
-		await openDetail("secret-global-row-GITHUB_TOKEN");
+		await waitForTestId("secret-global-row-GITHUB_TOKEN");
 	},
 };
 
-export const HostEdit: Story = {
-	name: "4.6b Host engine: edit, give value to commands and the warning",
-	parameters: hostEngine(),
+export const NoSandboxAdd: Story = {
+	name: "4.6b Workspace without a sandbox: add a global secret",
+	parameters: noSandbox(),
+	play: async () => {
+		await waitForTestId("secret-global-row-GITHUB_TOKEN");
+		await settle();
+		await clickTestId("secret-add-global");
+		await waitForTestId("secret-form");
+	},
+};
+
+export const NoSandboxEdit: Story = {
+	name: "4.6c Workspace without a sandbox: edit a global secret",
+	parameters: noSandbox(),
 	play: async () => {
 		await openEdit("secret-global-row-GITHUB_TOKEN");
-		document.querySelector('[data-testid="secret-allow-env"]')?.scrollIntoView();
 	},
 };

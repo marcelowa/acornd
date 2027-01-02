@@ -218,3 +218,50 @@
 	text-align: right;
 	font-size: 13px;
 }
+
+.compact .mock-add-person .frow {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	border-bottom: none;
+	padding: 8px 0;
+}
+.compact .mock-add-person .frow .field-label {
+	width: auto;
+	flex: none;
+}
+.compact .mock-add-person .gw-input {
+	flex: none;
+	width: 100%;
+	height: 44px;
+	font-size: 16px;
+}
+.compact .mock-add-person .frow:has(.tgl) {
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 44px;
+}
+.compact .mock-add-person > .row {
+	flex-direction: column;
+	align-items: stretch;
+}
+.compact .mock-add-person > .row .btn {
+	min-height: 44px;
+	justify-content: center;
+}
+
+.mock-model {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+}
+.mock-model .tgl {
+	flex: none;
+	margin-left: auto;
+}
+.compact .mock-model,
+.touch-targets .mock-model {
+	min-height: 44px;
+}
