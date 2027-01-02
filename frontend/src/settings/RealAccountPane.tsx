@@ -459,7 +459,11 @@ export function RealAccountPane() {
 								<input
 									className="gw-input"
 									aria-label="New passkey name"
-									placeholder="Passkey name (optional)"
+									placeholder={
+										mocks.PasskeyList === undefined
+											? "Passkey name (optional)"
+											: "name"
+									}
 									value={newPasskeyName}
 									onChange={(event) => {
 										setNewPasskeyName(event.target.value);
