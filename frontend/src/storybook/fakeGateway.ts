@@ -3810,7 +3810,11 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 						typeof input.allowEnv === "boolean"
 							? input.allowEnv
 							: (existing?.allowEnv ?? true),
-					rotatedAt: s8NowIso(),
+					// Like the vault: saving without a new value is not a rotation.
+					rotatedAt:
+						s8Text(input.value) === "" && existing !== undefined
+							? existing.rotatedAt
+							: s8NowIso(),
 					overrides: false,
 					overridden: false,
 					source: undefined,

@@ -281,6 +281,24 @@ export function RealAccountPane() {
 								>
 									No passkeys yet.
 								</div>
+							) : mocks.PasskeyList !== undefined ? (
+								<mocks.PasskeyList
+									passkeys={passkeys}
+									busy={passkeyBusy}
+									renameId={renameId}
+									renameName={renameName}
+									onRenameName={(name) => {
+										setRenameName(name);
+										setPasskeyError(null);
+									}}
+									onStartRename={startRename}
+									onSaveRename={saveRename}
+									onCancelRename={() => {
+										setRenameId(null);
+										setRenameName("");
+									}}
+									onRemove={removePasskey}
+								/>
 							) : (
 								<div
 									className="card table-card"
@@ -431,7 +449,7 @@ export function RealAccountPane() {
 								</div>
 							)}
 							<form
-								className="row account-passkey-add"
+								className={`row account-passkey-add${mocks.PasskeyList === undefined ? "" : " mock-passkey-add"}`}
 								onSubmit={addPasskey}
 								noValidate
 								data-testid="account-passkey-form"

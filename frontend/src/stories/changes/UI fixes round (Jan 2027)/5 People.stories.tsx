@@ -9,19 +9,41 @@ import {
 } from "../../../storybook/fakeGateway";
 import { clickTestId, waitForTestId } from "../../../storybook/play";
 import { cloneFixture, wireFixtures } from "../../../storybook/wireFixtures";
-import { PeopleListCreateToggle, PeopleListMemberships } from "./PeopleList";
+import { PeopleList } from "./PeopleList";
 import { settle } from "./storyKit";
 import { withMocks } from "./withMocks";
 
 const meta = {
 	title: "Changes/UI fixes round (Jan 2027)/5 People",
 	component: App,
-	decorators: withMocks({ PeopleList: PeopleListCreateToggle }),
+	decorators: withMocks({ PeopleList, plainPeople: true }),
 	parameters: { layout: "fullscreen", docs: { disable: true } },
 } satisfies Meta<typeof App>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const providerCatalog = {
+	providers: [
+		{
+			id: "anthropic",
+			name: "Anthropic",
+			authenticated: true,
+			authTypes: ["api_key"],
+			models: [
+				{ id: "sonnet-4.5", name: "sonnet-4.5" },
+				{ id: "haiku-4.5", name: "haiku-4.5" },
+			],
+		},
+		{
+			id: "openai",
+			name: "OpenAI",
+			authenticated: true,
+			authTypes: ["api_key"],
+			models: [{ id: "gpt-5.2", name: "gpt-5.2" }],
+		},
+	],
+};
 
 // The gateway stores these two as dates only today; the times here show the wanted format.
 const times: Record<string, [string, string?]> = {
@@ -37,6 +59,7 @@ const people: Person[] = defaultSlice8People.map((person) => ({
 }));
 
 const fixture: FakeGatewayOptions = {
+	providerCatalog,
 	gateways: defaultGateways,
 	activeId: defaultGateways[0]?.id ?? "coding",
 	providerState: {
@@ -63,7 +86,7 @@ async function openPerson(): Promise<void> {
 }
 
 export const List: Story = {
-	name: "5.1 People list: name, email, status, role",
+	name: "5.1 People list: wide adds Created and Last seen",
 	parameters,
 	play: async () => {
 		await waitForTestId("people-cards");
@@ -71,17 +94,28 @@ export const List: Story = {
 };
 
 export const Detail: Story = {
-	name: "5.2a Person details: one Create workspaces switch",
+	name: "5.2 Person details",
 	parameters,
 	play: openPerson,
 };
 
-export const DetailMemberships: Story = {
-	name: "5.2b Person details: a switch per workspace (other reading)",
-	decorators: withMocks({ PeopleList: PeopleListMemberships }),
+export const AddPerson: Story = {
+	name: "5.3 Add person without explanation",
+	parameters,
+	play: async () => {
+		await waitForTestId("people-cards");
+		await settle();
+		await clickTestId("person-add");
+		await waitForTestId("person-form");
+	},
+};
+
+export const Models: Story = {
+	name: "5.4 Models dialog without explanation",
 	parameters,
 	play: async () => {
 		await openPerson();
-		await waitForTestId("person-workspaces");
+		await clickTestId("person-detail-models");
+		await waitForTestId("person-models-dialog");
 	},
 };

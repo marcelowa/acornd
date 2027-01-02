@@ -1,14 +1,14 @@
 import { createContext, useContext, type ComponentProps, type ComponentType } from "react";
-import type { Person, SecretMeta } from "./bridge";
+import type { AccountPasskey, Person, SecretMeta } from "./bridge";
 
 export interface MockSecretGroupProps {
 	secrets: SecretMeta[];
 	scope: "workspace" | "global";
 	substitutes: boolean;
 	busy: boolean;
+	workspace: string;
 	overriddenNames: Set<string>;
-	onRotate: (secret: SecretMeta, scope: "workspace" | "global") => void;
-	onOverride: (secret: SecretMeta) => void;
+	onEdit: (secret: SecretMeta, scope: "workspace" | "global") => void;
 	onForget: (scope: "workspace" | "global", name: string) => void;
 }
 
@@ -21,6 +21,18 @@ export interface MockPeopleListProps {
 	onRevoke: (person: Person) => void;
 	onRestore: (person: Person) => void;
 	onCanCreate: (person: Person) => void;
+}
+
+export interface MockPasskeyListProps {
+	passkeys: AccountPasskey[];
+	busy: string | null;
+	renameId: string | null;
+	renameName: string;
+	onRenameName: (name: string) => void;
+	onStartRename: (passkey: AccountPasskey) => void;
+	onSaveRename: () => void;
+	onCancelRename: () => void;
+	onRemove: (passkey: AccountPasskey) => void;
 }
 
 /**
@@ -39,6 +51,8 @@ export interface UiMocks {
 	plainAccount?: boolean;
 	PasswordInput?: ComponentType<ComponentProps<"input">>;
 	plainReleases?: boolean;
+	plainPeople?: boolean;
+	PasskeyList?: ComponentType<MockPasskeyListProps>;
 }
 
 export const UiMocksContext = createContext<UiMocks>({});

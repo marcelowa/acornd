@@ -260,23 +260,40 @@ export function RealPeoplePane({
 							/>
 						</div>
 						<div className="frow">
-							<span className="field-label">Can create</span>
-							<label className="row" style={{ gap: 6 }}>
-								<input
-									type="checkbox"
-									checked={canCreate}
-									aria-label="Can create"
-									onChange={(event) => setCanCreate(event.target.checked)}
+							<span className="field-label">
+								{mocks.plainPeople ? "Create workspaces" : "Can create"}
+							</span>
+							{mocks.plainPeople ? (
+								<button
+									type="button"
+									className={`tgl${canCreate ? " on" : ""}`}
+									aria-pressed={canCreate}
+									aria-label="Create workspaces"
+									onClick={() => setCanCreate((current) => !current)}
 									disabled={busy !== null}
-									data-testid="person-new-can-create"
-								/>
-								<span className="dim">can make rooms</span>
-							</label>
+								>
+									<i />
+								</button>
+							) : (
+								<label className="row" style={{ gap: 6 }}>
+									<input
+										type="checkbox"
+										checked={canCreate}
+										aria-label="Can create"
+										onChange={(event) => setCanCreate(event.target.checked)}
+										disabled={busy !== null}
+										data-testid="person-new-can-create"
+									/>
+									<span className="dim">can make rooms</span>
+								</label>
+							)}
 						</div>
-						<div className="dim" style={{ fontSize: 12, marginTop: 8 }}>
-							They get an invite link to sign in and choose a password. A guest is
-							invited from the room, not from here.
-						</div>
+						{mocks.plainPeople ? null : (
+							<div className="dim" style={{ fontSize: 12, marginTop: 8 }}>
+								They get an invite link to sign in and choose a password. A guest is
+								invited from the room, not from here.
+							</div>
+						)}
 						<div className="row" style={{ marginTop: 12 }}>
 							<Button
 								variant="primary"
@@ -533,8 +550,10 @@ export function RealPeoplePane({
 						</div>
 						<div className="pdlg-body">
 							<div className="dim" style={{ fontSize: 12 }}>
-								{selectedList.length} of {every.length} models allowed. Everything
-								allowed is the same as no limit at all.
+								{selectedList.length} of {every.length} models allowed.
+								{mocks.plainPeople
+									? null
+									: " Everything allowed is the same as no limit at all."}
 							</div>
 							<div
 								style={{

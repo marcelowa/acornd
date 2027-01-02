@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { desktopBridge } from "../../../bridge";
-import type { Person, WorkspaceEntry, WorkspacesListing } from "../../../bridge";
+import { useState } from "react";
+import type { Person } from "../../../bridge";
 import { Button, Tag } from "../../../components/primitives";
 import { SecretDialog as Dialog } from "../../../settings/RealSecretsPane";
 import type { MockPeopleListProps } from "../../../uiMocks";
@@ -31,51 +30,7 @@ function Toggle({
 	);
 }
 
-/** One on/off switch per workspace: is this person a member of it. */
-function Memberships({ person }: { person: Person }) {
-	const [workspaces, setWorkspaces] = useState<WorkspaceEntry[]>([]);
-	useEffect(() => {
-		void desktopBridge()
-			.workspaceListing()
-			.then((listing: WorkspacesListing) => setWorkspaces(listing.workspaces));
-	}, []);
-	return (
-		<div className="mock-workspaces" data-testid="person-workspaces">
-			{workspaces
-				.filter((workspace) => !workspace.personal)
-				.map((workspace) => {
-					const member = (workspace.members ?? []).some(
-						(item) => item.email === person.email,
-					);
-					return (
-						<div key={workspace.name}>
-							<span>{workspace.title}</span>
-							<Toggle
-								on={member || person.role === "admin"}
-								label={workspace.title}
-								disabled={person.role === "admin" || person.state === "revoked"}
-								onClick={() =>
-									void (
-										member
-											? desktopBridge().removeWorkspaceMember(
-													workspace.name,
-													person.email,
-												)
-											: desktopBridge().addWorkspaceMember(
-													workspace.name,
-													person.email,
-												)
-									).then((listing) => setWorkspaces(listing.workspaces))
-								}
-							/>
-						</div>
-					);
-				})}
-		</div>
-	);
-}
-
-function PeopleList({ memberships, ...props }: MockPeopleListProps & { memberships: boolean }) {
+export function PeopleList(props: MockPeopleListProps) {
 	const { people, busy } = props;
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const person = people.find((item) => item.email === open);
@@ -91,7 +46,13 @@ function PeopleList({ memberships, ...props }: MockPeopleListProps & { membershi
 
 	return (
 		<>
-			<div className="mock-list" data-testid="people-cards">
+			<div className="mock-list mock-people" data-testid="people-cards">
+				<div className="mock-row head">
+					<span>Name</span>
+					<span />
+					<span>Created</span>
+					<span>Last seen</span>
+				</div>
 				{people.map((item) => (
 					<button
 						type="button"
@@ -108,6 +69,8 @@ function PeopleList({ memberships, ...props }: MockPeopleListProps & { membershi
 							<Tag tone={item.state === "active" ? "ok" : "warn"}>{item.state}</Tag>
 							<Tag tone="mute">{item.role}</Tag>
 						</span>
+						<span className="mock-date">{mockDate(item.created)}</span>
+						<span className="mock-date">{mockDate(item.last_seen)}</span>
 					</button>
 				))}
 			</div>
@@ -142,32 +105,20 @@ function PeopleList({ memberships, ...props }: MockPeopleListProps & { membershi
 									</Button>
 								)}
 							</dd>
-							{memberships ? null : (
-								<>
-									<dt>Create workspaces</dt>
-									<dd>
-										<Toggle
-											on={admin || person.can_create === true}
-											label="Create workspaces"
-											disabled={busy || admin || person.state === "revoked"}
-											onClick={() => props.onCanCreate(person)}
-										/>
-									</dd>
-								</>
-							)}
+							<dt>Create workspaces</dt>
+							<dd>
+								<Toggle
+									on={admin || person.can_create === true}
+									label="Create workspaces"
+									disabled={busy || admin || person.state === "revoked"}
+									onClick={() => props.onCanCreate(person)}
+								/>
+							</dd>
 							<dt>Last seen</dt>
 							<dd>{mockDate(person.last_seen)}</dd>
 							<dt>Created</dt>
 							<dd>{mockDate(person.created)}</dd>
 						</dl>
-						{memberships ? (
-							<>
-								<div className="card-h" style={{ margin: 0 }}>
-									Workspaces
-								</div>
-								<Memberships person={person} />
-							</>
-						) : null}
 					</div>
 					<div className="pdlg-foot">
 						<div className="mock-actions">
@@ -206,12 +157,4 @@ function PeopleList({ memberships, ...props }: MockPeopleListProps & { membershi
 			)}
 		</>
 	);
-}
-
-export function PeopleListCreateToggle(props: MockPeopleListProps) {
-	return <PeopleList {...props} memberships={false} />;
-}
-
-export function PeopleListMemberships(props: MockPeopleListProps) {
-	return <PeopleList {...props} memberships />;
 }

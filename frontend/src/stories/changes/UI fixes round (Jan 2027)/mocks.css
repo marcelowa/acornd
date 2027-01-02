@@ -103,20 +103,79 @@
 	justify-content: flex-end;
 	gap: 8px;
 }
-.mock-workspaces {
+.mock-people .mock-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 150px 150px 150px;
+}
+.mock-people .mock-row.head {
+	min-height: 32px;
+	color: var(--fg-dim);
+	font-size: 12px;
+	cursor: default;
+}
+.mock-people .mock-row.head:hover {
+	background: none;
+}
+.mock-people .mock-date {
+	color: var(--fg-dim);
+	font-size: 12px;
+}
+.mock-people .mock-side {
+	justify-content: flex-start;
+}
+.compact .mock-people .mock-row {
+	display: flex;
+}
+.compact .mock-people .mock-row.head,
+.compact .mock-people .mock-date {
+	display: none;
+}
+
+.mock-passkeys {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
+	margin-top: 12px;
 }
-.mock-workspaces > div {
+.mock-passkey {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 12px;
-	min-height: 28px;
+	padding: 10px 14px;
+	border: var(--hairline) solid var(--line-soft);
+	border-radius: 9px;
 }
-.touch-targets .mock-workspaces > div {
-	min-height: 40px;
+.mock-passkey .main {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.mock-passkey .sub {
+	display: block;
+	color: var(--fg-dim);
+	font-size: 12px;
+}
+.mock-passkey .gw-input {
+	width: 100%;
+}
+.compact .mock-passkey {
+	flex-direction: column;
+	align-items: stretch;
+}
+.compact .mock-passkey .mock-actions .btn {
+	min-height: 44px;
+}
+.compact .mock-passkey-add {
+	flex-direction: column;
+	align-items: stretch;
+}
+.compact .mock-passkey-add .gw-input {
+	flex: none;
+	height: 44px;
+}
+.compact .mock-passkey-add .btn {
+	min-height: 44px;
+	justify-content: center;
 }
 
 .compact .account-password-mock .frow {
@@ -152,4 +211,10 @@
 	width: 100%;
 	min-height: 44px;
 	justify-content: center;
+}
+
+.mock-consequence {
+	width: 100%;
+	text-align: right;
+	font-size: 13px;
 }

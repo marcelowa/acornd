@@ -24,6 +24,8 @@ import { usePaneResource } from "./usePaneResource";
 type Editor =
 	| { kind: "create"; scope: "workspace" | "global" }
 	| { kind: "override"; secret: SecretMeta }
+	// Proposed (mocks only): one form for value and settings.
+	| { kind: "edit"; scope: "global" | "workspace"; secret: SecretMeta; overriddenHere: boolean }
 	| { kind: "rotate"; scope: "global" | "workspace"; secret: SecretMeta };
 
 function scopeLabelOf(secret: SecretMeta): string {
@@ -263,11 +265,17 @@ export function RealSecretsPane({
 					scope={scope}
 					substitutes={substitutes}
 					busy={busy !== null}
+					workspace={workspace}
 					overriddenNames={overriddenNames}
-					onRotate={(secret, actionScope) =>
-						setEditor({ kind: "rotate", scope: actionScope, secret })
+					onEdit={(secret, actionScope) =>
+						setEditor({
+							kind: "edit",
+							scope: actionScope,
+							secret,
+							overriddenHere:
+								actionScope === "global" && overriddenNames.has(secret.name),
+						})
 					}
-					onOverride={(secret) => setEditor({ kind: "override", secret })}
 					onForget={(actionScope, name) => void remove(actionScope, name)}
 				/>
 			);
@@ -369,7 +377,7 @@ export function RealSecretsPane({
 								? `create:${editor.scope}`
 								: editor.kind === "override"
 									? `override:${editor.secret.name}`
-									: `rotate:${editor.scope}:${editor.secret.name}`
+									: `${editor.kind}:${editor.scope}:${editor.secret.name}`
 						}
 						editor={editor}
 						workspace={workspace}
@@ -413,7 +421,7 @@ interface EditorInitial {
 }
 
 function initialFor(editor: Editor): EditorInitial {
-	if (editor.kind === "override" || editor.kind === "rotate") {
+	if (editor.kind !== "create") {
 		const secret = editor.secret;
 		return {
 			name: secret.name,
@@ -461,6 +469,11 @@ function SecretEditor({
 	const rotating = editor.kind === "rotate";
 	const overriding = editor.kind === "override";
 	const source = editor.kind === "override" ? "workspace" : editor.scope;
+	const editing = editor.kind === "edit";
+	// A global secret can also be saved as this workspace's own, which needs a value of its own.
+	const canNarrow = editor.kind === "edit" && editor.scope === "global" && !editor.overriddenHere;
+	const [onlyHere, setOnlyHere] = useState(false);
+	const narrowing = canNarrow && onlyHere;
 	const initial = initialFor(editor);
 	const [name, setName] = useState(initial.name);
 	const [description, setDescription] = useState(initial.description);
@@ -472,10 +485,10 @@ function SecretEditor({
 	const [allowEnv, setAllowEnv] = useState(initial.allowEnv);
 
 	const locations = secretLocations(substitution);
-	const validName = rotating || overriding || validSecretName(name);
+	const validName = rotating || overriding || editing || validSecretName(name);
 	const hostsList = splitSecretHosts(hosts);
 	const valid =
-		value !== "" &&
+		(value !== "" || (editing && !narrowing)) &&
 		(rotating ||
 			(description.trim() !== "" &&
 				validName &&
@@ -496,24 +509,34 @@ function SecretEditor({
 		const body: SecretWrite = {
 			name: overriding ? editor.secret.name : name,
 			description: description.trim(),
-			value,
+			...(value === "" ? {} : { value }),
 			hosts: hostsList,
 			substitution,
 			...(substitutes ? { placeholder, format: format.trim() } : {}),
 			allowEnv,
 		};
 		void onSubmit(async () => {
-			await desktopBridge().putSecret(workspace, scope, body);
+			await desktopBridge().putSecret(workspace, narrowing ? "workspace" : scope, body);
 		});
 	};
 
-	const title = rotating
-		? `Replace ${editor.secret.name}`
-		: overriding
-			? `Override ${editor.secret.name} here`
-			: editor.kind === "create" && editor.scope === "global"
-				? "Add a global secret"
-				: "Add a secret to this workspace";
+	const appliesTo =
+		editor.kind !== "edit"
+			? ""
+			: editor.scope === "workspace"
+				? `Only ${workspace}`
+				: editor.overriddenHere
+					? "Workspaces without their own value"
+					: "All workspaces";
+	const title = editing
+		? `Edit ${editor.secret.name}`
+		: rotating
+			? `Replace ${editor.secret.name}`
+			: overriding
+				? `Override ${editor.secret.name} here`
+				: editor.kind === "create" && editor.scope === "global"
+					? "Add a global secret"
+					: "Add a secret to this workspace";
 	const intro = rotating
 		? "The name, description, hosts, locations, placeholder and format stay; only the value changes."
 		: overriding
@@ -533,45 +556,80 @@ function SecretEditor({
 				data-testid={rotating ? `secret-rotate-form-${editor.secret.name}` : "secret-form"}
 			>
 				<div className="pdlg-body">
-					{mocks.plainSecrets && editor.kind === "create" ? null : (
+					{mocks.plainSecrets && (editor.kind === "create" || editing) ? null : (
 						<div className="dim" style={{ fontSize: 12 }}>
 							{intro}
 						</div>
 					)}
+					{editing ? (
+						<div className="frow">
+							<span className="field-label">applies to</span>
+							{canNarrow ? (
+								<div className="seg" role="group" aria-label="Applies to">
+									<button
+										type="button"
+										className={onlyHere ? "" : "on"}
+										aria-pressed={!onlyHere}
+										onClick={() => setOnlyHere(false)}
+									>
+										All workspaces
+									</button>
+									<button
+										type="button"
+										className={onlyHere ? "on" : ""}
+										aria-pressed={onlyHere}
+										onClick={() => setOnlyHere(true)}
+										data-testid="secret-only-here"
+									>
+										Only {workspace}
+									</button>
+								</div>
+							) : (
+								<span data-testid="secret-applies-to">{appliesTo}</span>
+							)}
+						</div>
+					) : null}
 					{rotating ? null : (
 						<>
-							<div className="frow">
-								<label className="field-label" htmlFor="secret-name-input">
-									name
-								</label>
-								<div style={{ flex: 1 }}>
-									<input
-										id="secret-name-input"
-										className="gw-input mono"
-										value={name}
-										disabled={busy || overriding}
-										placeholder="GITHUB_TOKEN"
-										autoComplete="off"
-										autoCapitalize="off"
-										autoCorrect="off"
-										spellCheck={false}
-										data-1p-ignore="true"
-										data-bwignore="true"
-										data-lpignore="true"
-										data-form-type="other"
-										aria-label="Secret name"
-										onChange={(event) =>
-											setName(normaliseSecretNameInput(event.target.value))
-										}
-										data-testid="secret-name"
-									/>
-									{mocks.plainSecrets ? null : (
-										<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-											Uppercase letters, digits, and underscores.
-										</div>
-									)}
+							{editing ? null : (
+								<div className="frow">
+									<label className="field-label" htmlFor="secret-name-input">
+										name
+									</label>
+									<div style={{ flex: 1 }}>
+										<input
+											id="secret-name-input"
+											className="gw-input mono"
+											value={name}
+											disabled={busy || overriding}
+											placeholder="GITHUB_TOKEN"
+											autoComplete="off"
+											autoCapitalize="off"
+											autoCorrect="off"
+											spellCheck={false}
+											data-1p-ignore="true"
+											data-bwignore="true"
+											data-lpignore="true"
+											data-form-type="other"
+											aria-label="Secret name"
+											onChange={(event) =>
+												setName(
+													normaliseSecretNameInput(event.target.value),
+												)
+											}
+											data-testid="secret-name"
+										/>
+										{mocks.plainSecrets ? null : (
+											<div
+												className="dim"
+												style={{ fontSize: 11, marginTop: 4 }}
+											>
+												Uppercase letters, digits, and underscores.
+											</div>
+										)}
+									</div>
 								</div>
-							</div>
+							)}
 							<div className="frow">
 								<label className="field-label" htmlFor="secret-description-input">
 									description
@@ -599,6 +657,9 @@ function SecretEditor({
 							inputSize="sm"
 							dir="ltr"
 							value={value}
+							placeholder={
+								editing ? (narrowing ? "Required" : "Unchanged") : undefined
+							}
 							aria-label="Secret value"
 							onChange={(event) => setValue(event.target.value)}
 							disabled={busy}
@@ -749,40 +810,46 @@ function SecretEditor({
 									</div>
 								</>
 							) : null}
-							<div className="frow">
-								<span className="field-label">sandbox value</span>
-								<div style={{ flex: 1 }}>
-									<div
-										className="seg"
-										role="group"
-										aria-label="Value in a container sandbox"
-									>
-										<button
-											type="button"
-											className={allowEnv ? "on" : ""}
-											aria-pressed={allowEnv}
-											onClick={() => setAllowEnv(true)}
-											disabled={busy}
-											data-testid="secret-allow-env"
+							{mocks.plainSecrets && substitutes ? null : (
+								<div className="frow">
+									<span className="field-label">
+										{mocks.plainSecrets
+											? "give value to commands"
+											: "sandbox value"}
+									</span>
+									<div style={{ flex: 1 }}>
+										<div
+											className="seg"
+											role="group"
+											aria-label="Value in a container sandbox"
 										>
-											may enter
-										</button>
-										<button
-											type="button"
-											className={!allowEnv ? "on" : ""}
-											aria-pressed={!allowEnv}
-											onClick={() => setAllowEnv(false)}
-											disabled={busy}
-											data-testid="secret-keep-env"
-										>
-											keep out
-										</button>
+											<button
+												type="button"
+												className={allowEnv ? "on" : ""}
+												aria-pressed={allowEnv}
+												onClick={() => setAllowEnv(true)}
+												disabled={busy}
+												data-testid="secret-allow-env"
+											>
+												{mocks.plainSecrets ? "yes" : "may enter"}
+											</button>
+											<button
+												type="button"
+												className={!allowEnv ? "on" : ""}
+												aria-pressed={!allowEnv}
+												onClick={() => setAllowEnv(false)}
+												disabled={busy}
+												data-testid="secret-keep-env"
+											>
+												{mocks.plainSecrets ? "no" : "keep out"}
+											</button>
+										</div>
 									</div>
 								</div>
-							</div>
+							)}
 						</>
 					)}
-					{mocks.plainSecrets && substitutes ? null : (
+					{mocks.plainSecrets && (substitutes || !allowEnv) ? null : (
 						<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
 							{delivery}
 						</div>

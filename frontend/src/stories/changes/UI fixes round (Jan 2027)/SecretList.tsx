@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { SecretMeta } from "../../../bridge";
 import { Button, Tag } from "../../../components/primitives";
 import { restartLabel } from "../../../lib/restartLabel";
 import { SecretDialog } from "../../../settings/RealSecretsPane";
@@ -6,11 +7,22 @@ import { secretLocationsLabel } from "../../../settings/settingsData";
 import type { MockSecretGroupProps } from "../../../uiMocks";
 import { mockDate } from "./mockDate";
 
-function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: boolean }) {
-	const { secrets, scope, substitutes, busy, overriddenNames } = props;
+export function SecretGroup(props: MockSecretGroupProps) {
+	const { scope, substitutes, busy, overriddenNames, workspace } = props;
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [confirming, setConfirming] = useState(false);
+	// Global secrets are listed only under Global; a workspace value that replaces one stays here.
+	const secrets =
+		scope === "workspace"
+			? props.secrets.filter((item) => item.source !== "global")
+			: props.secrets;
+	const replaces = (item: SecretMeta): string => {
+		if (scope === "workspace") return item.overrides === true ? "replaces global" : "";
+		return overriddenNames.has(item.name) ? `replaced in ${workspace}` : "";
+	};
 	const secret = secrets.find((item) => item.name === open);
+	const note = secret === undefined ? "" : replaces(secret);
+	const prefix = scope === "global" ? "secret-global" : "secret";
 	const close = (): void => {
 		setOpen(undefined);
 		setConfirming(false);
@@ -23,12 +35,6 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 			</div>
 		);
 	}
-
-	const actionScope = scope === "global" || secret?.source === "global" ? "global" : "workspace";
-	const canOverride =
-		secret !== undefined &&
-		(scope === "workspace" ? secret.source === "global" : !overriddenNames.has(secret.name));
-	const prefix = scope === "global" ? "secret-global" : "secret";
 
 	return (
 		<>
@@ -44,7 +50,15 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 						onClick={() => setOpen(item.name)}
 						data-testid={`${prefix}-row-${item.name}`}
 					>
-						<span className="main mono">{item.name}</span>
+						<span className="main mono">
+							{item.name}
+							{replaces(item) === "" ? null : (
+								<>
+									{" "}
+									<Tag tone="mute">{replaces(item)}</Tag>
+								</>
+							)}
+						</span>
 						<span className="mock-side">Rotated {mockDate(item.rotatedAt)}</span>
 					</button>
 				))}
@@ -63,24 +77,23 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 							<dd className="mono">{(secret.hosts ?? []).join(", ") || "—"}</dd>
 							<dt>Locations</dt>
 							<dd>{secretLocationsLabel(secret, substitutes)}</dd>
-							{extras ? (
+							<dt>Scope</dt>
+							<dd>{note === "" ? scope : `${scope}, ${note}`}</dd>
+							{substitutes ? (
 								<>
-									<dt>Scope</dt>
-									<dd>{(secret.source ?? secret.scope) || scope}</dd>
-									{substitutes ? (
-										<>
-											<dt>Placeholder</dt>
-											<dd className="mono">{secret.placeholder || "—"}</dd>
-										</>
-									) : null}
-									<dt>Sandbox value</dt>
-									<dd>{secret.allowEnv ? "may enter" : "keep out"}</dd>
-									{secret.format ? (
-										<>
-											<dt>Format hint</dt>
-											<dd>{secret.format}</dd>
-										</>
-									) : null}
+									<dt>Placeholder</dt>
+									<dd className="mono">{secret.placeholder || "—"}</dd>
+								</>
+							) : (
+								<>
+									<dt>Give value to commands</dt>
+									<dd>{secret.allowEnv ? "yes" : "no"}</dd>
+								</>
+							)}
+							{secret.format ? (
+								<>
+									<dt>Format hint</dt>
+									<dd>{secret.format}</dd>
 								</>
 							) : null}
 						</dl>
@@ -91,6 +104,11 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 								<span style={{ color: "var(--err)", fontSize: 13 }}>
 									Forget {secret.name}?
 								</span>
+								{scope === "workspace" && secret.overrides === true ? (
+									<span className="mock-consequence">
+										{workspace} will use the global value.
+									</span>
+								) : null}
 								{secret.restartKind === undefined ? null : (
 									<Tag tone="warn">{restartLabel(secret.restartKind)}</Tag>
 								)}
@@ -102,7 +120,7 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 									disabled={busy}
 									onClick={() => {
 										close();
-										props.onForget(actionScope, secret.name);
+										props.onForget(scope, secret.name);
 									}}
 								>
 									Forget
@@ -117,26 +135,16 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 								>
 									Forget
 								</Button>
-								{canOverride ? (
-									<Button
-										className="btn-sm"
-										onClick={() => {
-											close();
-											props.onOverride(secret);
-										}}
-									>
-										Override here
-									</Button>
-								) : null}
 								<Button
 									variant="primary"
 									className="btn-sm"
 									onClick={() => {
 										close();
-										props.onRotate(secret, actionScope);
+										props.onEdit(secret, scope);
 									}}
+									data-testid="secret-detail-edit"
 								>
-									Replace value
+									Edit
 								</Button>
 							</div>
 						)}
@@ -145,12 +153,4 @@ function SecretGroup({ extras, ...props }: MockSecretGroupProps & { extras: bool
 			)}
 		</>
 	);
-}
-
-export function SecretGroupAsAsked(props: MockSecretGroupProps) {
-	return <SecretGroup {...props} extras={false} />;
-}
-
-export function SecretGroupWithExtras(props: MockSecretGroupProps) {
-	return <SecretGroup {...props} extras />;
 }
