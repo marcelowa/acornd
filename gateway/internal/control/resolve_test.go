@@ -10,11 +10,9 @@ import (
 	"github.com/marcelowa/acornd/gateway/internal/vault"
 )
 
-// What reaches a sandbox is decided here, and the two engines decide differently: a substitute
-// engine keeps the value on the host and needs to know which hosts it may go to, and an
-// environment engine puts it in the process and needs the admin to have said that is allowed. A
-// secret that fails either rule stays visible with its reason, because a list that silently drops
-// one is a list nobody can debug.
+// What reaches a sandbox is decided here: an engine with secrets keeps the value on the host and
+// needs to know which hosts it may go to. A secret that fails that rule stays visible with its
+// reason, because a list that silently drops one is a list nobody can debug.
 
 func vaultWith(t *testing.T, entries ...vault.Upsert) *vault.Store {
 	t.Helper()
@@ -76,29 +74,12 @@ func TestASubstituteEngineNeedsAHostForEverySecret(t *testing.T) {
 	}
 }
 
-func TestAnEnvironmentEngineNeedsTheAdminToAllowIt(t *testing.T) {
-	// AllowEnv defaults to true — the card asks, and a value somebody typed into a form is a value
-	// they meant to give — so the refusal is the opt-out, not the default.
-	allowed := true
-	forbidden := false
-	store := vaultWith(t,
-		vault.Upsert{Name: "ALLOWED", Scope: vault.Global, Description: "d", Value: "v", AllowEnv: &allowed},
-		vault.Upsert{Name: "REFUSED", Scope: vault.Global, Description: "d", Value: "v", AllowEnv: &forbidden},
-	)
+func TestAnEngineWithNoSecretsResolvesNothing(t *testing.T) {
+	store := vaultWith(t, vault.Upsert{Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v"})
 	control := controlWithVault(t, store)
-	resolved := control.resolveSecrets(sandbox.DeliveryEnvironment)
-
-	if len(resolved.delivered) != 1 || resolved.delivered[0].Name != "ALLOWED" {
-		t.Errorf("only the entry the admin allowed is delivered: %v", resolved.delivered)
-	}
-	for _, state := range resolved.state {
-		if state.Name == "REFUSED" && state.Status != "not delivered: its value may not enter the sandbox" {
-			t.Errorf("the reason should say why: %+v", state)
-		}
-		// An environment engine has no placeholder: the value is simply in the process.
-		if state.Placeholder != "" {
-			t.Errorf("an environment engine has no placeholder, got %q", state.Placeholder)
-		}
+	resolved := control.resolveSecrets(sandbox.DeliveryNone)
+	if len(resolved.delivered) != 0 || len(resolved.state) != 0 || resolved.problem != "" {
+		t.Errorf("resolved = %+v", resolved)
 	}
 }
 

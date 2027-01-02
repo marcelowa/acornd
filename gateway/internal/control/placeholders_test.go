@@ -47,15 +47,9 @@ func TestResolveSecretsCarriesSubstitutionPlaceholderAndFormat(t *testing.T) {
 		t.Errorf("state leaked the value: %s", encoded)
 	}
 
-	environment := control.resolveSecrets(sandbox.DeliveryEnvironment)
-	if len(environment.state) != 1 || len(environment.delivered) != 1 {
-		t.Fatalf("environment resolve = %+v", environment)
-	}
-	if environment.state[0].Placeholder != "" || environment.state[0].Delivery != "environment" {
-		t.Errorf("environment state should have no placeholder and name the delivery: %+v", environment.state[0])
-	}
-	if environment.delivered[0].Placeholder != "" || environment.delivered[0].Value != "s3cret-value" {
-		t.Errorf("environment delivered secret = %+v", environment.delivered[0])
+	// An engine with no secrets resolves nothing.
+	if none := control.resolveSecrets(sandbox.DeliveryNone); len(none.state) != 0 || len(none.delivered) != 0 {
+		t.Errorf("no secrets expected, got %+v", none)
 	}
 }
 
@@ -94,7 +88,7 @@ func TestSecretArgsCarriesMetadataWithoutValues(t *testing.T) {
 		Hosts: []string{"api.example.com"}, Headers: true, Query: true,
 	}}
 	formats := map[string]string{"TOKEN": "9-digit ID number"}
-	args := secretArgsWithFormats(sandbox.DeliverySubstitute, delivered, formats)
+	args := secretArgsWithFormats(delivered, formats)
 	if len(args) != 2 || args[0] != "--secrets" {
 		t.Fatalf("args = %v", args)
 	}
@@ -115,29 +109,11 @@ func TestSecretArgsCarriesMetadataWithoutValues(t *testing.T) {
 	}
 
 	// A default literal is still included for a substitute secret.
-	fallback := secretArgsWithFormats(sandbox.DeliverySubstitute, []sandbox.Secret{{Name: "TOKEN", Value: "v"}}, nil)
+	fallback := secretArgsWithFormats([]sandbox.Secret{{Name: "TOKEN", Value: "v"}}, nil)
 	if !strings.Contains(fallback[1], `"placeholder":"$ACORND_TOKEN"`) {
 		t.Errorf("default placeholder missing: %s", fallback[1])
 	}
 
-	// Environment metadata makes no substitution claim.
-	envArgs := secretArgsWithFormats(sandbox.DeliveryEnvironment, delivered, formats)
-	var envMetadata []map[string]any
-	if err := json.Unmarshal([]byte(envArgs[1]), &envMetadata); err != nil {
-		t.Fatal(err)
-	}
-	envEntry := envMetadata[0]
-	for _, field := range []string{"substitution", "format"} {
-		if _, ok := envEntry[field]; ok {
-			t.Errorf("environment metadata should omit %s: %+v", field, envEntry)
-		}
-	}
-	if placeholder, ok := envEntry["placeholder"]; !ok || placeholder != "" {
-		t.Errorf("environment placeholder should be empty: %+v", envEntry)
-	}
-	if strings.Contains(envArgs[1], "s3cret-value") {
-		t.Errorf("environment metadata leaked the value: %s", envArgs[1])
-	}
 }
 
 func TestGrantsForUsesPerSecretPlaceholderAndActiveOverrides(t *testing.T) {
@@ -291,50 +267,6 @@ func TestFormatOnlyEngineChangeSkipsDriverAndDoesNotRestart(t *testing.T) {
 	}
 }
 
-func TestEnvironmentEngineMetadataChangeDoesNotRestart(t *testing.T) {
-	driver := &fakeEnvDriver{workspace: t.TempDir()}
-	manager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: driver})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := vaultWith(t, vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Description: "d", Value: "v",
-		Format: new("old hint"), Placeholder: new("111111111"),
-	})
-	control := controlWithVault(t, store)
-	control.opts.Sandbox = manager
-	oldResolved := control.resolveSecrets(sandbox.DeliveryEnvironment)
-	control.setActiveEnv(oldResolved.delivered)
-
-	if _, err := store.Upsert(vault.Upsert{
-		Name: "TOKEN", Scope: vault.Global, Format: new("new hint"),
-		Placeholder: new("222222222"), Substitution: &vault.Substitution{Query: true},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	updated := control.resolveSecrets(sandbox.DeliveryEnvironment)
-	if err := control.applyWorkerSecrets(context.Background(), updated, true); err != nil {
-		t.Fatal(err)
-	}
-	if control.SecretsRestart() {
-		t.Error("metadata-only environment change should not restart")
-	}
-	if updated.state[0].Format != "new hint" {
-		t.Errorf("state format = %q", updated.state[0].Format)
-	}
-
-	if _, err := store.Rotate(vault.Global, "", "TOKEN", "new-value"); err != nil {
-		t.Fatal(err)
-	}
-	rotated := control.resolveSecrets(sandbox.DeliveryEnvironment)
-	if err := control.applyWorkerSecrets(context.Background(), rotated, true); err != nil {
-		t.Fatal(err)
-	}
-	if !control.SecretsRestart() || control.SecretsRestartKind() != "worker" {
-		t.Errorf("value change should owe a worker restart: %t %q", control.SecretsRestart(), control.SecretsRestartKind())
-	}
-}
-
 type fakeMicroDriver struct {
 	*sandbox.Host
 	workspace      string
@@ -347,7 +279,6 @@ type fakeMicroDriver struct {
 
 func (d *fakeMicroDriver) Name() string                     { return "microsandbox" }
 func (d *fakeMicroDriver) SecretDelivery() sandbox.Delivery { return sandbox.DeliverySubstitute }
-func (d *fakeMicroDriver) SecretEnvInWorker() bool          { return false }
 func (d *fakeMicroDriver) PreflightPlaceholderChange(_ context.Context, _ string, _ []sandbox.Secret) error {
 	d.preflightCalls++
 	return d.preflightErr
@@ -363,17 +294,11 @@ func (d *fakeMicroDriver) SecretsChanged(_ context.Context, _ string, secrets []
 	return sandbox.SecretChange{}, nil
 }
 
-type fakeEnvDriver struct {
-	*sandbox.Host
-	workspace string
-}
+// fakeProxyDriver substitutes through a proxy control runs, so a change restarts the worker.
+type fakeProxyDriver struct{ fakeMicroDriver }
 
-func (d *fakeEnvDriver) Name() string                     { return "env" }
-func (d *fakeEnvDriver) SecretDelivery() sandbox.Delivery { return sandbox.DeliveryEnvironment }
-func (d *fakeEnvDriver) SecretEnvInWorker() bool          { return true }
-func (d *fakeEnvDriver) SecretsChanged(context.Context, string, []sandbox.Secret) (sandbox.SecretChange, error) {
-	return sandbox.SecretChange{RestartRequired: true}, nil
-}
+func (d *fakeProxyDriver) Name() string               { return "proxy" }
+func (d *fakeProxyDriver) SecretProxyInControl() bool { return true }
 
 func TestMicrosandboxPlaceholderChangePreflightRefusal(t *testing.T) {
 	hosts := []string{"api.example.com"}
@@ -707,23 +632,6 @@ func TestAnswerSecretListAndResolveOutcomeMetadata(t *testing.T) {
 	if event == nil || event.RestartKind != "worker" || event.Placeholder != "987654321" ||
 		event.Substitution == nil || event.Format != "new hint" {
 		t.Errorf("resolved event = %+v", event)
-	}
-
-	// Environment engine list and answer make no substitution claim.
-	envDriver := &fakeEnvDriver{workspace: control.opts.Workspace.Path}
-	envManager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: envDriver})
-	if err != nil {
-		t.Fatal(err)
-	}
-	envWorker := newFakeWorker()
-	envControl := controlWithWorker(t, envWorker)
-	envControl.opts.Vault = store
-	envControl.opts.Sandbox = envManager
-	envControl.answerSecretList(protocol.Frame{Type: "secret_list", ID: "l2"})
-	envAsked := envWorker.asked()
-	envInfo := envAsked[len(envAsked)-1].Secrets[0]
-	if envInfo.Substitution != nil || envInfo.Placeholder != "" || envInfo.Format != "" {
-		t.Errorf("environment list metadata claimed substitution: %+v", envInfo)
 	}
 }
 

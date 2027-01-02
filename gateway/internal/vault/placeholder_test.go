@@ -523,11 +523,11 @@ func TestGlobalUpdateSkipsTheWorkspaceThatOverridesIt(t *testing.T) {
 	workspace := t.TempDir()
 	doc := document{Version: fileVersion, Secrets: []Entry{
 		{Name: "TOKEN", Description: "global", Scope: Global, Value: "global-value",
-			Substitution: Substitution{Headers: true}, AllowEnv: true},
+			Substitution: Substitution{Headers: true}},
 		{Name: "TOKEN", Description: "workspace override", Scope: Workspace, Workspace: workspace,
-			Value: "workspace-value", Substitution: Substitution{Headers: true}, AllowEnv: true},
+			Value: "workspace-value", Substitution: Substitution{Headers: true}},
 		{Name: "TOKEN_X", Description: "legacy colliding name", Scope: Workspace, Workspace: workspace,
-			Value: "other-value", Substitution: Substitution{Headers: true}, AllowEnv: true},
+			Value: "other-value", Substitution: Substitution{Headers: true}},
 	}}
 	payload, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {

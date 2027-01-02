@@ -50,7 +50,6 @@ func TestStoreUpsertListAndPermissions(t *testing.T) {
 		Value:        "value-that-must-not-leak",
 		Hosts:        hostsPointer("api.github.com", "github.com"),
 		Substitution: headersOnly(),
-		AllowEnv:     new(false),
 	})
 
 	info, err := os.Stat(path)
@@ -71,7 +70,7 @@ func TestStoreUpsertListAndPermissions(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("expected one secret, got %+v", all)
 	}
-	if all[0].Name != "GITHUB_TOKEN" || all[0].Scope != Global || all[0].AllowEnv {
+	if all[0].Name != "GITHUB_TOKEN" || all[0].Scope != Global {
 		t.Errorf("metadata did not round-trip: %+v", all[0])
 	}
 	if all[0].Substitution != (Substitution{Headers: true}) {
@@ -167,7 +166,7 @@ func TestUpsertWithoutValueKeepsTheStoredOne(t *testing.T) {
 	store, _ := openTemp(t)
 	created := mustUpsert(t, store, Upsert{
 		Name: "DB_PASSWORD", Description: "old", Scope: Global, Value: "old-value",
-		Substitution: headersOnly(), AllowEnv: new(true),
+		Substitution: headersOnly(),
 	})
 	updated := mustUpsert(t, store, Upsert{
 		Name: "DB_PASSWORD", Description: "new description", Scope: Global,

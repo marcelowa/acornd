@@ -272,7 +272,6 @@
 				"hosts": [
 					"github.com"
 				],
-				"delivery": "substitute",
 				"status": "ok",
 				"substitution": {
 					"headers": true,

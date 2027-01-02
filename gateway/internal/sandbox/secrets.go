@@ -15,17 +15,16 @@ const (
 	// engine substitutes the real value only for the secret's allowed hosts. The value never
 	// enters the sandbox.
 	DeliverySubstitute Delivery = iota
-	// DeliveryEnvironment puts the value in the sandbox environment. The guest can read it,
-	// and the interface must say so.
-	DeliveryEnvironment
+	// DeliveryNone is an engine with no guest to keep a value out of, so it has no secrets at all.
+	DeliveryNone
 )
 
 func (d Delivery) String() string {
 	switch d {
 	case DeliverySubstitute:
 		return "substitute"
-	case DeliveryEnvironment:
-		return "environment"
+	case DeliveryNone:
+		return "none"
 	default:
 		return "unknown"
 	}
@@ -42,7 +41,6 @@ type Secret struct {
 	Headers     bool
 	Query       bool
 	Body        bool
-	AllowEnv    bool
 }
 
 // SecretChange says how an update landed. RestartRequired is true when the engine could not

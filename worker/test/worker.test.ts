@@ -731,7 +731,6 @@ describe("createWorker", () => {
 					name: "API_TOKEN",
 					description: "the billing API",
 					hosts: ["api.example.com"],
-					delivery: "substitute",
 					substitution: { headers: true, query: true, body: false },
 					placeholder: "123456789",
 					format: "9-digit ID number",

@@ -22,7 +22,6 @@ type secretBody struct {
 	Substitution *vault.Substitution `json:"substitution"`
 	Placeholder  *string             `json:"placeholder"`
 	Format       *string             `json:"format"`
-	AllowEnv     *bool               `json:"allowEnv"`
 }
 
 func (s *Server) secretStore(w http.ResponseWriter) (*vault.Store, bool) {
@@ -101,12 +100,18 @@ func (s *Server) secretListWorkspace(w http.ResponseWriter, r *http.Request) {
 		secretFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	answer := map[string]any{
 		"workspace": map[string]string{"name": workspace.Name, "path": workspace.Path},
 		"global":    s.listed(workspace.Path, view.Global),
 		"own":       s.listed(workspace.Path, view.Workspace),
 		"effective": s.listed(workspace.Path, view.Effective),
-	})
+	}
+	// Present only when the gateway knows the engine has none, so a client cannot mistake a
+	// missing engine list for it.
+	if s.workspaces.NoSecrets(workspace) {
+		answer["noSecrets"] = true
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // listedSecret is one entry with what forgetting it would restart, so the confirmation can say
@@ -130,6 +135,10 @@ func (s *Server) secretPutWorkspace(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such workspace", http.StatusNotFound)
 		return
 	}
+	if s.workspaces.NoSecrets(workspace) {
+		http.Error(w, control.SecretsNeedSandbox, http.StatusBadRequest)
+		return
+	}
 	store, ok := s.secretStore(w)
 	if !ok {
 		return
@@ -141,6 +150,10 @@ func (s *Server) secretRotateWorkspace(w http.ResponseWriter, r *http.Request) {
 	workspace, ok := s.workspaceAt(r)
 	if !ok {
 		http.Error(w, "no such workspace", http.StatusNotFound)
+		return
+	}
+	if s.workspaces.NoSecrets(workspace) {
+		http.Error(w, control.SecretsNeedSandbox, http.StatusBadRequest)
 		return
 	}
 	store, ok := s.secretStore(w)
@@ -178,7 +191,6 @@ func (s *Server) secretPut(w http.ResponseWriter, r *http.Request, store *vault.
 		Substitution: body.Substitution,
 		Placeholder:  body.Placeholder,
 		Format:       body.Format,
-		AllowEnv:     body.AllowEnv,
 	}
 	entries, err := store.PreviewEntries(in)
 	if err != nil {
@@ -269,6 +281,12 @@ func (s *Server) secretRequestAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Cancelled {
 		s.cancelSecret(w, ctl, prompt)
+		return
+	}
+	// A card left over from before the engine lost secrets can only be cancelled.
+	if ctl.NoSecrets() {
+		ctl.ReleaseSecretRequest(prompt.RequestID)
+		http.Error(w, control.SecretsNeedSandbox, http.StatusBadRequest)
 		return
 	}
 	if status, refusal := answerRefusal(callerOf(r), prompt, body); refusal != "" {

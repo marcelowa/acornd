@@ -400,10 +400,3 @@ func reportManager(dataDir, engineName string) (*sandbox.Manager, error) {
 		ReportOnly: true,
 	})
 }
-
-func yesNo(value bool) string {
-	if value {
-		return "yes"
-	}
-	return "no"
-}

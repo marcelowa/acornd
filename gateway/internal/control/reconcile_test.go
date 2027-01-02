@@ -11,8 +11,8 @@ import (
 // attached yet — which is exactly the safe moment to restart it: the first turn should not begin
 // with an environment that predates the vault.
 //
-// The host engine is the one that can be driven end to end here: its delivery is the environment,
-// it always answers "restart required", and stopping and producing it touch nothing.
+// A fake engine that always answers "restart required" over the host engine, whose stop and produce
+// touch nothing.
 
 func hostControl(t *testing.T) (*Control, *sandbox.Manager) {
 	t.Helper()
@@ -33,7 +33,12 @@ func hostControl(t *testing.T) (*Control, *sandbox.Manager) {
 }
 
 func TestAStoredSecretRestartsTheSandboxBeforeTheFirstTurn(t *testing.T) {
-	control, manager := hostControl(t)
+	control, _ := hostControl(t)
+	driver := &fakeMicroDriver{workspace: t.TempDir(), restart: true}
+	manager, err := sandbox.Open(context.Background(), sandbox.Options{DataDir: t.TempDir(), Driver: driver})
+	if err != nil {
+		t.Fatal(err)
+	}
 	policy := control.opts.Workspace.SandboxPolicy(control.opts.DataDir, control.opts.UserHome)
 	state := SandboxState{}
 

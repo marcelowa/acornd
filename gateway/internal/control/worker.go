@@ -131,13 +131,13 @@ func (c *Control) startWorkerLocked(ctx context.Context) error {
 	delivery := c.SecretDelivery()
 	resolved := c.resolveSecrets(delivery)
 	delivered := resolved.delivered
-	args = append(args, secretArgsWithFormats(delivery, delivered, formatsFromState(resolved.state))...)
+	args = append(args, secretArgsWithFormats(delivered, formatsFromState(resolved.state))...)
 	manager := c.sandboxManager()
 	worker := workerpool.New(workerpool.Config{
 		Command: command[0],
 		Args:    args,
 		Dir:     c.opts.WorkerDir,
-		Env:     workerEnv(manager, delivered),
+		Env:     sandboxEnv(manager),
 	})
 	worker.OnFrame(c.onFrame)
 	c.forgetWorkerRequestIDs()
@@ -171,8 +171,6 @@ func (c *Control) startWorkerLocked(ctx context.Context) error {
 func (c *Control) noteWorkerStarted(manager *sandbox.Manager, delivery sandbox.Delivery, delivered []sandbox.Secret, sandboxState SandboxState) {
 	if delivery == sandbox.DeliverySubstitute {
 		c.noteSubstituteStarted(manager, delivered, sandboxState)
-	} else if manager != nil && manager.SecretEnvInWorker() {
-		c.setActiveEnv(delivered)
 	}
 	if sandboxState.Problem == "" && sandboxState.SecretsProblem == "" && !sandboxState.SecretsRestart {
 		c.setAppliedSecrets(delivered)
@@ -242,21 +240,18 @@ func (c *Control) sandboxArgs(state SandboxState) []string {
 }
 
 // secretArgs is the prompt's view of the vault: names, descriptions, hosts, locations and a
-// placeholder. A value never travels here — a substitute engine keeps it, and an environment
-// engine hands it over in the process environment instead.
+// placeholder. A value never travels here: the engine keeps it.
 // formatsFromState carries the free-form hint beside the delivered secrets, because the
 // engine-facing Sandbox.Secret intentionally holds only delivery fields.
 func formatsFromState(state []SandboxSecret) map[string]string {
 	formats := make(map[string]string, len(state))
 	for _, secret := range state {
-		if secret.Delivery == sandbox.DeliverySubstitute.String() {
-			formats[secret.Name] = secret.Format
-		}
+		formats[secret.Name] = secret.Format
 	}
 	return formats
 }
 
-func secretArgsWithFormats(delivery sandbox.Delivery, delivered []sandbox.Secret, formats map[string]string) []string {
+func secretArgsWithFormats(delivered []sandbox.Secret, formats map[string]string) []string {
 	if len(delivered) == 0 {
 		return nil
 	}
@@ -266,22 +261,15 @@ func secretArgsWithFormats(delivery sandbox.Delivery, delivered []sandbox.Secret
 			"name":        secret.Name,
 			"description": secret.Description,
 			"hosts":       secret.Hosts,
-			"delivery":    delivery.String(),
-		}
-		if delivery == sandbox.DeliverySubstitute {
-			entry["placeholder"] = secretPlaceholderFor(secret)
-			entry["substitution"] = map[string]bool{
+			"placeholder": secretPlaceholderFor(secret),
+			"substitution": map[string]bool{
 				"headers": secret.Headers,
 				"query":   secret.Query,
 				"body":    secret.Body,
-			}
-			if format := formats[secret.Name]; format != "" {
-				entry["format"] = format
-			}
-		} else {
-			// An environment engine has the real value in the guest, so its placeholder is
-			// empty and it makes no substitution claim.
-			entry["placeholder"] = ""
+			},
+		}
+		if format := formats[secret.Name]; format != "" {
+			entry["format"] = format
 		}
 		metadata = append(metadata, entry)
 	}
@@ -292,18 +280,6 @@ func secretArgsWithFormats(delivery sandbox.Delivery, delivered []sandbox.Secret
 		return nil
 	}
 	return []string{"--secrets", string(encoded)}
-}
-
-// workerEnv is the engine's environment, plus the secrets an environment engine delivers into
-// the worker's own process. They go last so the shell cannot shadow them.
-func workerEnv(manager *sandbox.Manager, delivered []sandbox.Secret) []string {
-	env := sandboxEnv(manager)
-	if manager != nil && manager.SecretEnvInWorker() {
-		for _, secret := range delivered {
-			env = append(env, secret.Name+"="+secret.Value)
-		}
-	}
-	return env
 }
 
 // supervise owns the worker's lifecycle so restarts cannot multiply. It is the only

@@ -23,7 +23,6 @@ type vaultMeta struct {
 	} `json:"substitution"`
 	Placeholder string `json:"placeholder,omitempty"`
 	Format      string `json:"format,omitempty"`
-	AllowEnv    bool   `json:"allowEnv"`
 	Overrides   bool   `json:"overrides,omitempty"`
 	Overridden  bool   `json:"overridden,omitempty"`
 	Source      string `json:"source,omitempty"`
@@ -55,7 +54,6 @@ func TestSecretsAreStoredAndListedWithoutValues(t *testing.T) {
 		"value":        value,
 		"hosts":        []string{"api.github.com", "github.com"},
 		"substitution": map[string]bool{"headers": true},
-		"allowEnv":     false,
 	}, nil)
 
 	status, body := c.do(http.MethodGet, "/api/secrets", nil)
@@ -74,8 +72,8 @@ func TestSecretsAreStoredAndListedWithoutValues(t *testing.T) {
 	if global.Name != "GITHUB_TOKEN" || global.Scope != "global" || global.Description == "" {
 		t.Errorf("metadata is wrong: %+v", global)
 	}
-	if len(global.Hosts) != 2 || global.AllowEnv {
-		t.Errorf("hosts or allowEnv are wrong: %+v", global)
+	if len(global.Hosts) != 2 {
+		t.Errorf("hosts are wrong: %+v", global)
 	}
 
 	file := filepath.Join(s.DataDir, "secrets.json")
@@ -101,7 +99,6 @@ func TestSecretsAreStoredAndListedWithoutValues(t *testing.T) {
 		"value":        "workspace-value",
 		"hosts":        []string{"api.github.com"},
 		"substitution": map[string]bool{"headers": true},
-		"allowEnv":     false,
 	}, nil)
 	status, body = c.do(http.MethodGet, "/api/workspaces/personal/secrets", nil)
 	if status != http.StatusOK {
@@ -174,7 +171,6 @@ func TestOldVaultLoadsWithDefaultPlaceholder(t *testing.T) {
 			"value":        value,
 			"hosts":        []string{"api.example.com"},
 			"substitution": map[string]bool{"headers": true},
-			"allowEnv":     false,
 			"rotatedAt":    "2026-01-01T00:00:00Z",
 		}})
 	}))
@@ -202,7 +198,6 @@ func TestOldVaultLoadsWithDefaultPlaceholder(t *testing.T) {
 func TestSecretAPIPlaceholderFormatLocationsAndRefusals(t *testing.T) {
 	t.Parallel()
 	notSandbox(t)
-	workspaceResources(t)
 	s := start(t)
 	c := s.client()
 	const value = "secret-value-for-form"
@@ -215,7 +210,6 @@ func TestSecretAPIPlaceholderFormatLocationsAndRefusals(t *testing.T) {
 		"substitution": map[string]bool{"headers": false, "query": true, "body": true},
 		"placeholder":  "123456789",
 		"format":       "  9-digit ID number  ",
-		"allowEnv":     false,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("create: %d %s", status, body)

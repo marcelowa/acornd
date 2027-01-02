@@ -38,8 +38,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
 	cwd: string;
 	private readonly sandbox: SandboxClient;
 	/**
-	 * The literal each substitution secret is held as, by name. Empty for an environment engine: it
-	 * puts the value in the guest and there is nothing to swap.
+	 * The literal each secret is held as, by name.
 	 */
 	private readonly placeholders: Record<string, string>;
 
@@ -49,7 +48,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
 		this.cwd = cwd;
 		this.placeholders = {};
 		for (const secret of secrets) {
-			if (secret.delivery === "substitute" && secret.placeholder !== "") {
+			if (secret.placeholder !== "") {
 				this.placeholders[secret.name] = secret.placeholder;
 			}
 		}

@@ -196,17 +196,16 @@ export interface Substitution {
 	body: boolean;
 }
 
-/** A secret as the agent may know it: name, description, and delivery. Never a value. */
+/** A secret as the agent may know it: name, description, and where it may go. Never a value. */
 export interface SecretInfo {
 	name: string;
 	description?: string;
 	scope?: string;
 	hosts?: string[];
-	delivery?: string;
 	status?: string;
-	/** Present for substitute delivery; omitted on an environment engine. */
+	/** Where the placeholder is swapped for the value. */
 	substitution?: Substitution;
-	/** The effective literal for a substitute engine; empty for env. */
+	/** The effective literal the guest holds. */
 	placeholder?: string;
 	format?: string;
 }

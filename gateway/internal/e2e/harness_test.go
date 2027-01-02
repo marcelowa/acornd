@@ -1135,7 +1135,6 @@ type state struct {
 		Secrets        []struct {
 			Name        string `json:"name"`
 			Description string `json:"description"`
-			Delivery    string `json:"delivery"`
 			Status      string `json:"status"`
 			Placeholder string `json:"placeholder"`
 		} `json:"secrets"`

@@ -18,10 +18,6 @@ import (
 // SecretDelivery is host-side substitution: the value never enters the guest.
 func (m *Microsandbox) SecretDelivery() sandbox.Delivery { return sandbox.DeliverySubstitute }
 
-// SecretEnvInWorker is false: the worker attaches to the guest, which holds the placeholder,
-// and never needs the value.
-func (m *Microsandbox) SecretEnvInWorker() bool { return false }
-
 // substitutedSecrets are the ones this engine can deliver: a secret with no allowed host has
 // nowhere to be substituted, so it is not put in the policy. The control reports it as
 // sandbox.Unavailable rather than booting a sandbox that cannot use it.

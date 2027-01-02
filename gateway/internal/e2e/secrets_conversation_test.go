@@ -120,7 +120,6 @@ func TestTheConversationListsSecretsWithoutValues(t *testing.T) {
 				"value":        value,
 				"hosts":        []string{"api.example.com"},
 				"substitution": map[string]bool{"headers": true},
-				"allowEnv":     true,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),

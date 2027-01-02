@@ -37,7 +37,6 @@ func (d *wakeDriver) Start(_ context.Context, name string, secrets []sandbox.Sec
 	return d.startErr
 }
 func (d *wakeDriver) SecretDelivery() sandbox.Delivery { return sandbox.DeliverySubstitute }
-func (d *wakeDriver) SecretEnvInWorker() bool          { return false }
 func (d *wakeDriver) SecretsChanged(context.Context, string, []sandbox.Secret) (sandbox.SecretChange, error) {
 	return sandbox.SecretChange{}, nil
 }

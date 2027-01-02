@@ -77,7 +77,6 @@ const secret: Keys<SecretInfo> = {
 	description: "optional",
 	scope: "optional",
 	hosts: "optional",
-	delivery: "optional",
 	status: "optional",
 	substitution: "optional",
 	placeholder: "optional",

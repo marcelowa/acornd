@@ -53,7 +53,7 @@ func TestCommandFixturesMatchTheWire(t *testing.T) {
 	}
 	secrets := []protocol.SecretInfo{{
 		Name: "GITHUB_TOKEN", Description: "for gh", Scope: "workspace", Hosts: []string{"github.com"},
-		Delivery: "substitute", Status: "ok",
+		Status:       "ok",
 		Substitution: &protocol.Substitution{Headers: true, Query: false, Body: true},
 		Placeholder:  "ph_123",
 		Format:       "9-digit ID number",
@@ -287,7 +287,7 @@ func TestStateFixtureMatchesTheWire(t *testing.T) {
 			Nested: true, NestedReason: "ok",
 			Secrets: []SandboxSecret{{
 				Name: "TOKEN", Description: "d", Scope: "workspace", Hosts: []string{"github.com"},
-				Delivery: "substitute", Status: "ok", Placeholder: "ph",
+				Status: "ok", Placeholder: "ph",
 				Substitution: protocol.Substitution{Headers: true, Query: false, Body: true},
 				Format:       "9-digit ID number",
 			}},
