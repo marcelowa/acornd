@@ -565,7 +565,6 @@ describe("HTTP bridge routes and bodies", () => {
 			hosts: ["api.example"],
 		});
 		await bridge.putSecret("personal", "global", { name: "GLOBAL", value: "v" });
-		await bridge.rotateSecret("personal", "workspace", "TOKEN", "v2");
 		await bridge.deleteSecret("personal", "global", "GLOBAL");
 		await expect(bridge.listPeople()).resolves.toEqual({ people: [] });
 		await bridge.addPerson({ email: "ada@example.com" });
@@ -598,7 +597,6 @@ describe("HTTP bridge routes and bodies", () => {
 		expect(lines).toContain("PUT /api/providers/allowlist");
 		expect(lines).toContain("POST /api/secrets");
 		expect(lines).toContain("POST /api/workspaces/personal/secrets");
-		expect(lines).toContain("POST /api/workspaces/personal/secrets/TOKEN/rotate");
 		expect(lines).toContain("DELETE /api/secrets/GLOBAL");
 		expect(lines).toContain("POST /api/people/ada%40example.com/can_create");
 		expect(lines).toContain("POST /api/update/settings");

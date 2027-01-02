@@ -210,7 +210,7 @@ test("settings scope every workspace call to the active non-personal workspace, 
 	).toBe(true);
 });
 
-test("people tab is admin-only, the empty book names the claim command and models use catalog checkboxes", async ({
+test("people tab is admin-only, the empty book names the claim command and models use catalog switches", async ({
 	page,
 }) => {
 	await openSettings(page, {
@@ -239,18 +239,23 @@ test("people tab is admin-only, the empty book names the claim command and model
 	await openApp(page, "/?view=settings");
 	await page.getByRole("button", { name: /People/ }).click();
 	const adminRow = page.getByTestId("person-row-marcelo@waisman.dev");
-	await expect(adminRow).toContainText("runs every model: the install is theirs");
-	await expect(adminRow).toContainText("last seen");
-	await expect(adminRow).toContainText("created");
+	await expect(adminRow).toContainText("admin");
+	await adminRow.click();
+	await expect(page.getByTestId("person-detail")).toContainText("Modelsall");
 	await expect(page.getByTestId("person-revoke-marcelo@waisman.dev")).toHaveCount(0);
-	await expect(page.getByTestId("person-can-create-marcelo@waisman.dev")).toHaveCount(0);
+	await expect(page.getByTestId("person-can-create-marcelo@waisman.dev")).toBeDisabled();
 	await expect(page.getByTestId("person-models-marcelo@waisman.dev")).toHaveCount(0);
+	await page.keyboard.press("Escape");
 
+	await page.getByTestId("person-row-guest@example.com").click();
 	await page.getByTestId("person-revoke-guest@example.com").click();
 	await expect(page.getByTestId("person-row-guest@example.com")).toContainText("revoked");
-	await expect(page.getByTestId("person-can-create-guest@example.com")).toHaveCount(0);
+	await page.getByTestId("person-row-guest@example.com").click();
+	await expect(page.getByTestId("person-can-create-guest@example.com")).toBeDisabled();
 	await expect(page.getByTestId("person-restore-guest@example.com")).toBeVisible();
+	await page.keyboard.press("Escape");
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-models-sofia@example.com").click();
 	await expect(page.getByTestId("person-models-dialog")).toBeVisible();
 	const every = [
@@ -262,7 +267,7 @@ test("people tab is admin-only, the empty book names the claim command and model
 	];
 	for (const value of every) {
 		const box = page.getByTestId(`person-model-${value}`);
-		if (!(await box.isChecked())) await box.check();
+		if (!(await box.isChecked())) await box.click();
 	}
 	await page.getByTestId("person-models-save-sofia@example.com").click();
 	await expect
@@ -270,19 +275,13 @@ test("people tab is admin-only, the empty book names the claim command and model
 		.toEqual({ email: "sofia@example.com", models: [] });
 });
 
-test("secrets use the masked input, validate name/hosts/locations and override a global value", async ({
+test("secrets use the masked input, validate name/hosts/locations and copy a global value to this workspace", async ({
 	page,
 }) => {
 	await openSettings(page);
 	await page.getByRole("button", { name: /Secrets/ }).click();
-	const cards = page.getByTestId("secrets-cards");
-	await expect(cards).toBeVisible();
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("Locations");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
-		"inherited from global",
-	);
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("substitute");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
+	await expect(page.getByTestId("secrets-cards")).toBeVisible();
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toHaveCount(0);
 	await page.getByTestId("secret-add").click();
 	await expect(page.getByTestId("secret-sub-headers")).toBeChecked();
 	await page.getByTestId("secret-name").fill("sentry_dsn");
@@ -315,12 +314,14 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 	);
 	await page.getByTestId("secret-cancel").click();
 
-	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
-	await expect(page.getByTestId("secret-dialog")).toContainText("Override GITHUB_TOKEN here");
-	await expect(page.getByTestId("secret-name")).toBeDisabled();
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-edit").click();
+	await page.getByTestId("secret-only-here").click();
+	await expect(page.getByTestId("secret-name")).toHaveCount(0);
 	await expect(page.getByTestId("secret-placeholder")).toHaveValue("$MSB_GITHUB_TOKEN");
 	await expect(page.getByTestId("secret-format")).toHaveValue("ghp_ prefix");
 	await expect(page.getByTestId("secret-sub-headers")).toBeChecked();
+	await expect(page.getByTestId("secret-save")).toBeDisabled();
 	await page.getByTestId("secret-value").fill("override-value");
 	await page.getByTestId("secret-placeholder").fill("123456789");
 	await page.getByTestId("secret-format").fill("9-digit ID number");
@@ -338,81 +339,43 @@ test("secrets use the masked input, validate name/hosts/locations and override a
 				substitution: { headers: true, query: false, body: false },
 				placeholder: "123456789",
 				format: "9-digit ID number",
-				allowEnv: true,
 			},
 		});
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
-		"replaces the global value",
-	);
+	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("replaces global");
 	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toContainText(
-		"replaced in this workspace",
+		"replaced in personal",
 	);
 
-	await page.getByTestId("secret-rotate-OPENAI_API_KEY").click();
-	await expect(page.getByTestId("secret-rotate-form-OPENAI_API_KEY")).toContainText(
-		"placeholder and format stay",
-	);
-	await page.getByTestId("secret-rotate-input").fill("rotated-openai");
-	await page.getByTestId("secret-rotate-save-OPENAI_API_KEY").click();
-	await expect
-		.poll(async () => (await callsWith(page, "rotate_secret")).at(-1)?.args[0])
-		.toEqual({
-			workspace: "personal",
-			scope: "global",
-			name: "OPENAI_API_KEY",
-			value: "rotated-openai",
-		});
-	await page.getByTestId("secret-override-OPENAI_API_KEY").click();
-	await expect(page.getByTestId("secret-placeholder")).toHaveValue("$MSB_OPENAI_API_KEY");
-	await expect(page.getByTestId("secret-format")).toHaveValue("sk- prefix");
-	await page.getByTestId("secret-cancel").click();
-});
-
-test("an environment engine hides placeholder fields, shows env delivery and omits placeholder metadata on save", async ({
-	page,
-}) => {
-	await openSettings(page, {
-		slice8: {
-			engines: [
-				{
-					name: "bwrap",
-					default: true,
-					isolated: true,
-					installed: true,
-					version: "0.11.0",
-					substitutes: false,
-					problem: "",
-				},
-			],
-		},
-	});
-	await page.getByRole("button", { name: /Secrets/ }).click();
-	const cards = page.getByTestId("secrets-cards");
-	await expect(cards).toContainText("Locations");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("env");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).not.toContainText("substitute");
-	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
-	await expect(page.getByTestId("secret-placeholder")).toHaveCount(0);
-	await expect(page.getByTestId("secret-format")).toHaveCount(0);
-	await expect(page.getByTestId("secret-form")).toContainText(
-		"puts the value in the sandbox environment",
-	);
-	await page.getByTestId("secret-value").fill("override-value");
+	// An empty value keeps the stored one.
+	await page.getByTestId("secret-global-row-OPENAI_API_KEY").click();
+	await page.getByTestId("secret-detail-edit").click();
+	await page.getByTestId("secret-hosts").fill("api.openai.com, eu.api.openai.com");
 	await page.getByTestId("secret-save").click();
 	await expect
 		.poll(async () => (await callsWith(page, "put_secret")).at(-1)?.args[0])
 		.toEqual({
 			workspace: "personal",
-			scope: "workspace",
+			scope: "global",
 			body: {
-				name: "GITHUB_TOKEN",
-				description: "push to the repo and read issues",
-				value: "override-value",
-				hosts: ["api.github.com"],
+				name: "OPENAI_API_KEY",
+				description: "model calls for the console",
+				hosts: ["api.openai.com", "eu.api.openai.com"],
 				substitution: { headers: true, query: false, body: false },
-				allowEnv: true,
+				placeholder: "$MSB_OPENAI_API_KEY",
+				format: "sk- prefix",
 			},
 		});
+});
+
+test("a workspace without a sandbox offers no workspace secrets", async ({ page }) => {
+	await openSettings(page, { slice8: { secrets: { noSecrets: true } } });
+	await page.getByRole("button", { name: /Secrets/ }).click();
+	await expect(page.getByText("Secrets need a sandbox.")).toBeVisible();
+	await expect(page.getByTestId("secret-add")).toHaveCount(0);
+	await expect(page.getByRole("button", { name: /Secrets/ }).locator(".cnt")).toHaveCount(0);
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-edit").click();
+	await expect(page.getByTestId("secret-applies-to")).toHaveText("All workspaces");
 });
 
 test("a refused placeholder change keeps the editor fields and shows the server error", async ({
@@ -422,7 +385,8 @@ test("a refused placeholder change keeps the editor fields and shows the server 
 		"This sandbox cannot apply the placeholder change. Nothing was saved; the existing placeholder is unchanged.";
 	await openSettings(page, { slice8: { errors: { putSecret: refusal } } });
 	await page.getByRole("button", { name: /Secrets/ }).click();
-	await page.getByTestId("secret-override-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-edit").click();
 	await page.getByTestId("secret-value").fill("override-value");
 	await page.getByTestId("secret-placeholder").fill("123456789");
 	await page.getByTestId("secret-format").fill("9-digit ID number");
@@ -600,7 +564,9 @@ for (const scenario of settingsAxisCases) {
 			await page.getByRole("button", { name: /Secrets/ }).click();
 		}
 		await expect(page.getByTestId("secrets-cards")).toBeVisible();
-		await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
+		await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+		await expect(page.getByTestId("secret-detail")).toContainText("headers");
+		await page.keyboard.press("Escape");
 		await page.getByTestId("secret-add").click();
 		await expect(page.getByTestId("secret-placeholder")).toBeVisible();
 		await expect(page.getByTestId("secret-format")).toBeVisible();

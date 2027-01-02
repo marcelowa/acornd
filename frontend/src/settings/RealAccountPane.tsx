@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { PasswordInput } from "../components/PasswordInput";
+import { PasskeyList } from "./PasskeyList";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { AccountPasskey } from "../bridge";
 import { Button } from "../components/primitives";
@@ -157,7 +159,7 @@ export function RealAccountPane() {
 				<div className="stack">
 					<SessionSection />
 					<form
-						className="card"
+						className="card password-form stacked-form"
 						onSubmit={(event) => void submit(event)}
 						noValidate
 						data-testid="account-password-form"
@@ -167,10 +169,8 @@ export function RealAccountPane() {
 							<label className="field-label" htmlFor="account-new-password">
 								New password
 							</label>
-							<input
+							<PasswordInput
 								id="account-new-password"
-								className="gw-input"
-								type="password"
 								value={password}
 								onChange={(event) => {
 									setPassword(event.target.value);
@@ -186,10 +186,8 @@ export function RealAccountPane() {
 							<label className="field-label" htmlFor="account-confirm-password">
 								Confirm password
 							</label>
-							<input
+							<PasswordInput
 								id="account-confirm-password"
-								className="gw-input"
-								type="password"
 								value={confirm}
 								onChange={(event) => {
 									setConfirm(event.target.value);
@@ -201,9 +199,7 @@ export function RealAccountPane() {
 								data-testid="account-confirm-password"
 							/>
 						</div>
-						<div className="dim">
-							12 to 256 characters. A passphrase works, and no symbols are required.
-						</div>
+						<div className="dim">12 to 256 characters.</div>
 						{error !== null ? (
 							<div
 								role="alert"
@@ -238,10 +234,7 @@ export function RealAccountPane() {
 					{passkeysAvailable ? (
 						<div className="card" data-testid="account-passkeys">
 							<h3 className="card-h">Passkeys</h3>
-							<div className="dim">
-								Sign in without a password on this device. Passkeys work only on the
-								address where they were registered.
-							</div>
+							<div className="dim">Sign in without a password on this device.</div>
 							{passkeyError !== null ? (
 								<div
 									role="alert"
@@ -276,153 +269,23 @@ export function RealAccountPane() {
 									No passkeys yet.
 								</div>
 							) : (
-								<div
-									className="card table-card"
-									style={{ padding: 0, marginTop: 12 }}
-								>
-									<table
-										className="mtbl account-passkey-table"
-										data-testid="account-passkeys-table"
-									>
-										<thead>
-											<tr>
-												<th>Name</th>
-												<th>Created</th>
-												<th>Address</th>
-												<th />
-											</tr>
-										</thead>
-										<tbody>
-											{passkeys.map((passkey) => {
-												const renaming = renameId === passkey.id;
-												const rowBusy =
-													passkeyBusy === `rename:${passkey.id}` ||
-													passkeyBusy === `remove:${passkey.id}`;
-												return (
-													<tr
-														key={passkey.id}
-														data-testid={`account-passkey-${passkey.id}`}
-													>
-														<td>
-															{renaming ? (
-																<input
-																	className="gw-input"
-																	aria-label="Passkey name"
-																	value={renameName}
-																	onChange={(event) => {
-																		setRenameName(
-																			event.target.value,
-																		);
-																		setPasskeyError(null);
-																	}}
-																	onKeyDown={(event) => {
-																		if (event.key === "Enter") {
-																			event.preventDefault();
-																			saveRename();
-																		} else if (
-																			event.key === "Escape"
-																		) {
-																			event.preventDefault();
-																			setRenameId(null);
-																			setRenameName("");
-																		}
-																	}}
-																	disabled={passkeyBusy !== null}
-																	autoFocus
-																	data-testid={`account-passkey-rename-input-${passkey.id}`}
-																/>
-															) : (
-																<span
-																	data-testid={`account-passkey-name-${passkey.id}`}
-																>
-																	{passkey.name ?? "Passkey"}
-																</span>
-															)}
-														</td>
-														<td className="mono">
-															{passkey.created || "—"}
-														</td>
-														<td className="mono">
-															{passkey.rp_id || "—"}
-														</td>
-														<td>
-															<div className="row passkey-actions">
-																{renaming ? (
-																	<>
-																		<Button
-																			className="btn-sm"
-																			type="button"
-																			disabled={
-																				passkeyBusy !== null
-																			}
-																			aria-label={`Save passkey name for ${passkey.name ?? "passkey"}`}
-																			onClick={saveRename}
-																			data-testid={`account-passkey-rename-save-${passkey.id}`}
-																		>
-																			{rowBusy
-																				? "Saving…"
-																				: "Save"}
-																		</Button>
-																		<Button
-																			className="btn-sm"
-																			type="button"
-																			disabled={
-																				passkeyBusy !== null
-																			}
-																			onClick={() => {
-																				setRenameId(null);
-																				setRenameName("");
-																			}}
-																			data-testid={`account-passkey-rename-cancel-${passkey.id}`}
-																		>
-																			Cancel
-																		</Button>
-																	</>
-																) : (
-																	<>
-																		<Button
-																			className="btn-sm"
-																			type="button"
-																			disabled={
-																				passkeyBusy !== null
-																			}
-																			aria-label={`Rename ${passkey.name ?? "passkey"}`}
-																			onClick={() =>
-																				startRename(passkey)
-																			}
-																			data-testid={`account-passkey-rename-${passkey.id}`}
-																		>
-																			Rename
-																		</Button>
-																		<Button
-																			className="btn-sm"
-																			type="button"
-																			disabled={
-																				passkeyBusy !== null
-																			}
-																			aria-label={`Remove ${passkey.name ?? "passkey"}`}
-																			onClick={() =>
-																				removePasskey(
-																					passkey,
-																				)
-																			}
-																			data-testid={`account-passkey-remove-${passkey.id}`}
-																		>
-																			{passkeyBusy ===
-																			`remove:${passkey.id}`
-																				? "Removing…"
-																				: "Remove"}
-																		</Button>
-																	</>
-																)}
-															</div>
-														</td>
-													</tr>
-												);
-											})}
-										</tbody>
-									</table>
-								</div>
+								<PasskeyList
+									passkeys={passkeys}
+									busy={passkeyBusy}
+									renameId={renameId}
+									renameName={renameName}
+									onRenameName={(name) => {
+										setRenameName(name);
+										setPasskeyError(null);
+									}}
+									onStartRename={startRename}
+									onSaveRename={saveRename}
+									onCancelRename={() => {
+										setRenameId(null);
+										setRenameName("");
+									}}
+									onRemove={removePasskey}
+								/>
 							)}
 							<form
 								className="row account-passkey-add"
@@ -433,7 +296,7 @@ export function RealAccountPane() {
 								<input
 									className="gw-input"
 									aria-label="New passkey name"
-									placeholder="Passkey name (optional)"
+									placeholder="Name"
 									value={newPasskeyName}
 									onChange={(event) => {
 										setNewPasskeyName(event.target.value);

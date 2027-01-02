@@ -269,7 +269,7 @@ func (b *Book) applyRedemption(records []Person, index int, kind LinkKind, crede
 	records[index].PasswordHash = credential.PasswordHash
 	records[index].Passkeys = preparedPasskeys(credential.Passkeys, b.now())
 	records[index].Link = nil
-	records[index].LastSeen = b.today()
+	records[index].LastSeen = b.stamp()
 	if kind == LinkInvite {
 		records[index].State = Active
 	}

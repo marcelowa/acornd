@@ -171,20 +171,19 @@ test("defaults pick the model, thinking level and agent for the install", async 
 		);
 });
 
-test("secrets list real rows, add, rotate and delete with exact calls", async ({ page }) => {
+test("secrets list real rows, add, edit and delete with exact calls", async ({ page }) => {
 	await openSettings(page);
 	await openPane(page, "Secrets");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText(
-		"push to the repo and read issues",
+	await expect(page.getByTestId("secret-row-OPENAI_API_KEY")).toHaveCount(0);
+	await expect(page.getByTestId("secret-global-row-OPENAI_API_KEY")).toContainText(
+		"Rotated December 8, 2026, 11:30",
 	);
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("api.github.com");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("substitute");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("headers");
-	await expect(page.getByTestId("secret-row-NPM_TOKEN")).toContainText("substitute");
-	await expect(page.getByTestId("secret-row-NPM_TOKEN")).toContainText("registry.npmjs.org");
-	await expect(page.getByTestId("secret-row-OPENAI_API_KEY")).toContainText(
-		"2026-12-08T11:30:00Z",
-	);
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	const detail = page.getByTestId("secret-detail");
+	await expect(detail).toContainText("push to the repo and read issues");
+	await expect(detail).toContainText("api.github.com");
+	await expect(detail).toContainText("headers");
+	await page.keyboard.press("Escape");
 	await expect(page.getByRole("button", { name: /Secrets/ }).locator(".cnt")).toHaveText("3");
 
 	await page.getByTestId("secret-add-global").click();
@@ -196,7 +195,6 @@ test("secrets list real rows, add, rotate and delete with exact calls", async ({
 	await page.getByTestId("secret-description").fill("error reports");
 	await page.getByTestId("secret-hosts").fill("sentry.io, api.sentry.io");
 	await expect(page.getByTestId("secret-sub-headers")).toBeChecked();
-	await page.getByTestId("secret-keep-env").click();
 	await page.getByTestId("secret-save").click();
 	await expect
 		.poll(
@@ -215,37 +213,35 @@ test("secrets list real rows, add, rotate and delete with exact calls", async ({
 				substitution: { headers: true, query: false, body: false },
 				placeholder: "",
 				format: "",
-				allowEnv: false,
 			},
 		});
-	await expect(page.getByTestId("secret-row-SENTRY_DSN")).toBeVisible();
+	await expect(page.getByTestId("secret-global-row-SENTRY_DSN")).toBeVisible();
 	await expect(page.getByTestId("secret-form")).toHaveCount(0);
 	await expect(page.getByText("s3cr3t-value")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: /Secrets/ }).locator(".cnt")).toHaveText("4");
 
-	await page.getByTestId("secret-rotate-NPM_TOKEN").click();
-	await expect(page.getByTestId("secret-rotate-form-NPM_TOKEN")).toBeVisible();
-	await page.getByTestId("secret-rotate-input").fill("rotated-value");
-	await expect(page.getByTestId("secret-rotate-input")).toHaveAttribute("type", "text");
-	await page.getByTestId("secret-rotate-save-NPM_TOKEN").click();
+	await page.getByTestId("secret-row-NPM_TOKEN").click();
+	await page.getByTestId("secret-detail-edit").click();
+	await page.getByTestId("secret-value").fill("rotated-value");
+	await expect(page.getByTestId("secret-value")).toHaveAttribute("type", "text");
+	await page.getByTestId("secret-save").click();
 	await expect
 		.poll(
 			async () =>
-				(await fakeGatewayCalls(page)).find((call) => call.method === "rotate_secret")
+				(await fakeGatewayCalls(page)).filter((call) => call.method === "put_secret")[1]
 					?.args[0],
 		)
-		.toEqual({
+		.toMatchObject({
 			workspace: "personal",
 			scope: "workspace",
-			name: "NPM_TOKEN",
-			value: "rotated-value",
+			body: { name: "NPM_TOKEN", value: "rotated-value" },
 		});
-	await expect(page.getByTestId("secret-rotate-form-NPM_TOKEN")).toHaveCount(0);
+	await expect(page.getByTestId("secret-form")).toHaveCount(0);
 	await expect(page.getByText("rotated-value")).toHaveCount(0);
 
-	await page.getByTestId("secret-delete-GITHUB_TOKEN").click();
-	await expect(page.getByTestId("secret-delete-confirm-GITHUB_TOKEN")).toBeVisible();
-	await page.getByTestId("secret-delete-confirm-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-forget").click();
+	await page.getByTestId("secret-global-delete-confirm-GITHUB_TOKEN").click();
 	await expect
 		.poll(
 			async () =>
@@ -257,7 +253,7 @@ test("secrets list real rows, add, rotate and delete with exact calls", async ({
 			scope: "global",
 			name: "GITHUB_TOKEN",
 		});
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toHaveCount(0);
+	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toHaveCount(0);
 	const calls = await fakeGatewayCalls(page);
 	expect(calls.filter((call) => call.method === "list_secrets").length).toBeGreaterThanOrEqual(4);
 });
@@ -267,7 +263,6 @@ test("secrets show gateway errors and keep their UI", async ({ page }) => {
 		slice8: {
 			errors: {
 				putSecret: "gateway: vault refused the write",
-				rotateSecret: "gateway: rotation refused",
 				deleteSecret: "gateway: delete refused",
 			},
 		},
@@ -285,19 +280,11 @@ test("secrets show gateway errors and keep their UI", async ({ page }) => {
 	await expect(page.getByTestId("secret-form")).toBeVisible();
 	await page.getByTestId("secret-cancel").click();
 
-	await page.getByTestId("secret-rotate-NPM_TOKEN").click();
-	await page.getByTestId("secret-rotate-input").fill("new-value");
-	await page.getByTestId("secret-rotate-save-NPM_TOKEN").click();
-	await expect(page.getByTestId("secrets-action-error")).toContainText(
-		"gateway: rotation refused",
-	);
-	await expect(page.getByTestId("secret-rotate-form-NPM_TOKEN")).toBeVisible();
-	await page.getByTestId("secret-rotate-cancel-NPM_TOKEN").click();
-
-	await page.getByTestId("secret-delete-GITHUB_TOKEN").click();
-	await page.getByTestId("secret-delete-confirm-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-forget").click();
+	await page.getByTestId("secret-global-delete-confirm-GITHUB_TOKEN").click();
 	await expect(page.getByTestId("secrets-action-error")).toContainText("gateway: delete refused");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toBeVisible();
+	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toBeVisible();
 });
 
 test("people list real records and support add, models, create and revoke actions", async ({
@@ -305,25 +292,16 @@ test("people list real records and support add, models, create and revoke action
 }) => {
 	await openSettings(page);
 	await openPane(page, "People");
-	await expect(page.getByTestId("person-row-marcelo@waisman.dev")).toContainText(
-		"runs every model: the install is theirs",
-	);
-	await expect(page.getByTestId("person-row-marcelo@waisman.dev")).toContainText(
-		"last seen 2026-12-17",
-	);
-	await expect(page.getByTestId("person-row-marcelo@waisman.dev")).toContainText(
-		"created 2026-11-01",
-	);
-	await expect(page.getByTestId("person-row-marcelo@waisman.dev")).toContainText("admin");
-	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText(
-		"may run 2 models",
-	);
+	const owner = page.getByTestId("person-row-marcelo@waisman.dev");
+	await expect(owner).toContainText("December 17, 2026");
+	await expect(owner).toContainText("November 1, 2026");
+	await expect(owner).toContainText("admin");
 	await expect(page.getByTestId("person-row-guest@example.com")).toContainText("invited");
 
 	await page.getByTestId("person-add").click();
 	await page.getByTestId("person-email").fill("ana@example.com");
 	await page.getByTestId("person-name").fill("Ana");
-	await page.getByTestId("person-new-can-create").uncheck();
+	await page.getByTestId("person-new-can-create").click();
 	await page.getByTestId("person-save").click();
 	await expect
 		.poll(
@@ -344,10 +322,8 @@ test("people list real records and support add, models, create and revoke action
 	await page.getByTestId("person-link-done").click();
 	await expect(page.getByTestId("person-link-dialog")).toHaveCount(0);
 	await expect(page.getByTestId("person-row-ana@example.com")).toContainText("invited");
-	await expect(page.getByTestId("person-row-ana@example.com")).toContainText(
-		"may run every model",
-	);
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-can-create-sofia@example.com").click();
 	await expect
 		.poll(
@@ -366,9 +342,9 @@ test("people list real records and support add, models, create and revoke action
 	await expect(page.getByTestId("person-models-dialog")).toBeVisible();
 	await expect(page.getByTestId("person-model-anthropic/sonnet-4.5")).toBeChecked();
 	await expect(page.getByTestId("person-model-openai/gpt-5.2")).toBeChecked();
-	await page.getByTestId("person-model-anthropic/sonnet-4.5").uncheck();
-	await page.getByTestId("person-model-openai/gpt-5.2").uncheck();
-	await page.getByTestId("person-model-anthropic/haiku-4.5").check();
+	await page.getByTestId("person-model-anthropic/sonnet-4.5").click();
+	await page.getByTestId("person-model-openai/gpt-5.2").click();
+	await page.getByTestId("person-model-anthropic/haiku-4.5").click();
 	await page.getByTestId("person-models-save-sofia@example.com").click();
 	await expect
 		.poll(
@@ -377,10 +353,8 @@ test("people list real records and support add, models, create and revoke action
 					?.args[0],
 		)
 		.toEqual({ email: "sofia@example.com", models: ["anthropic/haiku-4.5"] });
-	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText(
-		"may run 1 model: anthropic/haiku-4.5",
-	);
-
+	await page.getByTestId("person-row-sofia@example.com").click();
+	await expect(page.getByTestId("person-models-sofia@example.com")).toContainText("1");
 	await page.getByTestId("person-revoke-sofia@example.com").click();
 	await expect
 		.poll(
@@ -390,6 +364,7 @@ test("people list real records and support add, models, create and revoke action
 		)
 		.toEqual({ email: "sofia@example.com" });
 	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("revoked");
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-restore-sofia@example.com").click();
 	await expect
 		.poll(
@@ -421,8 +396,11 @@ test("people show gateway error sentences and keep the row", async ({ page }) =>
 	await expect(page.getByTestId("person-form")).toBeVisible();
 	await page.getByTestId("person-cancel").click();
 
+	await page.getByTestId("person-row-marcelo@waisman.dev").click();
 	await expect(page.getByTestId("person-revoke-marcelo@waisman.dev")).toHaveCount(0);
-	await expect(page.getByTestId("person-can-create-marcelo@waisman.dev")).toHaveCount(0);
+	await expect(page.getByTestId("person-can-create-marcelo@waisman.dev")).toBeDisabled();
+	await page.keyboard.press("Escape");
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-revoke-sofia@example.com").click();
 	await expect(page.getByTestId("people-action-error")).toContainText(
 		"gateway: the admin cannot be revoked: there would be no one left to add anybody",

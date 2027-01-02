@@ -10,9 +10,9 @@ import (
 // are pinned: "substitute" is the one where the guest never sees it.
 func TestDeliverySaysWhichPromiseItIs(t *testing.T) {
 	cases := map[Delivery]string{
-		DeliverySubstitute:  "substitute",
-		DeliveryEnvironment: "environment",
-		Delivery(99):        "unknown",
+		DeliverySubstitute: "substitute",
+		DeliveryNone:       "none",
+		Delivery(99):       "unknown",
 	}
 	for delivery, want := range cases {
 		if got := delivery.String(); got != want {
@@ -22,8 +22,8 @@ func TestDeliverySaysWhichPromiseItIs(t *testing.T) {
 }
 
 // The host engine is the one that is not isolated, and everything it says follows from that: no
-// artifacts to install, no state of its own, no environment to find it by — and every tool secret
-// in the worker's own process, because there is no guest to keep it out of. A surface that
+// artifacts to install, no state of its own, no environment to find it by — and no tool secrets,
+// because there is no guest to keep a value out of. A surface that
 // describes the sandbox reads these answers, so a wrong one is a lie in the interface.
 func TestTheHostEngineSaysWhatItIs(t *testing.T) {
 	host := &Host{}
@@ -45,15 +45,12 @@ func TestTheHostEngineSaysWhatItIs(t *testing.T) {
 	if err := host.Create(context.Background(), Policy{}, "w"); err != nil {
 		t.Errorf("there is nothing to create for a workspace on the host: %v", err)
 	}
-	if host.SecretDelivery() != DeliveryEnvironment {
-		t.Error("a secret for a host command is an environment variable, and the interface must say so")
-	}
-	if !host.SecretEnvInWorker() {
-		t.Error("a host command reads the worker's own environment")
+	if host.SecretDelivery() != DeliveryNone {
+		t.Error("the host engine has no secrets")
 	}
 	change, err := host.SecretsChanged(context.Background(), "w", nil)
-	if err != nil || !change.RestartRequired {
-		t.Errorf("a running process cannot grow an environment: %v, %+v", err, change)
+	if err != nil || change.RestartRequired {
+		t.Errorf("there are no secrets to change: %v, %+v", err, change)
 	}
 	for name, call := range map[string]error{
 		"start": host.Start(context.Background(), "w", nil),
@@ -66,17 +63,13 @@ func TestTheHostEngineSaysWhatItIs(t *testing.T) {
 	}
 }
 
-// An environment-delivered secret is the engine's answer, not this package's: the manager asks the
-// engine and reports what it says, and with no engine there is nothing in a guest to substitute,
-// so the refusal is the safe one.
+// What a secret can do is the engine's answer, not this package's: the manager asks the engine and
+// reports what it says. With no engine it does not claim the workspace has none.
 func TestTheManagerReportsWhatTheEngineCanDo(t *testing.T) {
 	driver := &capabilityDriver{}
 	manager := openWith(t, driver)
-	if manager.SecretDelivery() != DeliveryEnvironment {
-		t.Error("the engine said environment")
-	}
-	if !manager.SecretEnvInWorker() {
-		t.Error("the engine said the worker's own environment is where this belongs")
+	if manager.SecretDelivery() != DeliveryNone {
+		t.Error("the engine said none")
 	}
 	if got := manager.Nesting(context.Background()); !got.Available || got.Reason != "the CPU has it" {
 		t.Errorf("nesting = %+v, want the engine's answer passed through", got)
@@ -84,10 +77,7 @@ func TestTheManagerReportsWhatTheEngineCanDo(t *testing.T) {
 
 	withoutDriver := &Manager{}
 	if withoutDriver.SecretDelivery() != DeliverySubstitute {
-		t.Error("with no engine there is no guest to put a value in")
-	}
-	if withoutDriver.SecretEnvInWorker() {
-		t.Error("with no engine there is no worker environment to write")
+		t.Error("a missing engine is not an engine without secrets")
 	}
 }
 
@@ -119,8 +109,7 @@ type capabilityDriver struct {
 	fakeDriver
 }
 
-func (c *capabilityDriver) SecretDelivery() Delivery { return DeliveryEnvironment }
-func (c *capabilityDriver) SecretEnvInWorker() bool  { return true }
+func (c *capabilityDriver) SecretDelivery() Delivery { return DeliveryNone }
 func (c *capabilityDriver) Nesting(context.Context) NestingSupport {
 	return NestingSupport{Available: true, Reason: "the CPU has it"}
 }

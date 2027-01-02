@@ -70,20 +70,6 @@ export const SecretRequestCard: Story = {
 	},
 };
 
-export const SecretRequestEnvironmentEngine: Story = {
-	name: "Secret request: Environment engine — value enters the sandbox",
-	parameters: {
-		storybook: {
-			fixture: secretFixture({ substitutes: false }),
-			workspace: "home",
-		},
-	},
-	play: async () => {
-		await openSecretRequest();
-		await waitForDialogText("secret-request-card", "Commands can read this value.");
-	},
-};
-
 export const SecretRequestHostsRequired: Story = {
 	name: "Secret request: Allowed hosts — required, Save disabled",
 	parameters: {

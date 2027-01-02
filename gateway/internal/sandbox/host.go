@@ -74,18 +74,13 @@ func (h *Host) List(context.Context) ([]Instance, error) { return nil, nil }
 // folder is the sandbox.
 func (h *Host) Create(context.Context, Policy, string) error { return nil }
 
-// SecretDelivery is the environment: there is no guest to keep a value out of. A value in
-// the worker's own process is what a command on the host sees.
-func (h *Host) SecretDelivery() Delivery { return DeliveryEnvironment }
+// SecretDelivery is none: there is no guest to keep a value out of, so no secret reaches a command
+// on the host (ADR 0021).
+func (h *Host) SecretDelivery() Delivery { return DeliveryNone }
 
-// SecretEnvInWorker puts the values in the worker's process environment, which is where the
-// host engine's commands read their environment.
-func (h *Host) SecretEnvInWorker() bool { return true }
-
-// SecretsChanged cannot change a running process's environment. The worker is restarted,
-// which reads the new set on the way up.
+// SecretsChanged has nothing to change.
 func (h *Host) SecretsChanged(context.Context, string, []Secret) (SecretChange, error) {
-	return SecretChange{RestartRequired: true}, nil
+	return SecretChange{}, nil
 }
 
 func (h *Host) Start(context.Context, string, []Secret) error { return nil }

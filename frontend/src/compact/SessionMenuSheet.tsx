@@ -81,7 +81,7 @@ export function SessionMenuSheet({
 				disabled={!commands.available("session.hide", { conversationId: id, hidden: true })}
 				onClick={() => runAndClose("session.hide", { conversationId: id, hidden: true })}
 			>
-				<span>Hide</span>
+				<span>Archive</span>
 			</button>
 			{running ? (
 				<>

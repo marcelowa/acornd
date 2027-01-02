@@ -1827,7 +1827,7 @@ func (w *Workspaces) migrateSandboxPlaceholders(ctx context.Context, workspace W
 	if !ok {
 		return nil
 	}
-	resolved := resolveEntries(vault.EffectiveEntries(planned, workspace.Path), sandbox.DeliverySubstitute)
+	resolved := resolveEntries(vault.EffectiveEntries(planned, workspace.Path))
 	if resolved.problem != "" {
 		// A conflict that predates the upgrade is reported when the workspace opens.
 		workerpool.Log("secret placeholders for %s: %s", workspace.Name, resolved.problem)
@@ -1987,6 +1987,17 @@ func (w *Workspaces) engineInfo(name string, isDefault bool) EngineInfo {
 		info.Problem = err.Error()
 	}
 	return info
+}
+
+// NoSecrets is true only when the engine this workspace runs on is known to have no secrets. An
+// engine that cannot be looked up answers false, so the interface never reads a failed lookup as
+// "this workspace needs a sandbox".
+func (w *Workspaces) NoSecrets(workspace Workspace) bool {
+	manager := w.opts.Sandbox
+	if name := strings.TrimSpace(workspace.Engine); name != "" {
+		manager = w.engineManager(name)
+	}
+	return manager != nil && manager.SecretDelivery() == sandbox.DeliveryNone
 }
 
 // sandboxManagerFor is the manager that owns a workspace's sandbox: the workspace's own engine

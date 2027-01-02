@@ -82,11 +82,8 @@ type Driver interface {
 	// Remove deletes a sandbox and everything in it.
 	Remove(ctx context.Context, name string) error
 	// SecretDelivery is what this engine can do with a secret's value: substitute it
-	// host-side, or put it in the sandbox environment.
+	// host-side, or nothing at all.
 	SecretDelivery() Delivery
-	// SecretEnvInWorker reports whether an environment-delivered secret belongs in the
-	// worker's own process (the host engine) rather than in a guest (a container engine).
-	SecretEnvInWorker() bool
 	// SecretsChanged applies a complete desired set to a sandbox: add, rotate, remove. A
 	// stopped or absent sandbox is not an error; RestartRequired says the change is waiting
 	// for the next start.
@@ -394,12 +391,6 @@ func (m *Manager) SecretDelivery() Delivery {
 		return DeliverySubstitute
 	}
 	return m.driver.SecretDelivery()
-}
-
-// SecretEnvInWorker says whether an environment-delivered secret belongs in the worker's
-// own process. The host engine is the one that does; a guest engine keeps its own.
-func (m *Manager) SecretEnvInWorker() bool {
-	return m.driver != nil && m.driver.SecretEnvInWorker()
 }
 
 // SecretsChanged applies a workspace's complete desired set to its sandbox. A stopped or

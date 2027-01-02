@@ -129,9 +129,8 @@ func TestFirstLineKeepsTheCause(t *testing.T) {
 	}
 }
 
-func TestTheEnvironmentEngineTakesEverythingLive(t *testing.T) {
-	// There is no guest to keep a value out of, so every secret is in the worker's own process
-	// and every change to one needs a new process. These are the answers that make that true.
+func TestTheHostEngineHasNothingToApply(t *testing.T) {
+	// There is no guest to keep a value out of, so there is nothing to change and no restart owed.
 	if err := (&Host{}).Egress(); err != nil {
 		t.Errorf("the host can always reach the network: %v", err)
 	}
@@ -139,10 +138,7 @@ func TestTheEnvironmentEngineTakesEverythingLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !change.RestartRequired {
-		t.Error("an environment cannot be changed under a running process")
-	}
-	if !(&Host{}).SecretEnvInWorker() {
-		t.Error("the host engine delivers through the worker's environment")
+	if change.RestartRequired {
+		t.Error("no secrets, no restart")
 	}
 }

@@ -622,7 +622,7 @@ function GlobalSheets({ controller }: { controller: ConsoleController }) {
 		<BottomSheet
 			title="Inspector"
 			testId="inspector-sheet"
-			tall
+			full
 			onClose={() => setInspectorOpen(false)}
 		>
 			{realMode ? <RealInspector data={real.inspector} /> : <PreviewInspector />}

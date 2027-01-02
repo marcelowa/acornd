@@ -1,11 +1,4 @@
-import type { Person, PersonLink, SecretMeta, SecretsAnswer, UpdateStatus } from "../bridge";
-
-/** An empty personal model list means every model this install allows, not none. */
-export function personModelsLabel(person: Pick<Person, "role" | "models">): string {
-	const models = person.models ?? [];
-	if (person.role === "admin" || models.length === 0) return "all models";
-	return models.join(", ");
-}
+import type { SecretMeta, SecretsAnswer, UpdateStatus } from "../bridge";
 
 /** What stopping runs would stop, from the status document only. */
 export function updateRunSummary(status: Pick<UpdateStatus, "runs" | "runsActive">): string {
@@ -36,50 +29,6 @@ export function parseHostsInput(value: string): string[] {
 		.split(",")
 		.map((host) => host.trim())
 		.filter((host) => host !== "");
-}
-
-/** What a person may run, in the page's words. */
-export function personMayRun(person: Pick<Person, "role" | "models">): string {
-	const models = person.models ?? [];
-	if (person.role === "admin") return "runs every model: the install is theirs";
-	if (models.length === 0) return "may run every model";
-	if (models.length === 1) return `may run 1 model: ${models[0] ?? ""}`;
-	return `may run ${models.length} models`;
-}
-
-/** When somebody was last here, or that they have never been. */
-export function personSeenLine(person: Pick<Person, "state" | "last_seen">): string {
-	if (person.last_seen !== undefined && person.last_seen !== "") {
-		return `last seen ${person.last_seen}`;
-	}
-	if (person.state === "invited") return "has not signed in yet";
-	return "";
-}
-
-export function personSummaryLine(person: Person): string {
-	const parts = [personMayRun(person), personSeenLine(person)];
-	if (person.created !== undefined && person.created !== "") {
-		parts.push(`created ${person.created}`);
-	}
-	return parts.filter((part) => part !== "").join(" · ");
-}
-
-export function personHasCredential(person: Pick<Person, "has_password" | "passkeys">): boolean {
-	return person.has_password === true || (person.passkeys ?? []).length > 0;
-}
-
-/** An active or invited person with no password and no passkey needs a link to get in. */
-export function personNeedsLink(person: Person): boolean {
-	return person.state !== "revoked" && !personHasCredential(person);
-}
-
-export function personCredentialLine(person: Person): string {
-	return personNeedsLink(person) ? "No credential — create a link" : "";
-}
-
-export function personLinkLine(link: PersonLink): string {
-	const kind = link.kind === "reset" ? "Reset" : "Invite";
-	return `${kind} link open · expires ${link.expires}`;
 }
 
 export function validSecretName(name: string): boolean {
@@ -116,17 +65,7 @@ export function secretLocations(
 	return locations;
 }
 
-/** Delivery comes from the workspace engine, never from the stored flags. */
-export function secretDeliveryTag(substitutes: boolean): "substitute" | "env" {
-	return substitutes ? "substitute" : "env";
-}
-
-/** Exact locations for a substitute engine; an env engine never claims substitution. */
-export function secretLocationsLabel(
-	secret: Pick<SecretMeta, "substitution">,
-	substitutes: boolean,
-): string {
-	if (!substitutes) return "env";
+export function secretLocationsLabel(secret: Pick<SecretMeta, "substitution">): string {
 	const locations = secretLocations(secret.substitution);
 	return locations.length === 0 ? "—" : locations.join(", ");
 }

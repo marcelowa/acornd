@@ -216,7 +216,6 @@ func (d *httpMicroDriver) Stop(context.Context, string) error {
 
 func (d *httpMicroDriver) Name() string                                     { return "microsandbox" }
 func (d *httpMicroDriver) SecretDelivery() sandbox.Delivery                 { return sandbox.DeliverySubstitute }
-func (d *httpMicroDriver) SecretEnvInWorker() bool                          { return false }
 func (d *httpMicroDriver) List(context.Context) ([]sandbox.Instance, error) { return nil, nil }
 func (d *httpMicroDriver) PreflightPlaceholderChange(_ context.Context, _ string, _ []sandbox.Secret) error {
 	d.preflightCalls++

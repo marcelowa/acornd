@@ -409,9 +409,6 @@ export function RealUpdatesPane({
 										}}
 									>
 										<span>Releases</span>
-										<span className="dim" style={{ fontSize: 11 }}>
-											See what changed, and pick a version to install
-										</span>
 									</span>
 									<span className="spacer" />
 									<span aria-hidden="true">›</span>

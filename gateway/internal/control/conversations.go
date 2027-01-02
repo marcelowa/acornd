@@ -111,7 +111,7 @@ func (c *Control) Hide(ctx context.Context, caller Caller, conversationID string
 		return err
 	}
 	if hidden {
-		c.cancelPendingForConversation(conversationID, "the conversation was hidden before the secret was set")
+		c.cancelPendingForConversation(conversationID, "the conversation was archived before the secret was set")
 	}
 	conversations, err := c.listConversations(ctx)
 	if err != nil {

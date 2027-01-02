@@ -57,8 +57,9 @@ type Person struct {
 	Models []string `json:"models,omitempty"`
 	// CanCreate is whether they may create workspaces of their own.
 	CanCreate bool `json:"can_create,omitempty"`
-	// Created and LastSeen are dates, not timestamps: the question they answer is "did this happen at
-	// all", and a clock in a file two processes write is a merge nobody needs.
+	// Created and LastSeen are RFC 3339 times in UTC. Records written before times were kept hold a
+	// date alone (2006-01-02) and stay that way: a time nobody recorded is not made up. A reader has
+	// to accept both.
 	Created  string `json:"created,omitempty"`
 	LastSeen string `json:"last_seen,omitempty"`
 	// PasswordHash is the PHC-encoded argon2id hash, never the password. Passkeys are the registered
@@ -231,7 +232,7 @@ func (b *Book) Admitted() ([]string, error) {
 // promote is Claim's decision, apart from the file: the address keeps the record it already had, becomes the
 // admin, and any twin of it is dropped. Two records for one address make "who is this" a question about line
 // order, and an admin whose first line says "person" is locked out of their own install.
-func promote(records []Person, address, name, today string) (Person, []Person, error) {
+func promote(records []Person, address, name, now string) (Person, []Person, error) {
 	var claimed Person
 	found := false
 	kept := make([]Person, 0, len(records)+1)
@@ -254,7 +255,7 @@ func promote(records []Person, address, name, today string) (Person, []Person, e
 		claimed.Name = name
 	}
 	if claimed.Created == "" {
-		claimed.Created = today
+		claimed.Created = now
 	}
 	return claimed, append(kept, claimed), nil
 }
@@ -338,7 +339,7 @@ func (b *Book) claimWith(email, name string, apply func([]Person, *Person) error
 		return Person{}, err
 	}
 	defer release()
-	_, kept, err := promote(records, address, strings.TrimSpace(name), b.today())
+	_, kept, err := promote(records, address, strings.TrimSpace(name), b.stamp())
 	if err != nil {
 		return Person{}, err
 	}
@@ -386,7 +387,7 @@ func (b *Book) add(email, name string, link *Link) (Person, error) {
 		// A member may make a room of their own unless the admin says otherwise: a room somebody owns is the
 		// only thing there is to share, so a person who cannot make one can never lead a room (ADR 0034 §3).
 		CanCreate: true,
-		Created:   b.today(),
+		Created:   b.stamp(),
 		Link:      link,
 	}
 	if err := b.write(append(records, added)); err != nil {
@@ -568,9 +569,26 @@ func (b *Book) Admit(email string) (Person, error) {
 	return person, nil
 }
 
-// RecordLogin is the one book write a successful login makes: the person's last_seen date, and
+// activityInterval is the least time between two writes of one person's last_seen by RecordActivity,
+// so a person typing (every saved draft is a request) does not rewrite the book each time.
+const activityInterval = 5 * time.Minute
+
+// RecordLogin is the book write a successful login makes: the person's last_seen time, and
 // nothing else. It is separate from Admit so a request that only reads the book leaves it alone.
 func (b *Book) RecordLogin(email string) (Person, error) {
+	return b.recordSeen(email, 0)
+}
+
+// RecordActivity moves last_seen for something a signed-in person did, unless it moved within
+// activityInterval. The caller decides what a person did; background reads must not reach it.
+func (b *Book) RecordActivity(email string) error {
+	_, err := b.recordSeen(email, activityInterval)
+	return err
+}
+
+// recordSeen stamps an active person's last_seen unless the stored time is within minGap of now.
+// A date-only or empty last_seen is no time at all, so it is always stamped.
+func (b *Book) recordSeen(email string, minGap time.Duration) (Person, error) {
 	address, err := address(email)
 	if err != nil {
 		return Person{}, err
@@ -592,7 +610,11 @@ func (b *Book) RecordLogin(email string) (Person, error) {
 		if records[index].State != Active {
 			return Person{}, ErrInvited{Email: address}
 		}
-		records[index].LastSeen = b.today()
+		seen, err := time.Parse(time.RFC3339, records[index].LastSeen)
+		if err == nil && b.now().Sub(seen).Abs() < minGap {
+			return records[index], nil
+		}
+		records[index].LastSeen = b.stamp()
 		if err := b.write(records); err != nil {
 			return Person{}, err
 		}
@@ -618,8 +640,8 @@ func address(email string) (string, error) {
 	return address, nil
 }
 
-func (b *Book) today() string {
-	return b.now().Format("2006-01-02")
+func (b *Book) stamp() string {
+	return b.now().UTC().Format(time.RFC3339)
 }
 
 func (b *Book) now() time.Time {

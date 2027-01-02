@@ -34,10 +34,8 @@ type SandboxSecret struct {
 	Description string   `json:"description,omitempty"`
 	Scope       string   `json:"scope,omitempty"`
 	Hosts       []string `json:"hosts,omitempty"`
-	Delivery    string   `json:"delivery,omitempty"`
 	Status      string   `json:"status,omitempty"`
-	// Placeholder is the literal the guest environment holds on a substitute engine, for
-	// the prompt and the list tool. Empty on an environment engine.
+	// Placeholder is the literal the guest environment holds, for the prompt and the list tool.
 	Placeholder  string                `json:"placeholder,omitempty"`
 	Substitution protocol.Substitution `json:"substitution"`
 	Format       string                `json:"format,omitempty"`
@@ -66,16 +64,13 @@ type SecretPrompt struct {
 }
 
 // secretRuntime is the non-serialized state a workspace keeps beside the vault: the active
-// placeholder each started worker or produced sandbox actually holds, the environment
-// fingerprint it was started with, the last delivery the engine accepted, and which kind of
+// placeholder each started worker or produced sandbox actually holds, the last delivery the engine accepted, and which kind of
 // restart is owed. It is keyed by Control because Control's struct is defined beside its
 // lifecycle; none of it is ever written to a file.
 type secretRuntime struct {
 	mu                 sync.Mutex
 	activePlaceholders map[string]string
 	activeSet          bool
-	activeEnv          string
-	activeEnvSet       bool
 	applied            string
 	appliedSet         bool
 	restartKind        string
@@ -113,19 +108,6 @@ func (r *secretRuntime) activeSubstitutes() (map[string]string, bool) {
 	return out, r.activeSet
 }
 
-func (r *secretRuntime) setActiveEnv(fingerprint string) {
-	r.mu.Lock()
-	r.activeEnv = fingerprint
-	r.activeEnvSet = true
-	r.mu.Unlock()
-}
-
-func (r *secretRuntime) activeEnvFingerprint() (string, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.activeEnv, r.activeEnvSet
-}
-
 func (r *secretRuntime) setApplied(fingerprint string) {
 	r.mu.Lock()
 	r.applied = fingerprint
@@ -160,10 +142,6 @@ func (c *Control) activeSubstitutes() map[string]string {
 	return active
 }
 
-func (c *Control) setActiveEnv(delivered []sandbox.Secret) {
-	secretRuntimeOf(c).setActiveEnv(envSecretsFingerprint(delivered))
-}
-
 func (c *Control) setAppliedSecrets(delivered []sandbox.Secret) {
 	secretRuntimeOf(c).setApplied(appliedFingerprint(delivered))
 }
@@ -176,22 +154,13 @@ type sandboxSecrets struct {
 	problem   string
 }
 
-// secretPlaceholder is the default literal for a substitute secret; an environment engine
-// has the real value instead and no placeholder.
-func secretPlaceholder(delivery sandbox.Delivery, name string) string {
-	if delivery != sandbox.DeliverySubstitute {
-		return ""
-	}
-	return vault.EffectivePlaceholder(name, "")
-}
-
 // secretPlaceholderFor is the literal a delivered secret holds, falling back to the default
 // only when a caller built the secret without one. Resolved secrets always carry it.
 func secretPlaceholderFor(secret sandbox.Secret) string {
 	if secret.Placeholder != "" {
 		return secret.Placeholder
 	}
-	return secretPlaceholder(sandbox.DeliverySubstitute, secret.Name)
+	return vault.EffectivePlaceholder(secret.Name, "")
 }
 
 func deliveryFingerprint(delivered []sandbox.Secret) string {
@@ -212,18 +181,6 @@ func activePlaceholdersFingerprint(active map[string]string) string {
 	return strings.Join(lines, "\n")
 }
 
-// envSecretsFingerprint hashes the names and values an environment engine delivered to the
-// worker. It stays in memory and is never written to state or logs.
-func envSecretsFingerprint(delivered []sandbox.Secret) string {
-	lines := make([]string, 0, len(delivered))
-	for _, secret := range delivered {
-		lines = append(lines, secret.Name+"\x00"+secret.Value)
-	}
-	slices.Sort(lines)
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
-	return fmt.Sprintf("%x", sum)
-}
-
 // appliedFingerprint hashes everything about a delivered set that reaches an engine. Description
 // and format hint are absent on purpose: changing only metadata needs no engine call.
 func appliedFingerprint(delivered []sandbox.Secret) string {
@@ -231,9 +188,9 @@ func appliedFingerprint(delivered []sandbox.Secret) string {
 	for _, secret := range delivered {
 		hosts := append([]string(nil), secret.Hosts...)
 		slices.Sort(hosts)
-		lines = append(lines, fmt.Sprintf("%q|%q|%q|%t|%t|%t|%t|%q",
+		lines = append(lines, fmt.Sprintf("%q|%q|%q|%t|%t|%t|%q",
 			secret.Name, secret.Value, secretPlaceholderFor(secret),
-			secret.Headers, secret.Query, secret.Body, secret.AllowEnv, hosts))
+			secret.Headers, secret.Query, secret.Body, hosts))
 	}
 	slices.Sort(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
@@ -395,7 +352,7 @@ func (c *Control) baselinePlaceholders() map[string]string {
 	secrets := append([]SandboxSecret(nil), c.sandbox.Secrets...)
 	c.mu.RUnlock()
 	for _, secret := range secrets {
-		if secret.Status != "delivered" || secret.Delivery != "substitute" {
+		if secret.Status != "delivered" {
 			continue
 		}
 		placeholder := secret.Placeholder
@@ -435,6 +392,12 @@ func (c *Control) SecretDelivery() sandbox.Delivery {
 	return sandbox.DeliverySubstitute
 }
 
+// NoSecrets reports that this workspace's engine has no secrets, so the transport can refuse one
+// without knowing how engines deliver them.
+func (c *Control) NoSecrets() bool {
+	return c.SecretDelivery() == sandbox.DeliveryNone
+}
+
 // SecretNeedsHost reports whether this engine can only reach a secret's host when the secret
 // names one. It states the rule in the domain's words so the transport does not have to know
 // how an engine delivers a value.
@@ -442,12 +405,15 @@ func (c *Control) SecretNeedsHost() bool {
 	return c.SecretDelivery() == sandbox.DeliverySubstitute
 }
 
+// SecretsNeedSandbox refuses a secret on a workspace whose engine has none (ADR 0021).
+const SecretsNeedSandbox = "secrets need a sandbox"
+
 // resolveSecrets reads the workspace's effective set and asks what this engine can do with
-// each entry. A substitute engine needs an allowed host; an environment engine needs the
-// admin to have allowed the value inside. A blocked entry stays visible with its reason.
+// each entry. A substitute engine needs an allowed host; a blocked entry stays visible with its
+// reason. An engine with no secrets reads nothing.
 func (c *Control) resolveSecrets(delivery sandbox.Delivery) sandboxSecrets {
 	resolved := sandboxSecrets{}
-	if c.opts.Vault == nil {
+	if c.opts.Vault == nil || delivery == sandbox.DeliveryNone {
 		return resolved
 	}
 	entries, err := c.opts.Vault.Resolve(c.opts.Workspace.Path)
@@ -455,71 +421,56 @@ func (c *Control) resolveSecrets(delivery sandbox.Delivery) sandboxSecrets {
 		resolved.problem = err.Error()
 		return resolved
 	}
-	return resolveEntries(entries, delivery)
+	return resolveEntries(entries)
 }
 
 // resolveEntries turns one effective entry list into what an engine receives and what the
 // interface shows. A placeholder conflict is a loud problem and delivers nothing.
-func resolveEntries(entries []vault.Entry, delivery sandbox.Delivery) sandboxSecrets {
+func resolveEntries(entries []vault.Entry) sandboxSecrets {
 	resolved := sandboxSecrets{}
 	if err := vault.ValidateEffectiveSet(entries); err != nil {
 		resolved.problem = err.Error()
 		return resolved
 	}
 	for _, entry := range entries {
+		effective := vault.EffectivePlaceholder(entry.Name, entry.Placeholder)
 		state := SandboxSecret{
 			Name:        entry.Name,
 			Description: entry.Description,
 			Scope:       string(entry.Scope),
 			Hosts:       append([]string(nil), entry.Hosts...),
-			Delivery:    delivery.String(),
 			Substitution: protocol.Substitution{
 				Headers: entry.Substitution.Headers,
 				Query:   entry.Substitution.Query,
 				Body:    entry.Substitution.Body,
 			},
-			Format: entry.Format,
+			Placeholder: effective,
+			Format:      entry.Format,
 		}
-		secret := sandbox.Secret{
+		if len(entry.Hosts) == 0 {
+			state.Status = "not delivered: no allowed hosts"
+			resolved.state = append(resolved.state, state)
+			continue
+		}
+		state.Status = "delivered"
+		resolved.state = append(resolved.state, state)
+		resolved.delivered = append(resolved.delivered, sandbox.Secret{
 			Name:        entry.Name,
 			Description: entry.Description,
 			Value:       entry.Value,
 			Hosts:       append([]string(nil), entry.Hosts...),
+			Placeholder: effective,
 			Headers:     entry.Substitution.Headers,
 			Query:       entry.Substitution.Query,
 			Body:        entry.Substitution.Body,
-			AllowEnv:    entry.AllowEnv,
-		}
-		if delivery == sandbox.DeliverySubstitute {
-			effective := vault.EffectivePlaceholder(entry.Name, entry.Placeholder)
-			state.Placeholder = effective
-			secret.Placeholder = effective
-		}
-		switch delivery {
-		case sandbox.DeliverySubstitute:
-			if len(entry.Hosts) == 0 {
-				state.Status = "not delivered: no allowed hosts"
-				resolved.state = append(resolved.state, state)
-				continue
-			}
-		case sandbox.DeliveryEnvironment:
-			if !entry.AllowEnv {
-				state.Status = "not delivered: its value may not enter the sandbox"
-				resolved.state = append(resolved.state, state)
-				continue
-			}
-		}
-		state.Status = "delivered"
-		resolved.state = append(resolved.state, state)
-		resolved.delivered = append(resolved.delivered, secret)
+		})
 	}
 	return resolved
 }
 
-// ApplySecrets reconciles a running workspace with the vault after a change. A substitute
-// engine rotates live where it can and stores the rest for the next start; the host engine
-// cannot change a running process's environment, so its worker is restarted. A stopped
-// workspace has nothing to apply: its next start reads the vault.
+// ApplySecrets reconciles a running workspace with the vault after a change. An engine rotates
+// live where it can and stores the rest for the next start. A stopped workspace has nothing to
+// apply: its next start reads the vault.
 func (c *Control) ApplySecrets(ctx context.Context, deferRestart bool) error {
 	// Taken before the entries are read, so a write in between is applied again.
 	fingerprint := c.vaultFingerprint()
@@ -545,10 +496,10 @@ func (c *Control) applyResolved(
 		c.recordSecrets(resolved.state, resolved.problem, nil)
 		return nil
 	}
-	if delivery == sandbox.DeliveryEnvironment && manager.SecretEnvInWorker() {
-		return c.applyWorkerSecrets(ctx, resolved, deferRestart)
+	if delivery == sandbox.DeliveryNone {
+		return nil
 	}
-	if delivery == sandbox.DeliverySubstitute && manager.SecretProxyInControl() {
+	if manager.SecretProxyInControl() {
 		return c.applyProxySecrets(ctx, resolved, deferRestart)
 	}
 	return c.applyEngineSecrets(ctx, manager, resolved, deferRestart)
@@ -617,38 +568,19 @@ func (c *Control) applyProxySecrets(ctx context.Context, resolved sandboxSecrets
 	return nil
 }
 
-// applyWorkerSecrets is the environment engine's answer: a value in the worker's own process
-// cannot change under a running turn, so a changed value/name set restarts the worker while a
-// metadata-only change updates state. The fingerprint stays in memory and never serializes values.
-func (c *Control) applyWorkerSecrets(ctx context.Context, resolved sandboxSecrets, deferRestart bool) error {
-	desired := envSecretsFingerprint(resolved.delivered)
-	active, set := secretRuntimeOf(c).activeEnvFingerprint()
-	if set && active == desired {
-		restart := false
-		c.recordSecretsWithKind(resolved.state, "", &restart, "")
-		return nil
-	}
-	if !deferRestart && !c.AnyRunning() {
-		return c.RestartWorker(ctx)
-	}
-	restart := true
-	c.recordSecretsWithKind(resolved.state, "", &restart, "worker")
-	return nil
-}
-
 // secretsTarget is what a change applies to. Not ok means there is nothing to apply it to — no
 // worker, or no engine — which is a state and not a failure. An err means the engine is there
 // and cannot be used.
 func (c *Control) secretsTarget() (*sandbox.Manager, sandboxSecrets, sandbox.Delivery, bool, error) {
 	if !c.WorkerUp() {
-		return nil, sandboxSecrets{}, sandbox.DeliveryEnvironment, false, nil
+		return nil, sandboxSecrets{}, sandbox.DeliveryNone, false, nil
 	}
 	manager := c.sandboxManager()
 	if manager == nil {
-		return nil, sandboxSecrets{}, sandbox.DeliveryEnvironment, false, nil
+		return nil, sandboxSecrets{}, sandbox.DeliveryNone, false, nil
 	}
 	if problem := manager.Problem(); problem != nil {
-		return nil, sandboxSecrets{}, sandbox.DeliveryEnvironment, false, problem
+		return nil, sandboxSecrets{}, sandbox.DeliveryNone, false, problem
 	}
 	delivery := manager.SecretDelivery()
 	return manager, c.resolveSecrets(delivery), delivery, true, nil
@@ -681,8 +613,7 @@ func (c *Control) recordSecretsWithKind(secrets []SandboxSecret, problem string,
 
 // applyPendingSecretRestart finishes a change the engine deferred while a run was active.
 // It runs after a submission has settled every run. A substitute engine is stopped and
-// started so it reads the next-start config (the worker's next tool call wakes it); an
-// environment engine gets a fresh worker, whose environment is the delivery.
+// started so it reads the next-start config (the worker's next tool call wakes it).
 func (c *Control) applyPendingSecretRestart(ctx context.Context) {
 	c.lifecycle.Lock()
 	if !c.restartPending() {
@@ -715,20 +646,12 @@ func (c *Control) restartPending() bool {
 // applyRestart does the kind of restart this engine needs. A proxy engine reads the proxy from the
 // sandbox config in the worker, and starting the worker provisions the sandbox first; that also
 // restarts a sandbox whose argv predates the proxy. An engine with its own substitution rereads
-// its config on the next sandbox start, an environment engine needs a new worker, and everything
-// else applies in place.
+// its config on the next sandbox start.
 func (c *Control) applyRestart(ctx context.Context, manager *sandbox.Manager) bool {
-	delivery := manager.SecretDelivery()
-	switch {
-	case delivery == sandbox.DeliverySubstitute && manager.SecretProxyInControl():
+	if manager.SecretProxyInControl() {
 		return c.restartWorkerForSecrets(ctx)
-	case delivery == sandbox.DeliverySubstitute:
-		return c.restartSandboxForSecrets(ctx, manager, delivery)
-	case manager.SecretEnvInWorker():
-		return c.restartWorkerForSecrets(ctx)
-	default:
-		return c.reapplySecrets(ctx, manager, delivery)
 	}
+	return c.restartSandboxForSecrets(ctx, manager, manager.SecretDelivery())
 }
 
 func (c *Control) restartSandboxForSecrets(ctx context.Context, manager *sandbox.Manager, delivery sandbox.Delivery) bool {
@@ -773,25 +696,6 @@ func (c *Control) restartWorkerForSecrets(ctx context.Context) bool {
 	}
 	// The flag stays set: a fresh worker reads the vault on its way up, and that is what
 	// clears it.
-	return true
-}
-
-func (c *Control) reapplySecrets(ctx context.Context, manager *sandbox.Manager, delivery sandbox.Delivery) bool {
-	resolved := c.resolveSecrets(delivery)
-	change, err := manager.SecretsChanged(ctx, c.opts.Workspace.Path, resolved.delivered)
-	if err != nil {
-		workerpool.Log("apply secrets for %s: %v", c.opts.Workspace.Name, err)
-		return false
-	}
-	c.setAppliedSecrets(resolved.delivered)
-	if !change.RestartRequired && delivery == sandbox.DeliverySubstitute && !manager.SecretProxyInControl() {
-		c.setActiveSubstitutes(resolved.delivered)
-	}
-	c.mu.Lock()
-	c.sandbox.SecretsRestart = false
-	c.mu.Unlock()
-	secretRuntimeOf(c).setRestartKind("")
-	c.publish(protocol.Frame{Type: "state"})
 	return true
 }
 
@@ -859,7 +763,7 @@ func (c *Control) resolveSecretRequest(frame protocol.Frame) (secretRequestDefau
 	}
 	result.substitution = substitution
 	result.description, result.hosts = resolveRequestText(frame, existing, found)
-	result.placeholder, result.format = resolveRequestMetadata(c, frame, existing, found, result.name)
+	result.placeholder, result.format = resolveRequestMetadata(frame, existing, found, result.name)
 	return result, ""
 }
 
@@ -892,10 +796,7 @@ func resolveRequestText(frame protocol.Frame, existing vault.Entry, found bool) 
 	return description, hosts
 }
 
-func resolveRequestMetadata(c *Control, frame protocol.Frame, existing vault.Entry, found bool, name string) (string, string) {
-	if c.SecretDelivery() != sandbox.DeliverySubstitute {
-		return "", ""
-	}
+func resolveRequestMetadata(frame protocol.Frame, existing vault.Entry, found bool, name string) (string, string) {
 	placeholder := frame.Placeholder
 	switch {
 	case placeholder != "":
@@ -1046,11 +947,14 @@ func secretActionOfFrame(action string) (string, string) {
 }
 
 func (c *Control) refuseSecretRequest(conversationID string) string {
+	if c.NoSecrets() {
+		return SecretsNeedSandbox
+	}
 	if c.isSubagent(conversationID) {
 		return "secret requests are not available in subagent conversations"
 	}
 	if info, found := c.conversationInfo(conversationID); found && info.Hidden {
-		return "secret requests are not available in hidden conversations"
+		return "secret requests are not available in archived conversations"
 	}
 	return ""
 }
@@ -1086,8 +990,7 @@ func secretRequestFrame(request pendingRequest) protocol.Frame {
 }
 
 // answerSecretList answers a tool that asked what the workspace has. It is a read: no card,
-// no pending state, and no value in the answer. An environment engine never claims
-// substitution or a placeholder.
+// no pending state, and no value in the answer.
 func (c *Control) answerSecretList(frame protocol.Frame) {
 	c.mu.RLock()
 	worker := c.worker
@@ -1109,15 +1012,12 @@ func (c *Control) answerSecretList(frame protocol.Frame) {
 			Description: secret.Description,
 			Scope:       secret.Scope,
 			Hosts:       secret.Hosts,
-			Delivery:    secret.Delivery,
 			Status:      status,
+			Placeholder: secret.Placeholder,
+			Format:      secret.Format,
 		}
-		if delivery == sandbox.DeliverySubstitute {
-			sub := secret.Substitution
-			info.Substitution = &sub
-			info.Placeholder = secret.Placeholder
-			info.Format = secret.Format
-		}
+		sub := secret.Substitution
+		info.Substitution = &sub
 		infos = append(infos, info)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1266,7 +1166,7 @@ func (c *Control) continuationFor(request pendingRequest, action string, oneTime
 	if action == "remove" {
 		return removeContinuation(request, outcome)
 	}
-	return setContinuation(request, outcome, c.SecretDelivery() == sandbox.DeliverySubstitute)
+	return setContinuation(request, outcome)
 }
 
 func newContinuation(request pendingRequest, action, kind string) *pendingContinuation {
@@ -1342,7 +1242,7 @@ func removeContinuation(request pendingRequest, outcome SecretResolution) *pendi
 	return continuation
 }
 
-func setContinuation(request pendingRequest, outcome SecretResolution, substitute bool) *pendingContinuation {
+func setContinuation(request pendingRequest, outcome SecretResolution) *pendingContinuation {
 	continuation := newContinuation(request, "request", continuationKindFor(outcome.RestartRequired))
 	continuation.Placeholder = request.Placeholder
 	continuation.Format = request.Format
@@ -1364,22 +1264,16 @@ func setContinuation(request pendingRequest, outcome SecretResolution, substitut
 		continuation.Hosts = append([]string(nil), outcome.Hosts...)
 	}
 	if outcome.Meta != nil {
-		applyMetaToContinuation(continuation, outcome.Meta, outcome.Scope, substitute)
+		applyMetaToContinuation(continuation, outcome.Meta, outcome.Scope)
 	}
 	return continuation
 }
 
-func applyMetaToContinuation(continuation *pendingContinuation, meta *vault.Meta, explicitScope string, substitute bool) {
+func applyMetaToContinuation(continuation *pendingContinuation, meta *vault.Meta, explicitScope string) {
 	if explicitScope == "" {
 		continuation.Scope = string(meta.Scope)
 	}
 	continuation.Hosts = append([]string(nil), meta.Hosts...)
-	if !substitute {
-		continuation.Substitution = nil
-		continuation.Placeholder = ""
-		continuation.Format = ""
-		return
-	}
 	continuation.Substitution = &protocol.Substitution{
 		Headers: meta.Substitution.Headers,
 		Query:   meta.Substitution.Query,
@@ -1519,13 +1413,13 @@ func (c *Control) defaultRestartKind() string {
 // has no supported driver modify path, before the edge writes the vault. A proxy engine
 // supports placeholder changes through the worker restart path and needs no preflight.
 func (c *Control) preflightSecretChange(ctx context.Context, entries []vault.Entry) error {
-	manager, delivery, ok := c.placeholderPreflightTarget()
+	manager, ok := c.placeholderPreflightTarget()
 	if !ok {
 		return nil
 	}
-	current := resolveEntries(c.currentVaultEntries(), delivery).delivered
+	current := resolveEntries(c.currentVaultEntries()).delivered
 	projectedEntries := vault.EffectiveEntries(entries, c.opts.Workspace.Path)
-	projected := resolveEntries(projectedEntries, delivery).delivered
+	projected := resolveEntries(projectedEntries).delivered
 	if !placeholderChangeNeeded(current, projected) {
 		return nil
 	}
@@ -1539,16 +1433,15 @@ func (c *Control) preflightSecretChange(ctx context.Context, entries []vault.Ent
 	return nil
 }
 
-func (c *Control) placeholderPreflightTarget() (*sandbox.Manager, sandbox.Delivery, bool) {
+func (c *Control) placeholderPreflightTarget() (*sandbox.Manager, bool) {
 	manager := c.sandboxManager()
 	if manager == nil || manager.Problem() != nil {
-		return nil, sandbox.DeliveryEnvironment, false
+		return nil, false
 	}
-	delivery := manager.SecretDelivery()
-	if delivery != sandbox.DeliverySubstitute || manager.SecretProxyInControl() || manager.Driver() == nil {
-		return nil, delivery, false
+	if manager.SecretDelivery() != sandbox.DeliverySubstitute || manager.SecretProxyInControl() || manager.Driver() == nil {
+		return nil, false
 	}
-	return manager, delivery, true
+	return manager, true
 }
 
 func (c *Control) currentVaultEntries() []vault.Entry {

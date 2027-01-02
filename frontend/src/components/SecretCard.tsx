@@ -7,7 +7,6 @@ import { Button, Dot, Tag } from "./primitives";
 import { SecretInput } from "./SecretInput";
 
 export interface SecretCardActions {
-	substitutes?: boolean | undefined;
 	/** Only the install's admin may save a secret for every workspace. */
 	admin?: boolean | undefined;
 	onAnswer: (requestId: string, input: SecretAnswerInput | SecretRemoveInput) => Promise<void>;
@@ -178,7 +177,6 @@ function SecretRemoveCard({
  */
 function SecretSetCard({
 	request,
-	substitutes = false,
 	admin = true,
 	onAnswer,
 	onCancel,
@@ -197,8 +195,8 @@ function SecretSetCard({
 	const [substitution, setSubstitution] = useState(
 		request.substitution ?? { headers: true, query: false, body: false },
 	);
-	const [placeholder, setPlaceholder] = useState(substitutes ? (request.placeholder ?? "") : "");
-	const [format, setFormat] = useState(substitutes ? (request.format ?? "") : "");
+	const [placeholder, setPlaceholder] = useState(request.placeholder ?? "");
+	const [format, setFormat] = useState(request.format ?? "");
 	// Open when the agent suggests something a person should look at before saving.
 	const [optionsOpen, setOptionsOpen] = useState(
 		() =>
@@ -215,12 +213,12 @@ function SecretSetCard({
 		.split(",")
 		.map((host) => host.trim().toLowerCase())
 		.filter((host) => host !== "");
-	const noLocation = substitutes && !LOCATIONS.some((location) => substitution[location]);
+	const noLocation = !LOCATIONS.some((location) => substitution[location]);
 	const valid =
 		(value !== "" || existing) &&
 		description.trim() !== "" &&
 		!noLocation &&
-		(!substitutes || hostList.length > 0);
+		hostList.length > 0;
 
 	const fail = (error: unknown): void => {
 		setFailure(error instanceof Error ? error.message : String(error));
@@ -235,11 +233,9 @@ function SecretSetCard({
 				description: description.trim(),
 				hosts: hostList,
 				scope,
-				// Without the proxy nobody sees the locations, so a suggestion is not saved.
-				substitution: substitutes
-					? substitution
-					: { headers: true, query: false, body: false },
-				...(substitutes ? { placeholder, format: format.trim() } : {}),
+				substitution,
+				placeholder,
+				format: format.trim(),
 			});
 		} catch (error) {
 			fail(error);
@@ -317,9 +313,7 @@ function SecretSetCard({
 					</div>
 				)}
 				<div className="secret-field">
-					<label htmlFor={`${id}-hosts`}>
-						allowed hosts{substitutes ? " (required)" : ""}
-					</label>
+					<label htmlFor={`${id}-hosts`}>allowed hosts (required)</label>
 					<textarea
 						{...noFill}
 						id={`${id}-hosts`}
@@ -334,21 +328,12 @@ function SecretSetCard({
 							void answer();
 						}}
 					/>
-					{substitutes && hostList.length === 0 ? (
+					{hostList.length === 0 ? (
 						<p className="secret-note">
 							A secret with no hosts cannot be used on this engine.
 						</p>
 					) : null}
 				</div>
-				{substitutes ? null : (
-					<div className="secret-field">
-						<span className="secret-label">destination</span>
-						<span className="secret-card-text" data-testid="secret-request-destination">
-							sandbox environment
-						</span>
-						<p className="secret-note">Commands can read this value.</p>
-					</div>
-				)}
 				{oneTime ? null : (
 					<div className="secret-field">
 						<span className="secret-label">where</span>
@@ -376,67 +361,65 @@ function SecretSetCard({
 						) : null}
 					</div>
 				)}
-				{substitutes ? (
-					<details
-						className="secret-card-options"
-						open={optionsOpen || noLocation}
-						onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
-					>
-						<summary>Options</summary>
-						<div className="secret-card-option-fields">
-							<div className="secret-field">
-								<span className="secret-label">substitute in</span>
-								<div
-									className="secret-card-checks"
-									role="group"
-									aria-label="Substitution locations"
-								>
-									{LOCATIONS.map((location) => (
-										<label key={location}>
-											<input
-												type="checkbox"
-												checked={substitution[location]}
-												data-testid={`secret-request-sub-${location}`}
-												onChange={(event) =>
-													setSubstitution((current) => ({
-														...current,
-														[location]: event.target.checked,
-													}))
-												}
-											/>
-											{location}
-										</label>
-									))}
-								</div>
-							</div>
-							<div className="secret-field">
-								<label htmlFor={`${id}-placeholder`}>placeholder</label>
-								<input
-									{...noFill}
-									id={`${id}-placeholder`}
-									className="gw-input mono"
-									value={placeholder}
-									placeholder={defaultPlaceholder}
-									data-testid="secret-request-placeholder"
-									onChange={(event) => setPlaceholder(event.target.value)}
-								/>
-							</div>
-							<div className="secret-field">
-								<label htmlFor={`${id}-format`}>format hint</label>
-								<input
-									{...noFill}
-									id={`${id}-format`}
-									className="gw-input"
-									value={format}
-									data-testid="secret-request-format"
-									onChange={(event) => setFormat(event.target.value)}
-								/>
+				<details
+					className="secret-card-options"
+					open={optionsOpen || noLocation}
+					onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+				>
+					<summary>Options</summary>
+					<div className="secret-card-option-fields">
+						<div className="secret-field">
+							<span className="secret-label">substitute in</span>
+							<div
+								className="secret-card-checks"
+								role="group"
+								aria-label="Substitution locations"
+							>
+								{LOCATIONS.map((location) => (
+									<label key={location}>
+										<input
+											type="checkbox"
+											checked={substitution[location]}
+											data-testid={`secret-request-sub-${location}`}
+											onChange={(event) =>
+												setSubstitution((current) => ({
+													...current,
+													[location]: event.target.checked,
+												}))
+											}
+										/>
+										{location}
+									</label>
+								))}
 							</div>
 						</div>
-					</details>
-				) : null}
+						<div className="secret-field">
+							<label htmlFor={`${id}-placeholder`}>placeholder</label>
+							<input
+								{...noFill}
+								id={`${id}-placeholder`}
+								className="gw-input mono"
+								value={placeholder}
+								placeholder={defaultPlaceholder}
+								data-testid="secret-request-placeholder"
+								onChange={(event) => setPlaceholder(event.target.value)}
+							/>
+						</div>
+						<div className="secret-field">
+							<label htmlFor={`${id}-format`}>format hint</label>
+							<input
+								{...noFill}
+								id={`${id}-format`}
+								className="gw-input"
+								value={format}
+								data-testid="secret-request-format"
+								onChange={(event) => setFormat(event.target.value)}
+							/>
+						</div>
+					</div>
+				</details>
 				{noLocation ? <p className="secret-note">Choose at least one location.</p> : null}
-				{substitutes && (substitution.query || substitution.body) ? (
+				{substitution.query || substitution.body ? (
 					<p
 						className="secret-note secret-card-warn"
 						data-testid="secret-query-body-warning"

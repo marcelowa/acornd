@@ -586,26 +586,9 @@ test("a substitution secret reaches the command as the placeholder, never as a v
 			name: "FORM_ID",
 			description: "a customer id",
 			hosts: ["forms.example.com"],
-			delivery: "substitute",
 			placeholder: "123456789",
 		},
 	]);
 	await env.exec("true", {}, CONTEXT);
 	expect(sandbox.execs[0]?.options.secrets).toEqual({ FORM_ID: "123456789" });
-});
-
-test("an environment secret is not turned into a placeholder", async () => {
-	// An engine that puts the value in the guest has already done what this layer would do, and a
-	// placeholder for it would be a name whose value never arrives.
-	const { sandbox, env } = environment([
-		{
-			name: "DATABASE_URL",
-			description: "a connection string",
-			hosts: [],
-			delivery: "environment",
-			placeholder: "",
-		},
-	]);
-	await env.exec("true", {}, CONTEXT);
-	expect(sandbox.execs[0]?.options.secrets).toBeUndefined();
 });

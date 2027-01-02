@@ -61,7 +61,6 @@ type Entry struct {
 	Substitution Substitution `json:"substitution"`
 	Placeholder  string       `json:"placeholder,omitempty"`
 	Format       string       `json:"format,omitempty"`
-	AllowEnv     bool         `json:"allowEnv"`
 	RotatedAt    time.Time    `json:"rotatedAt"`
 }
 
@@ -75,7 +74,6 @@ type Meta struct {
 	Substitution Substitution `json:"substitution"`
 	Placeholder  string       `json:"placeholder,omitempty"`
 	Format       string       `json:"format,omitempty"`
-	AllowEnv     bool         `json:"allowEnv"`
 	RotatedAt    time.Time    `json:"rotatedAt"`
 	// Overrides is true on a workspace entry whose name also exists globally.
 	Overrides bool `json:"overrides,omitempty"`
@@ -97,7 +95,6 @@ func (e Entry) Meta() Meta {
 		Substitution: e.Substitution,
 		Placeholder:  EffectivePlaceholder(e.Name, e.Placeholder),
 		Format:       e.Format,
-		AllowEnv:     e.AllowEnv,
 		RotatedAt:    e.RotatedAt,
 	}
 }
@@ -130,7 +127,7 @@ type Resolved struct {
 }
 
 // Upsert creates a secret or changes one. Empty Description or Value, and nil Hosts,
-// Substitution, Placeholder, Format, or AllowEnv mean "keep what is there" on an update; on a
+// Substitution, Placeholder, or Format mean "keep what is there" on an update; on a
 // create, Description and Value are required and the omitted fields take their defaults. A
 // non-nil placeholder or format pointer replaces the stored value, including "" to clear it.
 type Upsert struct {
@@ -143,7 +140,6 @@ type Upsert struct {
 	Substitution *Substitution
 	Placeholder  *string
 	Format       *string
-	AllowEnv     *bool
 }
 
 // Store is one secrets file. Safe for concurrent use within the process; a lock file
@@ -648,7 +644,6 @@ func newEntry(in Upsert, hosts []string) (Entry, error) {
 		// A value that goes everywhere is the useful default for a new secret; refusing every
 		// place is the one answer that cannot work.
 		Substitution: Substitution{Headers: true},
-		AllowEnv:     true,
 	}
 	if in.Substitution != nil {
 		if in.Substitution.empty() {
@@ -663,9 +658,6 @@ func newEntry(in Upsert, hosts []string) (Entry, error) {
 	entry.Placeholder = EffectivePlaceholder(entry.Name, entry.Placeholder)
 	if in.Format != nil {
 		entry.Format = *in.Format
-	}
-	if in.AllowEnv != nil {
-		entry.AllowEnv = *in.AllowEnv
 	}
 	return entry, nil
 }
@@ -695,9 +687,6 @@ func patchedEntry(entry Entry, in Upsert, hosts []string) (Entry, error) {
 	}
 	if in.Format != nil {
 		entry.Format = *in.Format
-	}
-	if in.AllowEnv != nil {
-		entry.AllowEnv = *in.AllowEnv
 	}
 	return entry, nil
 }

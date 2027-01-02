@@ -42,12 +42,12 @@ One console window, `1440 × 900` at the desk.
 - **Rail** (left, 256 px):
   - Workspace bar at the top. Click opens the workspace popover: switch workspace, New workspace,
     Manage workspaces.
-  - Search field (⌘F), then the `Hidden N` filter chip when hidden sessions exist. The chip shows
-    hidden sessions only and is off by default.
+  - Search field (⌘F), then the `Archived N` filter chip when archived sessions exist. The chip shows
+    archived sessions only and is off by default.
   - Session rows grouped by day: `Today`, `Yesterday`, `Mon 8 Dec`. Age is relative while the
     session is from today (`2m`, `1h 12m`), clock time once older (`18:11`, `09:22`).
-  - A row carries: state dot, title, age, cost. Every session row starts at the same edge, subagent sessions included.
-  - Row hover kebab: Rename, Compact… (with entry count), Hide, then Stop run when a run is live.
+  - A row carries: state dot, title, age. Every session row starts at the same edge, subagent sessions included.
+  - Row hover kebab: Rename, Compact… (with entry count), Archive, then Stop run when a run is live.
   - `New session` pinned at the bottom.
 - **Transcript** (center column, fills the available width with side padding):
   - Entries in order: user message, assistant text, thinking, tool call, tool result, notice.
@@ -120,7 +120,7 @@ One console window, `1440 × 900` at the desk.
 | D | `d-console.html` | Console with rail age rules |
 | E | `e-switcher.html` | Workspace popover on the rail head |
 | F | `f-workspaces.html` | Workspaces window |
-| G, G2 | `g-menu.html`, `g2-actions.html` | Session menu, rename, fork entry point, hidden filter |
+| G, G2 | `g-menu.html`, `g2-actions.html` | Session menu, rename, fork entry point, archived filter |
 | H, I | `h-compact.html`, `i-compact-ways.html` | Compact dialog, its three entry points |
 | J–M | `j-settings.html` … `m-agents.html` | Settings: Defaults, Models, four panes, Agents |
 | N, O | `n-composer.html`, `o-running.html` | Composer at rest, composer while running |
@@ -162,8 +162,8 @@ One console window, `1440 × 900` at the desk.
    `Stop` aborts. Typing with a live run offers `Queue` or `Steer`. Mid-run secrets and sign-ins
    ask above the composer. A finished run notifies if the window is not focused.
 6. **Review and branch.** Hover an entry for `Copy` and `Fork`. Compact folds old entries into one
-   summary note after a dialog that shows entries and turns folded. Hide removes a session from the
-   rail; the `Hidden N` chip brings it back.
+   summary note after a dialog that shows entries and turns folded. Archive removes a session from the
+   rail; the `Archived N` chip brings it back.
 7. **Settings.** Window with panes, scope order: install default, workspace override, session pin.
 8. **Keyboard.** ⌘K palette, ⌘F search, ⌘N new session, ⌘I inspector, ⌘, settings, ⌘/ shortcuts,
    ⌘. stop run, ⌥⌘R runs, ⇧⌘W workspaces.
@@ -176,7 +176,7 @@ Every action maps to an existing route:
 |---|---|
 | State, stream | `GET /api/workspaces/{ws}/state`, `GET .../stream` |
 | New session | `POST .../conversations` |
-| Select, rename, hide | `POST .../select`, `.../rename`, `.../hide` |
+| Select, rename, archive | `POST .../select`, `.../rename`, `.../hide` |
 | Fork | `POST .../fork` with `at` |
 | Compact | `POST .../compact`, `POST .../compact-preview` |
 | Prompt, stop | `POST .../messages` (`whenBusy`: `steer`, `followUp`, `reject`), `POST .../abort` |
@@ -209,7 +209,7 @@ Not offered because the worker has no call for them: retry, edit, undo, rewind.
 - **Update**: strip `Update vX available` with `Notes` and `Install`, then `installed` with
   `Restart`.
 - **Workspace opening / failed**: status, stage and error from the workspace record (F).
-- **Hidden sessions**: off by default; on shows hidden rows only, with `restore`.
+- **Archived sessions**: off by default; on shows archived rows only, with `unarchive`.
 - **Compact**: dialog lists entries folded, turns, tokens in context, one note; nothing deleted.
 - **Queue**: queued message row above the composer with cancel ×.
 - **Mid-run prompt**: above the composer, no modal, nothing added to the transcript.
@@ -394,7 +394,7 @@ Layers, cheap to slow:
    (age, cost, tokens).
 4. **Component and interaction tests** (Vitest + Testing Library): click by role/text, type,
    press keys; assert DOM and callbacks. Journeys: first open, send, queue, steer, stop, fork,
-   compact dialog, hide/restore, pin model, restore draft, palette jump.
+   compact dialog, archive/unarchive, pin model, restore draft, palette jump.
 5. **Visual regression** (Playwright WebKit): baselines for every gallery component state and for
    a short list of screen states, dark and light. Rules for determinism:
    - fonts bundled in the app assets (Inter, JetBrains Mono), no system font fallback

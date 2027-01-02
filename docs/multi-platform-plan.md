@@ -199,8 +199,8 @@ interface InputCapabilities {
 - One screen at a time, stack navigation, no multi-window.
 - Console header: sessions button, title + workspace, `Inspector` chip, `···` session menu.
 - Sessions replaces the rail: full-screen list with workspace switcher, search,
-  Hidden filter, New session.
-- Overlays become bottom sheets: session menu (Rename, Compact…, Hide, Stop run), model/effort
+  Archived filter, New session.
+- Overlays become bottom sheets: session menu (Rename, Compact…, Archive, Stop run), model/effort
   picker, agent picker, Inspector (Run / Usage / This session).
 - Composer stays above the home indicator; queued row with cancel `×`; running actions Stop /
   Queue / Steer; attachment chips; keyboard opens above composer.
@@ -235,7 +235,7 @@ interface InputCapabilities {
 ### D11 — Commands and keyboard shortcuts
 
 - One command registry owns actions and availability: new session, stop run, compact, fork,
-  rename, hide, open settings/workspaces/runs/inspector, pick model/agent, upload, etc.
+  rename, archive, open settings/workspaces/runs/inspector, pick model/agent, upload, etc.
 - Buttons, menu items, palette entries, sheet rows and keyboard shortcuts all run the same
   command with the same disabled/availability rule.
 - Desktop shortcut bindings are a separate layer. Mobile and narrow web show no shortcut hints
@@ -623,7 +623,7 @@ Owner: frontend agent. Depends on P1.
 Deliverables:
 
 - Central command registry with ids, labels, availability rules, and handlers. Existing actions
-  (new session, stop, queue/steer, compact, fork, rename, hide, settings/workspaces/runs/
+  (new session, stop, queue/steer, compact, fork, rename, archive, settings/workspaces/runs/
   gateways/inspector, pickers, attach, send) call commands from buttons, menus, palette and
   shortcuts. Shortcut bindings are a desktop-attached layer only.
 - Extract the current wide console/shell chrome from `App.tsx` into a wide shell component
@@ -651,7 +651,7 @@ Deliverables:
 - Compact shell: stack navigation/back, header, safe areas, screen/sheet primitives, bottom
   sheets, fixed composer; route/state survives shell switches/resizes.
 - Port mock screens as real components using real AppBridge data and commands:
-  - Sessions list + workspace/gateway header + Hidden + New session.
+  - Sessions list + workspace/gateway header + Archived + New session.
   - Console at rest and running (queued row cancel, Stop/Queue/Steer, chips line, attachments).
   - Sheets: session menu, model/effort picker, agent picker, Inspector.
   - Settings list + all existing Settings panes as pushed screens (reuse real panes).

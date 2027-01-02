@@ -240,7 +240,6 @@
 				"hosts": [
 					"github.com"
 				],
-				"delivery": "substitute",
 				"status": "ok",
 				"placeholder": "ph",
 				"substitution": {

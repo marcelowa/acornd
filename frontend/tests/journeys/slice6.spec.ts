@@ -206,7 +206,7 @@ test("renames a session in place, cancels and rejects an empty title", async ({ 
 	await openSessionMenu(page, "c1");
 	await expect(page.getByTestId("session-menu")).toContainText("Rename");
 	await expect(page.getByTestId("session-menu")).toContainText("Compact…");
-	await expect(page.getByTestId("session-menu")).toContainText("Hide");
+	await expect(page.getByTestId("session-menu")).toContainText("Archive");
 	await expect(page.getByTestId("session-menu")).not.toContainText("Stop run");
 	await page.getByTestId("session-menu").getByRole("menuitem", { name: "Rename" }).click();
 	const input = page.getByTestId("rename-input");
@@ -246,7 +246,7 @@ test("renames a session in place, cancels and rejects an empty title", async ({ 
 	expect(calls.filter((call) => call.method === "rename_conversation")).toHaveLength(1);
 });
 
-test("hides, filters and restores hidden sessions and stops a running row", async ({ page }) => {
+test("archives, filters and unarchives sessions and stops a running row", async ({ page }) => {
 	const first = conversation("c1", "First session", { running: true });
 	const second = conversation("c2", "Second session");
 	const hidden = conversation("c3", "Old hidden", { hidden: true });
@@ -257,7 +257,7 @@ test("hides, filters and restores hidden sessions and stops a running row", asyn
 			"personal/c2": [textEntry(2, "Second transcript")],
 		},
 	});
-	await expect(page.getByTestId("hidden-filter")).toContainText("Hidden 1");
+	await expect(page.getByTestId("hidden-filter")).toContainText("Archived 1");
 
 	await openSessionMenu(page, "c1");
 	await expect(page.getByTestId("session-menu")).toContainText("Stop run");
@@ -274,10 +274,10 @@ test("hides, filters and restores hidden sessions and stops a running row", asyn
 	await expect(page.getByTestId("conversation-c1")).toBeVisible();
 
 	await openSessionMenu(page, "c1");
-	await page.getByTestId("session-menu").getByRole("menuitem", { name: "Hide" }).click();
+	await page.getByTestId("session-menu").getByRole("menuitem", { name: "Archive" }).click();
 	await expect(page.locator(".conv-head .ct")).toHaveText("Second session");
 	await expect(page.getByTestId("conversation-c1")).toHaveCount(0);
-	await expect(page.getByTestId("hidden-filter")).toContainText("Hidden 2");
+	await expect(page.getByTestId("hidden-filter")).toContainText("Archived 2");
 	const hideCalls = (await fakeGatewayCalls(page)).filter(
 		(call) => call.method === "hide_conversation",
 	);
@@ -296,7 +296,7 @@ test("hides, filters and restores hidden sessions and stops a running row", asyn
 	await expect(page.getByTestId("conversation-c2")).toHaveCount(0);
 	await page.getByTestId("restore-c3").click();
 	await expect(page.getByTestId("hidden-c3")).toHaveCount(0);
-	await expect(page.getByTestId("hidden-filter")).toContainText("Hidden 1");
+	await expect(page.getByTestId("hidden-filter")).toContainText("Archived 1");
 	const restoreCalls = (await fakeGatewayCalls(page)).filter(
 		(call) => call.method === "hide_conversation",
 	);
@@ -712,7 +712,7 @@ test("shows gateway sentences for rename, hide, fork and pin errors", async ({ p
 	await expect(page.getByTestId("conversation-c1")).toContainText("First session");
 
 	await openSessionMenu(page, "c1");
-	await page.getByTestId("session-menu").getByRole("menuitem", { name: "Hide" }).click();
+	await page.getByTestId("session-menu").getByRole("menuitem", { name: "Archive" }).click();
 	await expect(page.getByTestId("conversation-error")).toContainText("gateway: hide refused");
 	await expect(page.getByTestId("conversation-c1")).toBeVisible();
 

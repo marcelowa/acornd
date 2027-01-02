@@ -800,9 +800,6 @@ func TestYoukiSecretsAreDeliveredByTheProxy(t *testing.T) {
 	if got := driver.SecretDelivery(); got != sandbox.DeliverySubstitute {
 		t.Errorf("delivery = %v, want substitute", got)
 	}
-	if driver.SecretEnvInWorker() {
-		t.Error("the worker must not hold a value the proxy is supposed to keep")
-	}
 	if !driver.SecretProxyInControl() {
 		t.Error("control has to start the listener this engine forwards into")
 	}

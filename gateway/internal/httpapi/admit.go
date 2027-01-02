@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -51,6 +52,7 @@ func (s *Server) admit(next http.Handler) http.Handler {
 		// with the same token and a full Max-Age, so a long-lived active session does not age out
 		// with the browser's cookie (plan D5).
 		s.renewSessionCookie(w, r, auth)
+		s.recordActivity(r, auth)
 		ctx := withCaller(r.Context(), auth.caller)
 		ctx = withAuth(ctx, auth)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -145,8 +147,7 @@ func (s *Server) admitted(caller identity.Caller) (identity.Caller, error) {
 // aimed at — while a browser sends one on same-origin requests too, so the check costs a real page
 // nothing.
 func sameSite(r *http.Request) bool {
-	switch r.Method {
-	case http.MethodGet, http.MethodHead, http.MethodOptions:
+	if readOnly(r.Method) {
 		return true
 	}
 	origin := r.Header.Get("Origin")
@@ -158,6 +159,24 @@ func sameSite(r *http.Request) bool {
 		return false
 	}
 	return strings.EqualFold(parsed.Host, r.Host)
+}
+
+func readOnly(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+}
+
+// recordActivity moves a person's last_seen for what they did. An open tab reads on its own (polling,
+// the event stream and its reconnects), so reads do not count; everything a person does on the
+// console is a request that changes something. The install token is a tool's proof, not a person
+// using the app. A failed write is logged and the request goes on: the time is a note for the
+// admin, not a condition of acting.
+func (s *Server) recordActivity(r *http.Request, auth requestAuth) {
+	if readOnly(r.Method) || auth.proof != proofSession || auth.caller.Email == "" || s.gate.People == nil {
+		return
+	}
+	if err := s.gate.People.RecordActivity(auth.caller.Email); err != nil {
+		log.Printf("people: recording last seen failed: %v", err)
+	}
 }
 
 // setupHeader marks a refusal that means "nobody owns this install yet" rather than "your proof was

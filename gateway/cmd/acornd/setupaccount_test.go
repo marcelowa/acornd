@@ -222,17 +222,17 @@ func TestTheEffectiveListSaysWhereEachSecretCameFrom(t *testing.T) {
 	}
 	out := captureStdout(t, func() {
 		printEffective([]vault.Meta{
-			{Name: "GLOBAL_TOKEN", Source: "global", Description: "install-wide", Hosts: []string{"a.example.com"}, AllowEnv: true},
+			{Name: "GLOBAL_TOKEN", Source: "global", Description: "install-wide", Hosts: []string{"a.example.com"}},
 			{Name: "WORK_TOKEN", Source: "workspace", Description: "this one", Overrides: true},
 		})
 	})
-	for _, want := range []string{"NAME", "SOURCE", "GLOBAL_TOKEN", "global", "install-wide", "a.example.com", "yes", "overrides global"} {
+	for _, want := range []string{"NAME", "SOURCE", "GLOBAL_TOKEN", "global", "install-wide", "a.example.com", "overrides global"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list should carry %q:\n%s", want, out)
 		}
 	}
 	// The header is the contract: a column that is not named is a column nobody reads.
-	for _, column := range []string{"HOSTS", "ENV", "ROTATED", "NOTE"} {
+	for _, column := range []string{"HOSTS", "ROTATED", "NOTE"} {
 		if !strings.Contains(out, column) {
 			t.Errorf("the list should have a %s column:\n%s", column, out)
 		}

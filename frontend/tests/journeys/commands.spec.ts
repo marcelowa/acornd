@@ -199,7 +199,7 @@ test("palette compact and hide run the same session commands as the row menu", a
 	await expect(page.getByTestId("compact-dialog")).toHaveCount(0);
 
 	await page.keyboard.press("Control+K");
-	await page.getByTestId("palette-input").fill("hide session");
+	await page.getByTestId("palette-input").fill("archive session");
 	await page.getByTestId("palette-item-action-hide").click();
 	await expect.poll(async () => (await callsWith(page, "hide_conversation")).length).toBe(1);
 	expect((await callsWith(page, "hide_conversation"))[0]?.args[0]).toMatchObject({

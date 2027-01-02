@@ -163,6 +163,10 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page.getByTestId("secret-row-NPM_TOKEN")).toBeVisible();
 		await ready(page);
 		await expect(page).toHaveScreenshot(`compact-secrets-${theme}.png`);
+		await page.getByTestId("secret-row-NPM_TOKEN").click();
+		await expect(page.getByTestId("secret-detail")).toBeVisible();
+		await ready(page);
+		await expect(page).toHaveScreenshot(`compact-secrets-detail-${theme}.png`);
 	});
 
 	test(`wide secrets cards, ${theme}`, async ({ page }) => {
@@ -182,6 +186,10 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page.getByTestId("secret-row-NPM_TOKEN")).toBeVisible();
 		await ready(page);
 		await expect(page).toHaveScreenshot(`wide-secrets-${theme}.png`);
+		await page.getByTestId("secret-row-NPM_TOKEN").click();
+		await expect(page.getByTestId("secret-detail")).toBeVisible();
+		await ready(page);
+		await expect(page).toHaveScreenshot(`wide-secrets-detail-${theme}.png`);
 	});
 
 	test(`compact release page, ${theme}`, async ({ page }) => {

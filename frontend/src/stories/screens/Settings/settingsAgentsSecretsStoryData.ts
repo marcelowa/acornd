@@ -1,11 +1,12 @@
 import type { SecretMeta, SecretsAnswer } from "../../../bridge";
 import {
 	defaultGateways,
-	defaultSlice8Engines,
+	defaultSlice8DefaultsState,
 	defaultSlice8Secrets,
 	type FakeGatewayOptions,
 } from "../../../storybook/fakeGateway";
 import { waitForTestId } from "../../../storybook/play";
+import { cloneFixture, wireFixtures } from "../../../storybook/wireFixtures";
 
 export const SETTINGS_WORKSPACE = "acornd";
 
@@ -19,6 +20,11 @@ export function baseFixture(overrides: FakeGatewayOptions = {}): FakeGatewayOpti
 		gateways: defaultGateways,
 		activeId: defaultGateways[0]?.id ?? "coding",
 		session: { setup: false, signedIn: true, email: "marcelo@waisman.dev" },
+		// The owner: only an admin is offered "All workspaces" for a global secret.
+		providerState: {
+			...cloneFixture(wireFixtures.state),
+			...cloneFixture(defaultSlice8DefaultsState),
+		},
 		...overrides,
 	};
 }
@@ -114,9 +120,7 @@ export const secretsMultiLocationFixture: SecretsAnswer = (() => {
 	return rebuildSecrets(workspace, global, own);
 })();
 
-export const envEngines = defaultSlice8Engines.map((engine) =>
-	engine.name === "bwrap" ? { ...engine, substitutes: false } : { ...engine },
-);
+export const noSandboxFixture: SecretsAnswer = { ...clone(defaultSlice8Secrets), noSecrets: true };
 
 export async function fillTestId(testId: string, value: string): Promise<void> {
 	const element = await waitForTestId(testId);

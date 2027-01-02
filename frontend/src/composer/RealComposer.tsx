@@ -206,6 +206,19 @@ export function RealComposer({
 		contextWindow !== undefined &&
 		contextUsed / contextWindow >= 0.7;
 
+	const closeButton = (
+		<button
+			type="button"
+			className="hact pp-close"
+			aria-label="Close"
+			title="Close"
+			onClick={() => void commands.run("composer.close.picker")}
+			data-testid="picker-close"
+		>
+			×
+		</button>
+	);
+
 	return (
 		<div className="composer-wrap" ref={wrapperRef}>
 			{ambient === undefined ? null : (
@@ -667,6 +680,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Model</span>
+						{closeButton}
 					</div>
 					<div className="pp-search">
 						<input
@@ -758,6 +772,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent</span>
+						{closeButton}
 					</div>
 					<div className="pp-sec">
 						{pins.agents.map((agent) => {
@@ -800,6 +815,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent, model and effort</span>
+						{closeButton}
 					</div>
 					<div className="pp-combined-body">
 						<section className="pp-sec" aria-label="Agent">

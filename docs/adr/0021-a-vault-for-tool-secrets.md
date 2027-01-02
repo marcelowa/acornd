@@ -4,7 +4,7 @@ Status: accepted, built — microsandbox substitution, host environment delivery
 card; the real container driver is its own ticket. Amended 2026-12-30: substitution locations,
 form placeholders and formats; 2026-12-31: a remove and one-time wire shape, with expiry and task
 scope staying out (issue #155); 2026-12-31: default placeholder `$ACORND_<NAME>` and one-time
-migration (issue #198).
+migration (issue #198); 2027-01-02: secrets need a real sandbox, and environment delivery is gone.
 Date: 2026-10-25
 
 ## Context
@@ -461,3 +461,31 @@ placeholder; adding or changing a placeholder without that path is still refused
 cannot take one name or placeholder. It is refused while the sandbox still owes the restart that
 would let it reach the proxy. A stored secret that takes a live value's name or placeholder ends
 it unused. Spent and dropped values stay in memory, only so a support bundle can redact them.
+
+## Amendment — 2027-01-02: secrets need a real sandbox
+
+Environment delivery is removed. This replaces every rule above about an `environment` engine,
+`allowEnv`, a future container driver that puts values in the guest, and the host engine as the
+test of that contract.
+
+**Why.** The only engine that used it was `host` (ADR 0015), a test engine that isolates nothing.
+There a value in the environment is a value the agent can print, and the interface had to carry a
+warning, an opt-out and a second set of rules to say so. A secret that the sandbox can read is not
+what this vault is for.
+
+**Now.** An engine either substitutes (`bwrap`, `youki`, `microsandbox`) or has no secrets
+(`host`). On an engine with none:
+
+- nothing is resolved from the vault: no value, name or prompt section reaches the worker, and a
+  vault edit restarts nothing;
+- the agent's `secret request` (stored, one-time or removal) is refused with `secrets need a
+  sandbox`, and a card left over from before can only be cancelled;
+- the API refuses to store or rotate that workspace's secrets, and its secrets answer carries
+  `noSecrets: true`. The field is sent only when the gateway knows the engine, so a failed lookup
+  never reads as "no secrets".
+
+**Removed.** `allowEnv` in the vault, the API and the CLI (`--no-env`, the `container env` line and
+the `ENV` column); the `delivery` field in state and in the worker protocol. Stored secrets are not
+deleted: an old `allowEnv` in `secrets.json` is ignored and dropped at the next write, and global
+entries keep working in every sandbox workspace. A future engine that cannot substitute has no
+secrets; giving it a second delivery would need a new decision.

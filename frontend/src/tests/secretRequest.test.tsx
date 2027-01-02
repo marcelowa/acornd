@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { SecretAnswerInput, SecretRemoveInput } from "../bridge";
 import { SecretCard } from "../components/SecretCard";
 import { SecretInput } from "../components/SecretInput";
 
@@ -20,7 +19,6 @@ describe("the secret request card", () => {
 		render(
 			<SecretCard
 				request={{ ...request, description: "", hosts: [] }}
-				substitutes
 				onAnswer={onAnswer}
 				onCancel={onCancel}
 			/>,
@@ -34,7 +32,6 @@ describe("the secret request card", () => {
 		expect(screen.getByTestId("secret-request-sub-body")).not.toBeChecked();
 		expect(screen.getByTestId("secret-request-placeholder")).toBeInTheDocument();
 		expect(screen.getByTestId("secret-request-format")).toBeInTheDocument();
-		expect(screen.queryByText("Commands can read this value.")).toBeNull();
 		fireEvent.change(screen.getByTestId("secret-request-description"), {
 			target: { value: "release token" },
 		});
@@ -70,7 +67,6 @@ describe("the secret request card", () => {
 					placeholder: "123456789",
 					format: "9-digit ID number",
 				}}
-				substitutes
 				onAnswer={onAnswer}
 				onCancel={onCancel}
 			/>,
@@ -123,7 +119,6 @@ describe("the secret request card", () => {
 		const card = (extra: object) => (
 			<SecretCard
 				request={{ ...request, placeholder: "$ACORND_GITHUB_TOKEN", ...extra }}
-				substitutes
 				onAnswer={nothing}
 				onCancel={nothing}
 			/>
@@ -172,87 +167,6 @@ describe("the secret request card", () => {
 		await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
 	});
 
-	it("hides placeholder and format on an environment engine and sends no placeholder claim", async () => {
-		const onAnswer = vi.fn(
-			async (
-				_requestId: string,
-				_input: SecretAnswerInput | SecretRemoveInput,
-			): Promise<void> => undefined,
-		);
-		render(
-			<SecretCard
-				request={{
-					...request,
-					hosts: [],
-					substitution: { headers: true, query: false, body: false },
-					placeholder: "ph_123",
-					format: "ignored hint",
-				}}
-				substitutes={false}
-				onAnswer={onAnswer}
-				onCancel={async () => undefined}
-			/>,
-		);
-		expect(screen.queryByTestId("secret-request-placeholder")).toBeNull();
-		expect(screen.queryByTestId("secret-request-format")).toBeNull();
-		expect(screen.getByTestId("secret-request-destination")).toHaveTextContent(
-			"sandbox environment",
-		);
-		expect(screen.getByText("Commands can read this value.")).toBeInTheDocument();
-		expect(screen.queryByText("Options")).toBeNull();
-		expect(screen.queryByText("substitute in")).toBeNull();
-		fireEvent.change(screen.getByTestId("secret-request-value"), {
-			target: { value: "ghp_secret" },
-		});
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
-		const input = onAnswer.mock.calls[0]?.[1];
-		expect(input).toEqual({
-			value: "ghp_secret",
-			description: "A read-only token for the release script",
-			hosts: [],
-			scope: "workspace",
-			substitution: { headers: true, query: false, body: false },
-		});
-		expect(input).not.toHaveProperty("placeholder");
-		expect(input).not.toHaveProperty("format");
-	});
-
-	it("offers no locations or query and body warning without a secrets proxy", () => {
-		render(
-			<SecretCard
-				request={{ ...request, substitution: { headers: true, query: true, body: true } }}
-				substitutes={false}
-				onAnswer={async () => undefined}
-				onCancel={async () => undefined}
-			/>,
-		);
-		expect(screen.queryByTestId("secret-request-sub-query")).toBeNull();
-		expect(screen.queryByTestId("secret-query-body-warning")).toBeNull();
-	});
-
-	it("saves only headers when there is no secrets proxy", async () => {
-		const onAnswer = vi.fn(async () => undefined);
-		render(
-			<SecretCard
-				request={{ ...request, substitution: { headers: false, query: true, body: true } }}
-				substitutes={false}
-				onAnswer={onAnswer}
-				onCancel={async () => undefined}
-			/>,
-		);
-		fireEvent.change(screen.getByTestId("secret-request-value"), { target: { value: "v" } });
-		fireEvent.click(screen.getByRole("button", { name: "Save" }));
-		await waitFor(() =>
-			expect(onAnswer).toHaveBeenCalledWith(
-				"s1",
-				expect.objectContaining({
-					substitution: { headers: true, query: false, body: false },
-				}),
-			),
-		);
-	});
-
 	it("allows a blank value for an existing secret and keeps the stored value", async () => {
 		const onAnswer = vi.fn(async () => undefined);
 		render(
@@ -262,7 +176,6 @@ describe("the secret request card", () => {
 					existing: true,
 					placeholder: "$ACORND_GITHUB_TOKEN",
 				}}
-				substitutes
 				onAnswer={onAnswer}
 				onCancel={async () => undefined}
 			/>,
@@ -296,7 +209,6 @@ describe("the secret request card", () => {
 		render(
 			<SecretCard
 				request={{ ...request, placeholder: "$ACORND_GITHUB_TOKEN" }}
-				substitutes
 				onAnswer={onAnswer}
 				onCancel={async () => undefined}
 			/>,

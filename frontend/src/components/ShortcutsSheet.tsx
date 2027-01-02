@@ -9,7 +9,7 @@ const groups: { title: string; rows: [string, string][] }[] = [
 			["Rename", "↵"],
 			["Fork", "⇧⌘F"],
 			["Compact", ""],
-			["Hide", ""],
+			["Archive", ""],
 			["Stop run", "⌘."],
 		],
 	},

@@ -128,14 +128,13 @@ const initialProviders: Provider[] = [
 interface SecretRow {
 	name: string;
 	scope: "workspace" | "install";
-	delivery: "env" | "substitute";
 	hosts: string;
 }
 
 const initialSecrets: SecretRow[] = [
-	{ name: "GITHUB_TOKEN", scope: "workspace", delivery: "env", hosts: "api.github.com" },
-	{ name: "NPM_TOKEN", scope: "workspace", delivery: "substitute", hosts: "registry.npmjs.org" },
-	{ name: "OPENAI_API_KEY", scope: "install", delivery: "env", hosts: "api.openai.com" },
+	{ name: "GITHUB_TOKEN", scope: "workspace", hosts: "api.github.com" },
+	{ name: "NPM_TOKEN", scope: "workspace", hosts: "registry.npmjs.org" },
+	{ name: "OPENAI_API_KEY", scope: "install", hosts: "api.openai.com" },
 ];
 
 type RealCountKey = "secrets" | "people" | "updates";
@@ -416,6 +415,7 @@ export function Settings({
 								<RealSecretsPane
 									gatewayId={gatewayId}
 									workspace={workspace}
+									admin={admin}
 									onCount={countSecrets}
 								/>
 							) : (
@@ -1012,6 +1012,8 @@ export function RealModelsPane({
 	const [providerQuery, setProviderQuery] = useState("");
 	const [confirmLogout, setConfirmLogout] = useState<string | null>(null);
 	const providers = settings.providers;
+	// The provider list and everything it does are the install's: the gateway refuses anyone else.
+	const admin = settings.state?.admin === true || settings.defaultsState?.admin === true;
 	const providerWords = providerQuery.trim().toLowerCase();
 	const visibleProviders =
 		providerWords === ""
@@ -1077,7 +1079,7 @@ export function RealModelsPane({
 				<div className="pane-b">
 					<PaneLoading testId="settings-loading" />
 				</div>
-			) : (
+			) : !admin ? null : (
 				<div
 					className="pane-b settings-models-split"
 					style={{ display: "flex", gap: 0, padding: 0, overflow: "hidden" }}
@@ -1430,7 +1432,6 @@ function SecretsPane() {
 							<tr>
 								<th>Name</th>
 								<th>Scope</th>
-								<th>Delivery</th>
 								<th>Hosts</th>
 								<th style={{ width: 130 }} />
 							</tr>
@@ -1443,15 +1444,6 @@ function SecretsPane() {
 									</td>
 									<td>
 										<Tag>{secret.scope}</Tag>
-									</td>
-									<td>
-										<Tag
-											tone={
-												secret.delivery === "substitute" ? "warn" : "mute"
-											}
-										>
-											{secret.delivery}
-										</Tag>
 									</td>
 									<td className="mono">{secret.hosts}</td>
 									<td>

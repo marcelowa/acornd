@@ -762,11 +762,6 @@ func TestBwrapSubstitutesSecretsThroughItsProxy(t *testing.T) {
 	if driver.SecretDelivery() != sandbox.DeliverySubstitute {
 		t.Fatalf("delivery: %v, want substitute", driver.SecretDelivery())
 	}
-	// The values stay in the proxy control runs for this workspace. A worker that held them would
-	// hand them to every command it spawned, a hook, and a crash report.
-	if driver.SecretEnvInWorker() {
-		t.Fatal("the worker must not carry a secret's value")
-	}
 	change, err := driver.SecretsChanged(context.Background(), "x", []sandbox.Secret{{Name: "K", Value: "v", Hosts: []string{"api.example.com"}}})
 	if err != nil {
 		t.Fatalf("change: %v", err)

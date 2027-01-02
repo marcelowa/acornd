@@ -146,8 +146,8 @@ func TestRedeemInviteSetsCredentialActivatesAndConsumesLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("redeem: %v", err)
 	}
-	if redeemed.State != Active || redeemed.Role != RoleMember || redeemed.LastSeen != b.today() {
-		t.Errorf("redeemed = %+v, want an active member last seen today", redeemed)
+	if redeemed.State != Active || redeemed.Role != RoleMember || redeemed.LastSeen != b.stamp() {
+		t.Errorf("redeemed = %+v, want an active member last seen now", redeemed)
 	}
 	if redeemed.PasswordHash != hash || len(redeemed.Passkeys) != 1 || redeemed.Passkeys[0].Name != "Laptop" {
 		t.Errorf("credentials = %q, %+v", redeemed.PasswordHash, redeemed.Passkeys)

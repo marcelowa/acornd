@@ -36,7 +36,7 @@ done
 func TestAWakeDuringASecretRestartIsAnswered(t *testing.T) {
 	control := controlWithWorker(t, newFakeWorker())
 	manager, err := sandbox.Open(context.Background(), sandbox.Options{
-		DataDir: t.TempDir(), Driver: &fakeEnvDriver{workspace: t.TempDir()},
+		DataDir: t.TempDir(), Driver: &fakeProxyDriver{fakeMicroDriver{Host: sandbox.NewHost(), workspace: t.TempDir()}},
 	})
 	if err != nil {
 		t.Fatal(err)

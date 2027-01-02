@@ -312,7 +312,7 @@ func TestClaimValidatesPasswordAndWrongCodeClaimsNothing(t *testing.T) {
 	c.claim(t, testPassword)
 }
 
-func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
+func TestPasswordLoginSetsCookieAndRecordsLastSeen(t *testing.T) {
 	c := newConsole(t)
 	c.claim(t, testPassword)
 	c.addActiveMember(t, "ana@example.com", testPassword)
@@ -331,7 +331,7 @@ func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
 		t.Fatalf("login cookie = %+v", cookie)
 	}
 	ana, found, err := c.gate.People.Find("ana@example.com")
-	if err != nil || !found || ana.LastSeen != "2026-12-23" {
+	if err != nil || !found || ana.LastSeen != "2026-12-23T12:00:00Z" {
 		t.Errorf("last_seen after login = %q, found=%v err=%v", ana.LastSeen, found, err)
 	}
 	records, err := c.gate.Sessions.List("ana@example.com")
@@ -358,18 +358,53 @@ func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
 	if !foundLabel {
 		t.Errorf("User-Agent label not stored: %+v", records)
 	}
-	// Requests do not rewrite last_seen. Move the book's clock? LastSeen is a date, so inspect a
-	// request under a later clock and assert it stays the login date until another login.
+}
+
+// An idle tab only reads; what a person does changes something. Only the second moves last_seen,
+// at most once in five minutes, and never for the install token.
+func TestLastSeenMovesForWhatAPersonDoesAndNotForReads(t *testing.T) {
+	c := newConsole(t)
+	c.claim(t, testPassword)
+	c.addActiveMember(t, "ana@example.com", testPassword)
+	login := c.request(t, http.MethodPost, "/api/session",
+		jsonBody(t, map[string]any{"email": "ana@example.com", "password": testPassword}), nil)
+	cookie := cookieOf(t, login)
+	if cookie == nil {
+		t.Fatalf("login = %d (%s)", login.Code, login.Body.String())
+	}
+	expect := func(step, email, want string) {
+		t.Helper()
+		person, found, err := c.gate.People.Find(email)
+		if err != nil || !found || person.LastSeen != want {
+			t.Errorf("%s: %s last_seen = %q, want %q (found=%v err=%v)", step, email, person.LastSeen, want, found, err)
+		}
+	}
+	const signedIn = "2026-12-23T12:00:00Z"
+
 	c.advance(48 * time.Hour)
-	state := c.do(t, http.MethodGet, "/api/session", "", cookie)
-	if state.Code != http.StatusOK {
-		t.Fatalf("session state = %d", state.Code)
+	c.do(t, http.MethodGet, "/api/session", "", cookie)
+	c.do(t, http.MethodGet, "/api/session/devices", "", cookie)
+	expect("reads", "ana@example.com", signedIn)
+
+	// Any changing request behind the door is an action; this one is refused later by the handler
+	// because no such device exists, and the person still did it.
+	c.do(t, http.MethodDelete, "/api/session/devices/none", "", cookie)
+	expect("action", "ana@example.com", "2026-12-25T12:00:00Z")
+
+	c.advance(4 * time.Minute)
+	c.do(t, http.MethodDelete, "/api/session/devices/none", "", cookie)
+	expect("action inside the interval", "ana@example.com", "2026-12-25T12:00:00Z")
+
+	c.advance(time.Minute)
+	c.do(t, http.MethodDelete, "/api/session/devices/none", "", cookie)
+	expect("action after the interval", "ana@example.com", "2026-12-25T12:05:00Z")
+
+	recorder := c.request(t, http.MethodDelete, "/api/session/devices/none", "",
+		map[string]string{"Authorization": "Bearer " + c.token})
+	if recorder.Code == http.StatusUnauthorized {
+		t.Fatalf("token request = %d (%s)", recorder.Code, recorder.Body.String())
 	}
-	_ = sessionOf(t, state)
-	ana, _, _ = c.gate.People.Find("ana@example.com")
-	if ana.LastSeen == "2026-12-25" {
-		t.Error("a read-only request updated last_seen; only login should")
-	}
+	expect("install token", "marcelo@example.com", "2026-12-23T12:00:00Z")
 }
 
 func TestUnknownEmailAndWrongPasswordAnswerTheSame(t *testing.T) {
@@ -473,7 +508,7 @@ func TestTokenLoginCreatesAdminSessionAndRotationKeepsIt(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("token login set no cookie")
 	}
-	if stored, _, err := c.gate.People.Admin(); err != nil || stored.LastSeen != "2026-12-23" {
+	if stored, _, err := c.gate.People.Admin(); err != nil || stored.LastSeen != c.now.UTC().Format(time.RFC3339) {
 		t.Errorf("admin last_seen = %q, %v", stored.LastSeen, err)
 	}
 	if _, err := identity.RotateToken(c.dir); err != nil {

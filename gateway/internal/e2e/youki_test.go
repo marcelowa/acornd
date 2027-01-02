@@ -239,7 +239,6 @@ func TestAYoukiWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				"hosts":        []string{"httpbin.org"},
 				"substitution": map[string]bool{"headers": true, "query": true, "body": true},
 				"placeholder":  placeholder,
-				"allowEnv":     false,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),

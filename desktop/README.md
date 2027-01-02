@@ -114,7 +114,7 @@ desktop menus/tray are behind `#[cfg(desktop)]`.
 - **Settings:** every pane is real in Tauri mode. Defaults shows the resolved scope chain with
   origin tags and edits install and workspace defaults (`set_workspace_default_*`); Agents shows
   resolved definitions and layer traces via `workspace_agents`/`reload_agents`; Secrets supports
-  list/add/rotate/delete; People supports list/add/revoke/restore/models/can_create (and later
+  list/add/delete; People supports list/add/revoke/restore/models/can_create (and later
   one-time links and end sessions); Account and Devices were added by ADR 0044; Remote access
   uses the existing `remote_*` commands; Updates reads status, checks, toggles auto-check, installs
   (with the runs-active stop confirmation), restarts and rolls back.

@@ -197,7 +197,7 @@ test("desktop header kebab sits beside Inspector with vertical dots and opens th
 	await expect(menu.getByRole("menuitem", { name: "Secrets" })).toBeVisible();
 	await expect(menu.getByRole("menuitem", { name: "Gateways…" })).toHaveCount(0);
 	await expect(page.getByTestId("session-menu-gateways")).toHaveCount(0);
-	await menu.getByRole("menuitem", { name: "Hide" }).click();
+	await menu.getByRole("menuitem", { name: "Archive" }).click();
 	await expect(menu).toHaveCount(0);
 	await expect.poll(async () => (await callsWith(page, "hide_conversation")).length).toBe(1);
 	expect((await callsWith(page, "hide_conversation"))[0]?.args[0]).toMatchObject({

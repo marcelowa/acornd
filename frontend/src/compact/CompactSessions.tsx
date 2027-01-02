@@ -5,7 +5,7 @@ import type { ConsoleController } from "../consoleController";
 import { PendingSecretBadge, PendingSecrets } from "../components/PendingSecrets";
 import { Dot } from "../components/primitives";
 import { CloseIcon, KebabIcon, SettingsIcon } from "../components/icons";
-import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
+import { formatConversationAge, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
 import { workspaceDetail, workspaceTone } from "../workspaces/workspaceData";
 import type { AnchorRect } from "../lib/anchor";
@@ -143,7 +143,7 @@ export function CompactSessions({
 						onClick={() => setShowHidden((value) => !value)}
 						data-testid="hidden-filter"
 					>
-						Hidden {realMode ? hiddenCount : 0}
+						Archived {realMode ? hiddenCount : 0}
 					</button>
 				</div>
 				{realMode ? (
@@ -186,10 +186,10 @@ export function CompactSessions({
 					</div>
 				) : showHidden ? (
 					<>
-						<div className="msec-h">Hidden</div>
+						<div className="msec-h">Archived</div>
 						{hiddenConversations.length === 0 ? (
 							<div className="mempty" data-testid="empty-hidden">
-								No hidden sessions
+								No archived sessions
 							</div>
 						) : (
 							<div style={{ padding: "0 6px" }}>
@@ -223,7 +223,7 @@ export function CompactSessions({
 											}
 											data-testid={`restore-${conversation.id}`}
 										>
-											Restore
+											Unarchive
 										</button>
 									</div>
 								))}
@@ -264,9 +264,6 @@ export function CompactSessions({
 									const age = realMode
 										? formatConversationAge(realItem?.updatedAt)
 										: (previewItem?.age ?? "");
-									const cost = realMode
-										? formatConversationCost(realItem?.cost ?? 0)
-										: (previewItem?.cost ?? "");
 									return (
 										<div
 											className={`msrow-wrap${selected ? " sel" : ""}`}
@@ -296,7 +293,6 @@ export function CompactSessions({
 														) : null}
 													</span>
 												</span>
-												<span className="rt">{cost}</span>
 											</button>
 											{realMode ? (
 												<button

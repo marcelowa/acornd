@@ -31,7 +31,6 @@ func TestMicrosandboxPlaceholderRoundTripAndChange(t *testing.T) {
 				"substitution": map[string]bool{"headers": true},
 				"placeholder":  placeholder,
 				"format":       "9-digit ID",
-				"allowEnv":     true,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),
@@ -96,7 +95,7 @@ func assertNumericSecretState(t *testing.T, c *client, s *system, placeholder, v
 	if secret.Name != "NUMERIC_TOKEN" || secret.Placeholder != placeholder {
 		t.Errorf("state should report the custom placeholder: %+v", secret)
 	}
-	if secret.Delivery != "substitute" || secret.Status != "delivered" {
+	if secret.Status != "delivered" {
 		t.Errorf("unexpected delivery state: %+v", secret)
 	}
 	configPath := filepath.Join(s.DataDir, "state", "personal", "sandbox.yaml")

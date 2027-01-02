@@ -60,7 +60,7 @@ func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 	})
 	answer := waitForSecretAnswer(t, worker, "s1")
 	if !answer.Cancelled || answer.Queued || !answer.OneTime ||
-		!strings.Contains(answer.Reason, "One-time values are not supported on the environment engine") {
+		!strings.Contains(answer.Reason, "One-time values need a sandbox") {
 		t.Fatalf("one-time answer = %+v", answer)
 	}
 	if pending := control.StateFor(Caller{}, "7").Pending; len(pending) != 0 {
@@ -74,7 +74,7 @@ func TestOneTimeRequestIsRefusedAndNothingIsKept(t *testing.T) {
 func TestAnswerThatOwesARestartResumesAnIdleWorkspace(t *testing.T) {
 	control, worker, path := newPendingTestControl(t)
 	manager, err := sandbox.Open(context.Background(), sandbox.Options{
-		DataDir: t.TempDir(), Driver: &fakeEnvDriver{workspace: t.TempDir()},
+		DataDir: t.TempDir(), Driver: &fakeProxyDriver{fakeMicroDriver{Host: sandbox.NewHost(), workspace: t.TempDir()}},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -125,7 +125,7 @@ func (c *Control) AnswerOneTime(prompt SecretPrompt, answer OneTimeAnswer) (OneT
 func (c *Control) oneTimeRefusal(noProxy string) string {
 	manager := c.sandboxManager()
 	if manager == nil || manager.SecretDelivery() != sandbox.DeliverySubstitute {
-		return "One-time values are not supported on the environment engine. Ask for a stored secret."
+		return "One-time values need a sandbox."
 	}
 	if !manager.SecretProxyInControl() {
 		return "One-time values are not supported on microsandbox. Ask for a stored secret, " +

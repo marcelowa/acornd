@@ -27,7 +27,6 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 				"value":        value,
 				"hosts":        []string{"api.example.com", "httpbin.org"},
 				"substitution": map[string]bool{"headers": true},
-				"allowEnv":     true,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),
@@ -93,7 +92,7 @@ func TestSecretsReachTheSandboxWithoutTheirValues(t *testing.T) {
 	if state.Sandbox.Secrets[0].Placeholder != "$ACORND_SPIKE_TOKEN" {
 		t.Errorf("the state should name the guest placeholder, got %q", state.Sandbox.Secrets[0].Placeholder)
 	}
-	if state.Sandbox.Secrets[0].Delivery != "substitute" || state.Sandbox.Secrets[0].Status != "delivered" {
+	if state.Sandbox.Secrets[0].Status != "delivered" {
 		t.Errorf("unexpected delivery state: %+v", state.Sandbox.Secrets[0])
 	}
 	if state.Sandbox.SecretsRestart {

@@ -184,6 +184,17 @@ export const PasswordSaving: Story = {
 	},
 };
 
+export const PasswordShown: Story = {
+	name: "Account: Password shown — new password readable, confirm hidden",
+	parameters: storyParameters(settingsRoute("account")),
+	play: async () => {
+		await waitForTestId("account-password-form");
+		setInputValue("account-new-password", "a long enough password");
+		setInputValue("account-confirm-password", "a long enough password");
+		await clickTestId("account-new-password-reveal");
+	},
+};
+
 const passkeysAvailable = { session: { passkeysAvailable: true } } satisfies SettingsFixtureInput;
 
 export const PasskeysLoading: Story = {
@@ -220,11 +231,11 @@ export const PasskeysEmpty: Story = {
 	},
 };
 
-export const PasskeysTable: Story = {
-	name: "Passkeys: Table — Laptop on coding.tailed76ef.ts.net",
+export const PasskeysCards: Story = {
+	name: "Passkeys: Cards — Laptop on coding.tailed76ef.ts.net",
 	parameters: storyParameters(settingsRoute("account"), passkeysAvailable),
 	play: async () => {
-		await waitForTestId("account-passkeys-table");
+		await waitForTestId("account-passkeys-list");
 	},
 };
 
@@ -232,7 +243,7 @@ export const PasskeysRename: Story = {
 	name: "Passkeys: Rename — Name field with Save and Cancel",
 	parameters: storyParameters(settingsRoute("account"), passkeysAvailable),
 	play: async () => {
-		await waitForTestId("account-passkeys-table");
+		await waitForTestId("account-passkeys-list");
 		await clickTestId("account-passkey-rename-pk-laptop");
 		await waitForTestId("account-passkey-rename-input-pk-laptop");
 		await waitForTestId("account-passkey-rename-save-pk-laptop");
@@ -244,7 +255,7 @@ export const PasskeysRenameBusy: Story = {
 	name: "Passkeys: Rename busy — Saving…",
 	parameters: storyParameters(settingsRoute("account"), passkeysAvailable),
 	play: async () => {
-		await waitForTestId("account-passkeys-table");
+		await waitForTestId("account-passkeys-list");
 		await clickTestId("account-passkey-rename-pk-laptop");
 		await waitForTestId("account-passkey-rename-input-pk-laptop");
 		holdBridgeMethod("renamePasskey");
@@ -257,7 +268,7 @@ export const PasskeysRemoveBusy: Story = {
 	name: "Passkeys: Remove busy — Removing…",
 	parameters: storyParameters(settingsRoute("account"), passkeysAvailable),
 	play: async () => {
-		await waitForTestId("account-passkeys-table");
+		await waitForTestId("account-passkeys-list");
 		holdBridgeMethod("removePasskey");
 		await clickTestId("account-passkey-remove-pk-laptop");
 		await waitForText("account-passkey-remove-pk-laptop", "Removing…");
@@ -268,7 +279,7 @@ export const PasskeysAdded: Story = {
 	name: "Passkeys: Added — Passkey added. and Phone row",
 	parameters: storyParameters(settingsRoute("account"), passkeysAvailable),
 	play: async () => {
-		await waitForTestId("account-passkeys-table");
+		await waitForTestId("account-passkeys-list");
 		setInputValue("account-passkey-name-input", "Phone");
 		await clickTestId("account-passkey-add");
 		await waitForText("account-passkey-success", "Passkey added.");

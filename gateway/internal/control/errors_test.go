@@ -391,43 +391,25 @@ func TestWithoutASandboxTierTheCapabilitiesAreTheRefusal(t *testing.T) {
 	}
 }
 
-// What a worker is started with is decided here, and every branch of it is a promise: an engine
-// that puts secrets in the worker's own environment gets them last, so the shell cannot shadow
-// one, and a substitute engine gets a placeholder instead of a value. Neither may leak a value
-// into a guest that would substitute it, or into argv where ps can read it.
-func TestTheWorkersEnvironmentAndArgsSayWhatTheEngineCanDo(t *testing.T) {
+// What a worker is started with is decided here: a placeholder, and never a value in argv where
+// ps can read it.
+func TestTheWorkersArgsCarryPlaceholdersAndNoValues(t *testing.T) {
 	delivered := []sandbox.Secret{
 		{Name: "TOKEN", Description: "d", Value: "s3cret", Hosts: []string{"api.example.com"}},
 	}
-
-	// No engine: no environment, and the meta-data still travels so the prompt can offer it.
-	if env := workerEnv(nil, delivered); len(env) != 0 {
-		t.Errorf("with no engine there is nowhere to put a value, got %v", env)
-	}
-	args := secretArgsWithFormats(sandbox.DeliverySubstitute, delivered, nil)
+	args := secretArgsWithFormats(delivered, nil)
 	if len(args) != 2 || args[0] != "--secrets" {
 		t.Fatalf("args = %v", args)
 	}
 	if strings.Contains(args[1], "s3cret") {
-		t.Errorf("a substitute engine must not receive the value: %s", args[1])
+		t.Errorf("the worker must not receive the value: %s", args[1])
 	}
 	if !strings.Contains(args[1], "$ACORND_TOKEN") {
-		t.Errorf("a substitute engine gets the placeholder it recognises: %s", args[1])
+		t.Errorf("the engine's placeholder should be named: %s", args[1])
 	}
-
-	// An environment engine hands the value over in the process environment, and says so in the
-	// metadata so the interface can warn that the guest can read it.
-	args = secretArgsWithFormats(sandbox.DeliveryEnvironment, delivered, nil)
-	if !strings.Contains(args[1], `"delivery":"environment"`) {
-		t.Errorf("the metadata should name the delivery: %s", args[1])
-	}
-	if strings.Contains(args[1], "$ACORND_") {
-		t.Errorf("an environment engine has no placeholder: %s", args[1])
-	}
-
 	// Nothing to deliver is no argument at all, rather than an empty list the worker has to
 	// interpret.
-	if args := secretArgsWithFormats(sandbox.DeliverySubstitute, nil, nil); args != nil {
+	if args := secretArgsWithFormats(nil, nil); args != nil {
 		t.Errorf("no secrets, no arguments: %v", args)
 	}
 }

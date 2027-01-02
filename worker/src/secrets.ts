@@ -1,8 +1,7 @@
 /**
  * The secrets control says a workspace can use, as the model is told about them: names,
  * descriptions, allowed hosts, substitution locations and placeholders. The values are never
- * here — a substitute engine keeps them host-side, and an environment engine puts them in the
- * guest's process environment. See docs/adr/0021-a-vault-for-tool-secrets.md.
+ * here: the engine keeps them host-side, and the guest holds a placeholder. See docs/adr/0021-a-vault-for-tool-secrets.md.
  */
 import type { Substitution } from "./protocol.ts";
 
@@ -10,10 +9,9 @@ export interface SecretInfo {
 	name: string;
 	description: string;
 	hosts: readonly string[];
-	delivery: "substitute" | "environment";
-	/** The literal the guest's NAME variable holds on a substitute engine. Empty for env. */
+	/** The literal the guest's NAME variable holds. */
 	placeholder: string;
-	/** Where substitution applies. Present for substitute delivery, absent for env. */
+	/** Where substitution applies. */
 	substitution?: Substitution | undefined;
 	/** Free-form format suggestion; never enforced. */
 	format?: string | undefined;
@@ -57,25 +55,20 @@ function parseSecret(item: unknown): SecretInfo | undefined {
 	const hosts = Array.isArray(record["hosts"])
 		? record["hosts"].filter((host): host is string => typeof host === "string")
 		: [];
-	const delivery = record["delivery"] === "environment" ? "environment" : "substitute";
 	const rawPlaceholder = record["placeholder"];
 	const placeholder =
-		delivery === "substitute"
-			? typeof rawPlaceholder === "string" && rawPlaceholder !== ""
-				? rawPlaceholder
-				: `$ACORND_${name}`
-			: "";
-	const substitution =
-		delivery === "substitute" ? parseSubstitution(record["substitution"]) : undefined;
+		typeof rawPlaceholder === "string" && rawPlaceholder !== ""
+			? rawPlaceholder
+			: `$ACORND_${name}`;
+	const substitution = parseSubstitution(record["substitution"]);
 	const rawFormat = record["format"];
 	const format = typeof rawFormat === "string" ? rawFormat : "";
 	return {
 		name,
 		description: typeof record["description"] === "string" ? record["description"] : "",
 		hosts,
-		delivery,
 		placeholder,
-		...(substitution === undefined ? {} : { substitution }),
+		substitution,
 		...(format === "" ? {} : { format }),
 	};
 }
@@ -104,23 +97,13 @@ export function parseSecrets(raw: string | undefined): SecretInfo[] {
  */
 export function secretSection(secrets: readonly SecretInfo[]): string | undefined {
 	if (secrets.length === 0) return undefined;
-	const hasSubstitute = secrets.some((secret) => secret.delivery === "substitute");
 	const intro =
 		"Secrets are available to commands as environment variables. A name is not its value: never print a secret, and never ask the user to paste one into the conversation. Use the secret tool to list them or ask the user to set one; the user enters the value in a card.";
-	// The substitute rules only apply when there is a substitute secret; an environment-only
-	// workspace must not be told that commands hold placeholders or need HTTPS substitution.
-	const substitute = hasSubstitute
-		? " For a substitute secret, the variable named NAME holds a literal placeholder: use $NAME in a shell, or send the literal placeholder directly; the placeholder text is not itself a variable. The placeholder is only a suggestion: if a form rejects it, ask for a different literal with the secret tool. Send it over HTTPS: a plain HTTP request is not substituted everywhere. ${NAME} and {{NAME}} are not placeholders and pass through. A minimal image may not have curl; install one or use the project's HTTPS client."
-		: "";
+	const substitute =
+		" The variable named NAME holds a literal placeholder: use $NAME in a shell, or send the literal placeholder directly; the placeholder text is not itself a variable. The placeholder is only a suggestion: if a form rejects it, ask for a different literal with the secret tool. Send it over HTTPS: a plain HTTP request is not substituted everywhere. ${NAME} and {{NAME}} are not placeholders and pass through. A minimal image may not have curl; install one or use the project's HTTPS client.";
 	const lines = [`${intro}${substitute}`];
 	for (const secret of secrets) {
 		const description = secret.description.trim() === "" ? "" : `${secret.description.trim()} `;
-		if (secret.delivery === "environment") {
-			lines.push(
-				`- ${secret.name}: ${description}The sandbox environment holds the real value.`,
-			);
-			continue;
-		}
 		const locations = substitutionLabel(secret.substitution);
 		const substitution = locations === "" ? "" : ` It substitutes in ${locations}.`;
 		const format =

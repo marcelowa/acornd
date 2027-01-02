@@ -41,7 +41,6 @@ function engine(name: string, overrides: Partial<WorkspaceEngineInfo> = {}): Wor
 		isolated: true,
 		installed: true,
 		version: "",
-		substitutes: false,
 		problem: "",
 		...overrides,
 	};

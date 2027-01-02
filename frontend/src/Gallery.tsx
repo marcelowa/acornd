@@ -112,7 +112,7 @@ export function Gallery() {
 					<h3>Status</h3>
 					<div className="row">
 						<span className="hchip">
-							Hidden <b>2</b>
+							Archived <b>2</b>
 						</span>
 						<span
 							className="tag"

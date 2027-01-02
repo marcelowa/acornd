@@ -74,6 +74,7 @@ function makeCatalog() {
 
 function makeState() {
 	return {
+		admin: true,
 		workspace: {
 			name: "personal",
 			title: "Personal",
@@ -119,6 +120,13 @@ async function openSettings(page: Parameters<typeof openApp>[0], options: FakeGa
 	await openApp(page, "/?view=settings");
 	await expect(page.getByTestId("settings")).toBeVisible();
 }
+
+test("offers a non-admin no provider actions", async ({ page }) => {
+	await openSettings(page, { providerState: { ...makeState(), admin: false } });
+	await page.getByRole("button", { name: /Models & providers/ }).click();
+	await expect(page.locator(".pane-h")).toContainText("Models & providers");
+	await expect(page.locator(".settings-models-split")).toHaveCount(0);
+});
 
 test("lists unfiltered models, edits the allowlist, allows all and persists", async ({ page }) => {
 	await openSettings(page);

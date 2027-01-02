@@ -145,6 +145,7 @@ describe("the one-time card", () => {
 				request={request("a", {
 					name: "OTP",
 					description: "a code",
+					hosts: ["example.com"],
 					oneTime: true,
 				})}
 				onAnswer={onAnswer}

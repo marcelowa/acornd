@@ -740,10 +740,6 @@ func (b *Bwrap) SecretDelivery() sandbox.Delivery { return sandbox.DeliverySubst
 // substitutes, so the policy carries its address and its CA.
 func (b *Bwrap) SecretProxyInControl() bool { return true }
 
-// SecretEnvInWorker is false: the worker never receives a value, so nothing it spawns — a command,
-// a hook, a crash report — can inherit one.
-func (b *Bwrap) SecretEnvInWorker() bool { return false }
-
 // SecretsChanged needs no restart. The grants live in the proxy control started for this
 // workspace, and it swaps them under the running sandbox; a workspace with no proxy has no values
 // to change either.

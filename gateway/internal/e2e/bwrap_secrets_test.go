@@ -32,7 +32,6 @@ func TestABwrapWorkspaceSubstitutesASecretAtItsProxy(t *testing.T) {
 				"hosts":        []string{"httpbin.org"},
 				"substitution": map[string]bool{"headers": true, "query": true, "body": true},
 				"placeholder":  placeholder,
-				"allowEnv":     false,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),
@@ -146,7 +145,6 @@ func TestABwrapWorkspaceKeepsActivePlaceholderUntilRestart(t *testing.T) {
 				"hosts":        []string{"httpbin.org"},
 				"substitution": map[string]bool{"headers": true},
 				"placeholder":  oldPlaceholder,
-				"allowEnv":     false,
 				"rotatedAt":    time.Now().UTC().Format(time.RFC3339Nano),
 			}})
 		}),

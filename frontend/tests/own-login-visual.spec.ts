@@ -161,18 +161,27 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page).toHaveScreenshot(`own-login-people-empty-${theme}.png`);
 	});
 
-	test(`People credentialless marker, ${theme}`, async ({ page }) => {
+	test(`People list, ${theme}`, async ({ page }) => {
 		await openWideSettings(page, theme);
 		await page.getByRole("button", { name: /^People/ }).click();
-		await expect(page.getByTestId("person-credential-guest@example.com")).toBeVisible();
+		await expect(page.getByTestId("person-row-guest@example.com")).toBeVisible();
 		await settle(page);
 		await expect(page).toHaveScreenshot(`own-login-people-${theme}.png`);
+	});
+
+	test(`People details, ${theme}`, async ({ page }) => {
+		await openWideSettings(page, theme);
+		await page.getByRole("button", { name: /^People/ }).click();
+		await page.getByTestId("person-row-sofia@example.com").click();
+		await expect(page.getByTestId("person-detail")).toBeVisible();
+		await settle(page);
+		await expect(page).toHaveScreenshot(`own-login-person-${theme}.png`);
 	});
 
 	test(`Account with passkey card, ${theme}`, async ({ page }) => {
 		await openWideSettings(page, theme);
 		await page.getByRole("button", { name: "Account", exact: true }).click();
-		await expect(page.getByTestId("account-passkeys-table")).toBeVisible();
+		await expect(page.getByTestId("account-passkeys-list")).toBeVisible();
 		await expect(page.getByTestId("settings-session")).toContainText(
 			"Signed in as marcelo@waisman.dev.",
 		);
@@ -240,18 +249,27 @@ for (const theme of ["dark", "light"] as const) {
 		await expect(page).toHaveScreenshot(`own-login-compact-people-empty-${theme}.png`);
 	});
 
-	test(`compact People credentialless marker, ${theme}`, async ({ page }) => {
+	test(`compact People list, ${theme}`, async ({ page }) => {
 		await openCompactSettings(page, theme);
 		await page.getByTestId("settings-pane-people").click();
-		await expect(page.getByTestId("person-credential-guest@example.com")).toBeVisible();
+		await expect(page.getByTestId("person-row-guest@example.com")).toBeVisible();
 		await settle(page);
 		await expect(page).toHaveScreenshot(`own-login-compact-people-${theme}.png`);
+	});
+
+	test(`compact People details, ${theme}`, async ({ page }) => {
+		await openCompactSettings(page, theme);
+		await page.getByTestId("settings-pane-people").click();
+		await page.getByTestId("person-row-sofia@example.com").click();
+		await expect(page.getByTestId("person-detail")).toBeVisible();
+		await settle(page);
+		await expect(page).toHaveScreenshot(`own-login-compact-person-${theme}.png`);
 	});
 
 	test(`compact Account with passkey card, ${theme}`, async ({ page }) => {
 		await openCompactSettings(page, theme);
 		await page.getByTestId("settings-pane-account").click();
-		await expect(page.getByTestId("account-passkeys-table")).toBeVisible();
+		await expect(page.getByTestId("account-passkeys-list")).toBeVisible();
 		await expect(page.getByTestId("settings-session")).toContainText(
 			"Signed in as marcelo@waisman.dev.",
 		);

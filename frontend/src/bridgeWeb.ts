@@ -1889,17 +1889,6 @@ export function createWebBridge(clientName: WebSessionClient = "web"): AppBridge
 		async putSecret(workspace: string, scope: string, body: SecretWrite): Promise<unknown> {
 			return await requestPost(secretPath(workspace, scope), body);
 		},
-		async rotateSecret(
-			workspace: string,
-			scope: string,
-			name: string,
-			value: string,
-		): Promise<unknown> {
-			return await requestPost(
-				secretPath(workspace, scope, `/${encodeURIComponent(name)}/rotate`),
-				{ value },
-			);
-		},
 		async deleteSecret(workspace: string, scope: string, name: string): Promise<unknown> {
 			return await requestJson(secretPath(workspace, scope, `/${encodeURIComponent(name)}`), {
 				method: "DELETE",

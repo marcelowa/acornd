@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"text/tabwriter"
+	"time"
 
 	"github.com/marcelowa/acornd/gateway/internal/layout"
 	"github.com/marcelowa/acornd/gateway/internal/people"
@@ -84,7 +85,7 @@ func peopleList(argv []string) {
 		if name == "" {
 			name = "-"
 		}
-		seen := person.LastSeen
+		seen := seenText(person.LastSeen)
 		if seen == "" {
 			seen = "never"
 		}
@@ -93,6 +94,16 @@ func peopleList(argv []string) {
 	if err := rows.Flush(); err != nil {
 		logFatal(err)
 	}
+}
+
+// seenText shows a stored time in this machine's zone. A record from before times were kept holds
+// a date alone, which is shown as it is.
+func seenText(stored string) string {
+	at, err := time.Parse(time.RFC3339, stored)
+	if err != nil {
+		return stored
+	}
+	return stamp(at)
 }
 
 func peopleClaim(argv []string) {

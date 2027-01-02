@@ -12,7 +12,6 @@ export function transcriptSecrets(
 		jump: real.secretJump,
 		focusValue: input.pointer === "fine",
 		onJumped: real.clearSecretJump,
-		substitutes: real.substitutes,
 		admin: real.secretAdmin,
 		onAnswer: real.answerSecret,
 		onCancel: real.cancelSecret,

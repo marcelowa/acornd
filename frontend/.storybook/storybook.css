@@ -106,6 +106,11 @@ html[data-storybook-layout="compact"] body > .sb-preparing-story::before {
 	height: calc(var(--storybook-phone-height) * 0.86 - var(--keyboard-inset, 0px));
 }
 
+.storybook-phone-screen .compact .msheet.full {
+	height: 100%;
+	max-height: 100%;
+}
+
 .storybook-phone-screen .compact .composer-wrap .pop-pick,
 .storybook-phone-screen .compact .composer-wrap .pop-pick.combined {
 	max-height: calc(var(--storybook-phone-height) * 0.86 - var(--keyboard-inset, 0px));

@@ -51,7 +51,7 @@ func (c *Control) RemovalEffect(scope vault.Scope, name string) SecretEffect {
 	if err != nil {
 		return SecretEffect{}
 	}
-	projected := resolveEntries(desired, manager.SecretDelivery())
+	projected := resolveEntries(desired)
 	if projected.problem != "" {
 		return SecretEffect{}
 	}
@@ -61,12 +61,9 @@ func (c *Control) RemovalEffect(scope vault.Scope, name string) SecretEffect {
 // restartKindToDeliver is the restart this engine owes to move from the stored set to another.
 func (c *Control) restartKindToDeliver(manager *sandbox.Manager, desired []sandbox.Secret) string {
 	delivery := manager.SecretDelivery()
-	current := resolveEntries(c.currentVaultEntries(), delivery).delivered
+	current := resolveEntries(c.currentVaultEntries()).delivered
 	switch {
-	case delivery != sandbox.DeliverySubstitute:
-		if manager.SecretEnvInWorker() && envSecretsFingerprint(current) != envSecretsFingerprint(desired) {
-			return restartWorkerKind
-		}
+	case delivery == sandbox.DeliveryNone:
 	case manager.SecretProxyInControl():
 		return c.proxyRestartFor(desired)
 	case deliveryFingerprint(current) != deliveryFingerprint(desired):

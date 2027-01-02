@@ -57,21 +57,15 @@ export function formatList(answer: SecretListAnswer): string {
 		...secrets.map((secret) => {
 			const description = secret.description ? `: ${secret.description}` : "";
 			const status = secret.status ? ` — ${secret.status}` : "";
-			const delivery = secret.delivery ? ` (${secret.delivery})` : "";
 			const hosts = secret.hosts?.length ? ` for ${secret.hosts.join(", ")} over HTTPS` : "";
-			let substitution = "";
-			let placeholder = "";
-			let format = "";
-			if (secret.delivery === "substitute") {
-				const locations = substitutionLabel(secret.substitution);
-				substitution = locations === "" ? "" : `; substitutes in ${locations}`;
-				placeholder = secret.placeholder ? `; placeholder ${secret.placeholder}` : "";
-				format =
-					secret.format !== undefined && secret.format.trim() !== ""
-						? `; format hint "${secret.format.trim()}"`
-						: "";
-			}
-			return `- ${secret.name}${description}${status}${delivery}${hosts}${substitution}${placeholder}${format}`;
+			const locations = substitutionLabel(secret.substitution);
+			const substitution = locations === "" ? "" : `; substitutes in ${locations}`;
+			const placeholder = secret.placeholder ? `; placeholder ${secret.placeholder}` : "";
+			const format =
+				secret.format !== undefined && secret.format.trim() !== ""
+					? `; format hint "${secret.format.trim()}"`
+					: "";
+			return `- ${secret.name}${description}${status}${hosts}${substitution}${placeholder}${format}`;
 		}),
 	];
 	return lines.join("\n");

@@ -63,7 +63,6 @@ function parseEngine(raw: unknown): WorkspaceEngineInfo | undefined {
 		isolated: booleanOf(raw.isolated) ?? false,
 		installed: booleanOf(raw.installed) ?? false,
 		version: textOf(raw.version) ?? "",
-		substitutes: booleanOf(raw.substitutes) ?? false,
 		problem: textOf(raw.problem) ?? "",
 	};
 }
@@ -421,7 +420,6 @@ function parseSecret(raw: unknown): SecretMeta | undefined {
 		substitution,
 		placeholder: textOf(raw.placeholder),
 		format: textOf(raw.format),
-		allowEnv: booleanOf(raw.allowEnv) ?? false,
 		rotatedAt: textOf(raw.rotatedAt) ?? "",
 		overrides: booleanOf(raw.overrides) ?? false,
 		overridden: booleanOf(raw.overridden) ?? false,
@@ -459,6 +457,7 @@ export function parseSecretsAnswer(raw: unknown): SecretsAnswer {
 		global: parseSecretsList(record.global),
 		own: parseSecretsList(record.own),
 		effective: parseSecretsList(record.effective),
+		...(record.noSecrets === true ? { noSecrets: true } : {}),
 	};
 }
 

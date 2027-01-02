@@ -129,7 +129,7 @@ export const ConversationError: Story = {
 };
 
 export const HiddenFilterEmpty: Story = {
-	name: "Filter empty: No hidden sessions",
+	name: "Filter empty: No archived sessions",
 	parameters: { storybook: { fixture: "console-empty" } },
 	play: async ({ globals }) => {
 		await waitForTestId("empty-console");
@@ -137,7 +137,7 @@ export const HiddenFilterEmpty: Story = {
 			await clickTestId("compact-sessions");
 		}
 		await clickTestId("hidden-filter");
-		await waitForText("empty-hidden", "No hidden sessions");
+		await waitForText("empty-hidden", "No archived sessions");
 	},
 };
 

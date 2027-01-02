@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Person, SecretsAnswer, UpdateStatus } from "../bridge";
+import type { SecretsAnswer, UpdateStatus } from "../bridge";
 import {
 	normaliseSecretNameInput,
 	parseHostsInput,
-	personMayRun,
-	personModelsLabel,
-	personSeenLine,
-	personSummaryLine,
 	secretCount,
-	secretDeliveryTag,
 	secretLocations,
 	secretLocationsLabel,
 	secretScope,
@@ -18,33 +13,6 @@ import {
 } from "../settings/settingsData";
 
 describe("settings slice 8 helpers", () => {
-	it("labels personal models without turning an empty list into none", () => {
-		const admin: Person = {
-			email: "marcelo@waisman.dev",
-			role: "admin",
-			state: "active",
-			models: [],
-		};
-		const memberWithoutList: Person = {
-			email: "ana@example.com",
-			role: "member",
-			state: "invited",
-			models: [],
-		};
-		const narrowed: Person = {
-			email: "sofia@example.com",
-			role: "member",
-			state: "active",
-			models: ["anthropic/sonnet-4.5", "openai/gpt-5.2"],
-		};
-		expect(personModelsLabel(admin)).toBe("all models");
-		expect(personModelsLabel(memberWithoutList)).toBe("all models");
-		expect(personModelsLabel(narrowed)).toBe("anthropic/sonnet-4.5, openai/gpt-5.2");
-		expect(personModelsLabel({ ...admin, role: "member", models: undefined })).toBe(
-			"all models",
-		);
-	});
-
 	it("summarises active runs from the status document", () => {
 		const base: UpdateStatus = {
 			runsActive: true,
@@ -80,14 +48,12 @@ describe("settings slice 8 helpers", () => {
 					name: "A",
 					description: "",
 					scope: "global",
-					allowEnv: true,
 					rotatedAt: "",
 				},
 				{
 					name: "B",
 					description: "",
 					scope: "workspace",
-					allowEnv: true,
 					rotatedAt: "",
 				},
 			],
@@ -99,7 +65,6 @@ describe("settings slice 8 helpers", () => {
 				name: "A",
 				description: "",
 				scope: "install",
-				allowEnv: true,
 				rotatedAt: "",
 			}),
 		).toBe("global");
@@ -109,7 +74,6 @@ describe("settings slice 8 helpers", () => {
 				description: "",
 				scope: "",
 				source: "global",
-				allowEnv: true,
 				rotatedAt: "",
 			}),
 		).toBe("global");
@@ -117,33 +81,6 @@ describe("settings slice 8 helpers", () => {
 });
 
 describe("people and secret form helpers", () => {
-	it("describes what a person may run and when they were last here", () => {
-		const admin: Person = {
-			email: "owner@example.com",
-			role: "admin",
-			state: "active",
-			models: [],
-			created: "2026-11-01",
-			last_seen: "2026-12-17",
-		};
-		expect(personMayRun(admin)).toBe("runs every model: the install is theirs");
-		expect(personMayRun({ ...admin, role: "member" })).toBe("may run every model");
-		expect(personMayRun({ ...admin, role: "member", models: ["a/one"] })).toBe(
-			"may run 1 model: a/one",
-		);
-		expect(personMayRun({ ...admin, role: "member", models: ["a/one", "b/two"] })).toBe(
-			"may run 2 models",
-		);
-		expect(personSeenLine(admin)).toBe("last seen 2026-12-17");
-		expect(personSeenLine({ ...admin, last_seen: "", state: "invited" })).toBe(
-			"has not signed in yet",
-		);
-		expect(personSeenLine({ ...admin, last_seen: "", state: "active" })).toBe("");
-		expect(personSummaryLine(admin)).toBe(
-			"runs every model: the install is theirs · last seen 2026-12-17 · created 2026-11-01",
-		);
-	});
-
 	it("uppercases and validates secret names, hosts and substitution locations", () => {
 		expect(validSecretName("GITHUB_TOKEN")).toBe(true);
 		expect(validSecretName("github_token")).toBe(false);
@@ -163,20 +100,10 @@ describe("people and secret form helpers", () => {
 		expect(secretLocations(undefined)).toEqual([]);
 	});
 
-	it("labels delivery and locations from the engine capability", () => {
-		expect(secretDeliveryTag(true)).toBe("substitute");
-		expect(secretDeliveryTag(false)).toBe("env");
-		const secret = {
-			substitution: { headers: true, query: false, body: true },
-		};
-		expect(secretLocationsLabel(secret, true)).toBe("headers, body");
-		expect(secretLocationsLabel(secret, false)).toBe("env");
+	it("lists the locations a value is substituted in", () => {
 		expect(
-			secretLocationsLabel(
-				{ substitution: { headers: false, query: false, body: false } },
-				true,
-			),
-		).toBe("—");
-		expect(secretLocationsLabel({ substitution: undefined }, true)).toBe("—");
+			secretLocationsLabel({ substitution: { headers: true, query: false, body: true } }),
+		).toBe("headers, body");
+		expect(secretLocationsLabel({ substitution: undefined })).toBe("—");
 	});
 });

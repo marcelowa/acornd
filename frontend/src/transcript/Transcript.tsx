@@ -676,7 +676,6 @@ export function Transcript({
 									<SecretCard
 										key={`secret-${row.request.requestId}`}
 										request={row.request}
-										substitutes={secrets.substitutes}
 										admin={secrets.admin}
 										onAnswer={secrets.onAnswer}
 										onCancel={secrets.onCancel}

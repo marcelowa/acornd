@@ -3,19 +3,17 @@ import { parseSecrets, secretSection } from "../src/secrets.ts";
 import { answerText, formatList } from "../src/secret-tool.ts";
 
 describe("the secrets control sends", () => {
-	test("a JSON array of names, descriptions, hosts, delivery, locations, placeholder and format", () => {
+	test("a JSON array of names, descriptions, hosts, locations, placeholder and format", () => {
 		const secrets = parseSecrets(
 			JSON.stringify([
 				{
 					name: "GITHUB_TOKEN",
 					description: "read-only token",
 					hosts: ["api.github.com"],
-					delivery: "substitute",
 					substitution: { headers: true, query: false, body: true },
 					placeholder: "123456789",
 					format: "9-digit ID number",
 				},
-				{ name: "DB_PASSWORD", description: "", hosts: [], delivery: "environment" },
 			]),
 		);
 		expect(secrets).toEqual([
@@ -23,17 +21,9 @@ describe("the secrets control sends", () => {
 				name: "GITHUB_TOKEN",
 				description: "read-only token",
 				hosts: ["api.github.com"],
-				delivery: "substitute",
 				placeholder: "123456789",
 				substitution: { headers: true, query: false, body: true },
 				format: "9-digit ID number",
-			},
-			{
-				name: "DB_PASSWORD",
-				description: "",
-				hosts: [],
-				delivery: "environment",
-				placeholder: "",
 			},
 		]);
 	});
@@ -46,16 +36,15 @@ describe("the secrets control sends", () => {
 		expect(parseSecrets(`[{"description":"no name"}]`)).toEqual([]);
 	});
 
-	test("only the fields it understands, with safe delivery and substitution defaults", () => {
+	test("only the fields it understands, with safe substitution defaults", () => {
 		const secrets = parseSecrets(
-			JSON.stringify([{ name: "TOKEN", hosts: ["api.example.com", 3], delivery: "other" }]),
+			JSON.stringify([{ name: "TOKEN", hosts: ["api.example.com", 3] }]),
 		);
 		expect(secrets).toEqual([
 			{
 				name: "TOKEN",
 				description: "",
 				hosts: ["api.example.com"],
-				delivery: "substitute",
 				placeholder: "$ACORND_TOKEN",
 				substitution: { headers: true, query: false, body: false },
 			},
@@ -65,15 +54,8 @@ describe("the secrets control sends", () => {
 	test("partial substitution defaults headers on and a missing placeholder to $ACORND_<NAME>", () => {
 		const secrets = parseSecrets(
 			JSON.stringify([
-				{ name: "FORM_ID", delivery: "substitute", substitution: { body: true } },
-				{ name: "EMPTY", delivery: "substitute", placeholder: "", substitution: null },
-				{
-					name: "ENV_ONLY",
-					delivery: "environment",
-					placeholder: "ignored",
-					substitution: { headers: true, query: true, body: true },
-					format: "not shown",
-				},
+				{ name: "FORM_ID", substitution: { body: true } },
+				{ name: "EMPTY", placeholder: "", substitution: null },
 			]),
 		);
 		expect(secrets).toEqual([
@@ -81,7 +63,6 @@ describe("the secrets control sends", () => {
 				name: "FORM_ID",
 				description: "",
 				hosts: [],
-				delivery: "substitute",
 				placeholder: "$ACORND_FORM_ID",
 				substitution: { headers: true, query: false, body: true },
 			},
@@ -89,17 +70,8 @@ describe("the secrets control sends", () => {
 				name: "EMPTY",
 				description: "",
 				hosts: [],
-				delivery: "substitute",
 				placeholder: "$ACORND_EMPTY",
 				substitution: { headers: true, query: false, body: false },
-			},
-			{
-				name: "ENV_ONLY",
-				description: "",
-				hosts: [],
-				delivery: "environment",
-				placeholder: "",
-				format: "not shown",
 			},
 		]);
 	});
@@ -116,17 +88,9 @@ describe("the prompt section", () => {
 				name: "GITHUB_TOKEN",
 				description: "read-only token",
 				hosts: ["api.github.com", "github.com"],
-				delivery: "substitute",
 				placeholder: "123456789",
 				substitution: { headers: true, query: true, body: false },
 				format: "9-digit ID number",
-			},
-			{
-				name: "DB_PASSWORD",
-				description: "the project database",
-				hosts: [],
-				delivery: "environment",
-				placeholder: "",
 			},
 		]);
 		expect(section).toContain("never print a secret");
@@ -139,9 +103,6 @@ describe("the prompt section", () => {
 		expect(section).toContain("The placeholder is only a suggestion");
 		expect(section).toContain("ask for a different literal with the secret tool");
 		expect(section).not.toContain("$ACORND_NAME");
-		expect(section).toContain(
-			"DB_PASSWORD: the project database The sandbox environment holds the real value.",
-		);
 	});
 
 	test("uses each substitute secret's own placeholder and locations", () => {
@@ -150,7 +111,6 @@ describe("the prompt section", () => {
 				name: "FORM_ID",
 				description: "customer id",
 				hosts: ["forms.example.com"],
-				delivery: "substitute",
 				placeholder: "123456789",
 				substitution: { headers: false, query: true, body: false },
 			},
@@ -158,7 +118,6 @@ describe("the prompt section", () => {
 				name: "CARD_NUMBER",
 				description: "",
 				hosts: ["pay.example.com"],
-				delivery: "substitute",
 				placeholder: "4111111111111111",
 				substitution: { headers: true, query: false, body: true },
 			},
@@ -169,63 +128,26 @@ describe("the prompt section", () => {
 		expect(section).toContain("It substitutes in headers, body.");
 		expect(section).not.toContain("$ACORND_");
 	});
-
-	test("an environment-only workspace is never told about substitution", () => {
-		const section = secretSection([
-			{
-				name: "DB_PASSWORD",
-				description: "the project database",
-				hosts: [],
-				delivery: "environment",
-				placeholder: "",
-				substitution: { headers: true, query: false, body: false },
-				format: "a password",
-			},
-		]);
-		expect(section).toContain(
-			"DB_PASSWORD: the project database The sandbox environment holds the real value.",
-		);
-		expect(section).not.toContain("substitut");
-		expect(section).not.toContain("placeholder");
-		expect(section).not.toContain("headers");
-		expect(section).not.toContain("a password");
-		expect(section).not.toContain("HTTPS");
-	});
 });
 
 describe("the list answer", () => {
-	test("shows locations, placeholder and format for substitute secrets only", () => {
+	test("shows locations, placeholder and format for each secret", () => {
 		const list = formatList({
 			secrets: [
 				{
 					name: "GITHUB_PAT",
 					description: "the release token",
 					hosts: ["api.github.com"],
-					delivery: "substitute",
 					status: "delivered",
 					substitution: { headers: true, query: true, body: false },
 					placeholder: "123456789",
 					format: "9-digit ID number",
 				},
-				{
-					name: "DB_PASSWORD",
-					description: "the database",
-					hosts: [],
-					delivery: "environment",
-					substitution: { headers: true, query: true, body: true },
-					placeholder: "$ACORND_DB_PASSWORD",
-					format: "a password",
-				},
 			],
 		});
 		expect(list).toContain(
-			'- GITHUB_PAT: the release token — delivered (substitute) for api.github.com over HTTPS; substitutes in headers, query; placeholder 123456789; format hint "9-digit ID number"',
+			'- GITHUB_PAT: the release token — delivered for api.github.com over HTTPS; substitutes in headers, query; placeholder 123456789; format hint "9-digit ID number"',
 		);
-		expect(list).not.toContain("the env holds");
-		expect(list).toContain("- DB_PASSWORD: the database (environment)");
-		expect(list).not.toContain("DB_PASSWORD; substitutes");
-		expect(list).not.toContain("$ACORND_DB_PASSWORD");
-		expect(list).not.toContain("a password");
 	});
 });
 
@@ -302,7 +224,7 @@ describe("the request answer text", () => {
 		}
 	});
 
-	test("omits substitution wording for an environment engine", () => {
+	test("omits substitution wording when the answer carries no locations", () => {
 		expect(answerText({ cancelled: false, scope: "workspace" }, "TOKEN")).toBe(
 			"Saved to this workspace.",
 		);

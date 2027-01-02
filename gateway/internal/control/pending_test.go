@@ -185,7 +185,7 @@ func TestHiddenAndSubagentSecretRequestsAreRefusedWithoutCard(t *testing.T) {
 		info       protocol.ConversationInfo
 		wantReason string
 	}{
-		{"hidden", protocol.ConversationInfo{ID: "7", Hidden: true}, "hidden"},
+		{"hidden", protocol.ConversationInfo{ID: "7", Hidden: true}, "archived"},
 		{"subagent", protocol.ConversationInfo{ID: "7", Parent: "1"}, "subagent"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -79,7 +79,7 @@ func TestASubstituteEngineGetsAProxyForItsSecrets(t *testing.T) {
 	}
 }
 
-// An environment engine substitutes nothing and a workspace with its network off has no way to
+// An engine with no secrets substitutes nothing and a workspace with its network off has no way to
 // reach a listener, so neither gets one. A workspace with no secrets does: issue #211.
 func TestAProxyIsOnlyStartedWhenThereIsSomethingToSubstitute(t *testing.T) {
 	t.Parallel()
@@ -91,7 +91,7 @@ func TestAProxyIsOnlyStartedWhenThereIsSomethingToSubstitute(t *testing.T) {
 		delivery sandbox.Delivery
 		secrets  []sandbox.Secret
 	}{
-		{"an environment engine", sandbox.DeliveryEnvironment, delivered},
+		{"an engine with no secrets", sandbox.DeliveryNone, delivered},
 	} {
 		proxy, err := control.startSecretsProxy(one.delivery, one.secrets)
 		if err != nil {
@@ -197,7 +197,7 @@ func TestAFirstProxyAndANewNameNeedARestartButARotationDoesNot(t *testing.T) {
 				Name: name, Value: "v", Hosts: []string{"api.example.com"}, Headers: true,
 			})
 			out.state = append(out.state, SandboxSecret{
-				Name: name, Status: "delivered", Delivery: "substitute",
+				Name: name, Status: "delivered",
 			})
 		}
 		return out

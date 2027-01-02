@@ -212,7 +212,6 @@ export type FakeSlice8Method =
 	| "reloadAgents"
 	| "listSecrets"
 	| "putSecret"
-	| "rotateSecret"
 	| "deleteSecret"
 	| "listPeople"
 	| "addPerson"
@@ -433,7 +432,6 @@ export const defaultSlice8Engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: true,
 		version: "0.11.0",
-		substitutes: true,
 		problem: "",
 	},
 	{
@@ -442,7 +440,6 @@ export const defaultSlice8Engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: true,
 		version: "0.5.0",
-		substitutes: true,
 		problem: "",
 	},
 	{
@@ -451,7 +448,6 @@ export const defaultSlice8Engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: false,
 		version: "",
-		substitutes: true,
 		problem: "needs /dev/kvm",
 	},
 ];
@@ -716,7 +712,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_GITHUB_TOKEN",
 			format: "ghp_ prefix",
-			allowEnv: true,
 			rotatedAt: "2026-12-10T09:00:00Z",
 			overrides: false,
 			overridden: false,
@@ -729,7 +724,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_OPENAI_API_KEY",
 			format: "sk- prefix",
-			allowEnv: false,
 			rotatedAt: "2026-12-08T11:30:00Z",
 			overrides: false,
 			overridden: false,
@@ -744,7 +738,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			hosts: ["registry.npmjs.org"],
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_NPM_TOKEN",
-			allowEnv: false,
 			rotatedAt: "2026-12-12T15:45:00Z",
 			overrides: false,
 			overridden: false,
@@ -759,7 +752,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_GITHUB_TOKEN",
 			format: "ghp_ prefix",
-			allowEnv: true,
 			rotatedAt: "2026-12-10T09:00:00Z",
 			overrides: false,
 			overridden: false,
@@ -773,7 +765,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			hosts: ["registry.npmjs.org"],
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_NPM_TOKEN",
-			allowEnv: false,
 			rotatedAt: "2026-12-12T15:45:00Z",
 			overrides: false,
 			overridden: false,
@@ -787,7 +778,6 @@ export const defaultSlice8Secrets: SecretsAnswer = {
 			substitution: { headers: true, query: false, body: false },
 			placeholder: "$MSB_OPENAI_API_KEY",
 			format: "sk- prefix",
-			allowEnv: false,
 			rotatedAt: "2026-12-08T11:30:00Z",
 			overrides: false,
 			overridden: false,
@@ -970,6 +960,7 @@ function resolveSlice8Config(provided: FakeSlice8Config | undefined): FakeSlice8
 		global: secretsIncoming.global ?? secretsBase.global ?? [],
 		own: secretsIncoming.own ?? secretsBase.own ?? [],
 		effective: secretsIncoming.effective ?? secretsBase.effective ?? [],
+		...(secretsIncoming.noSecrets === true ? { noSecrets: true } : {}),
 	};
 	return {
 		workspacesDir: incoming.workspacesDir ?? base.workspacesDir,
@@ -1206,6 +1197,7 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 		global: clone(s8Config.secrets?.global ?? []),
 		own: clone(s8Config.secrets?.own ?? []),
 		effective: clone(s8Config.secrets?.effective ?? []),
+		...(s8Config.secrets?.noSecrets === true ? { noSecrets: true } : {}),
 	};
 	let s8People: Person[] = Array.isArray(s8Config.people)
 		? clone(s8Config.people)
@@ -3806,11 +3798,11 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 					substitution,
 					placeholder,
 					...(format === "" ? {} : { format }),
-					allowEnv:
-						typeof input.allowEnv === "boolean"
-							? input.allowEnv
-							: (existing?.allowEnv ?? true),
-					rotatedAt: s8NowIso(),
+					// Like the vault: saving without a new value is not a rotation.
+					rotatedAt:
+						s8Text(input.value) === "" && existing !== undefined
+							? existing.rotatedAt
+							: s8NowIso(),
 					overrides: false,
 					overridden: false,
 					source: undefined,
@@ -3823,21 +3815,6 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 				}
 				s8RebuildSecrets();
 			}
-			return s8SecretsAnswer();
-		},
-		async rotateSecret(
-			workspace: string,
-			scope: string,
-			name: string,
-			value: string,
-		): Promise<unknown> {
-			record("rotate_secret", { workspace, scope, name, value });
-			await s8Prepare("rotateSecret");
-			const list =
-				scope === "global" || scope === "install" ? s8Secrets.global : s8Secrets.own;
-			const target = list.find((secret) => secret.name === name);
-			if (target !== undefined) target.rotatedAt = s8NowIso();
-			s8RebuildSecrets();
 			return s8SecretsAnswer();
 		},
 		async deleteSecret(workspace: string, scope: string, name: string): Promise<unknown> {

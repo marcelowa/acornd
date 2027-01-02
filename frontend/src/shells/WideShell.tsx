@@ -8,7 +8,7 @@ import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { Palette } from "../palette/Palette";
 import { Transcript } from "../transcript/Transcript";
-import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
+import { formatConversationAge, groupConversations } from "../gatewayData";
 import { gatewayStateLabel, retryGateway, switchGateway } from "../gateways";
 import type { NavigationHost } from "../routes";
 import { ReleaseMark } from "../components/ReleaseMark";
@@ -298,11 +298,11 @@ export function WideShell({
 										onClick={() => setShowHidden((value) => !value)}
 										data-testid="hidden-filter"
 									>
-										Hidden <b>{hiddenCount}</b>
+										Archived <b>{hiddenCount}</b>
 									</button>
 								) : (
 									<div className="hchip">
-										Hidden <b>{hiddenCount}</b>
+										Archived <b>{hiddenCount}</b>
 									</div>
 								)}
 							</div>
@@ -345,11 +345,11 @@ export function WideShell({
 							) : realMode ? (
 								showHidden ? (
 									<>
-										<div className="grp">Hidden</div>
+										<div className="grp">Archived</div>
 										{real.conversations.filter((item) => item.hidden).length ===
 										0 ? (
 											<div className="empty-pane" data-testid="empty-hidden">
-												No hidden sessions
+												No archived sessions
 											</div>
 										) : (
 											real.conversations
@@ -392,7 +392,7 @@ export function WideShell({
 															}
 															data-testid={`restore-${conversation.id}`}
 														>
-															restore
+															unarchive
 														</button>
 													</div>
 												))
@@ -554,11 +554,6 @@ export function WideShell({
 																						conversation.id
 																					}
 																				/>
-																			</span>
-																			<span>
-																				{formatConversationCost(
-																					conversation.cost,
-																				)}
 																			</span>
 																		</span>
 																	</button>
@@ -1302,7 +1297,7 @@ export function WideShell({
 								})
 							}
 						>
-							<span>Hide</span>
+							<span>Archive</span>
 						</button>
 						{menuConversation.running ? (
 							<>

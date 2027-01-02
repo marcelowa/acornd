@@ -95,10 +95,10 @@ export const COMMAND_META: Record<CommandId, CommandMeta> = {
 	"session.rename": { label: "Rename", section: "Actions", palette: false },
 	"session.rename.commit": { label: "Save title", section: "Actions", palette: false },
 	"session.hide": {
-		label: "Hide",
+		label: "Archive",
 		section: "Actions",
 		palette: true,
-		paletteLabel: "Hide session",
+		paletteLabel: "Archive session",
 		paletteKey: "action-hide",
 		paletteIcon: "⌘",
 	},

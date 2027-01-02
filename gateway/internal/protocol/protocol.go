@@ -165,12 +165,10 @@ type SecretInfo struct {
 	Description string   `json:"description,omitempty"`
 	Scope       string   `json:"scope,omitempty"`
 	Hosts       []string `json:"hosts,omitempty"`
-	Delivery    string   `json:"delivery,omitempty"`
 	Status      string   `json:"status,omitempty"`
-	// Substitution is present for substitute delivery and omitted on an environment engine.
+	// Substitution is where the placeholder is swapped for the value.
 	Substitution *Substitution `json:"substitution,omitempty"`
-	// Placeholder is the effective literal for a substitute engine. The value is never here.
-	// Empty for an environment engine, where the variable is the value.
+	// Placeholder is the effective literal the guest holds. The value is never here.
 	Placeholder string `json:"placeholder,omitempty"`
 	Format      string `json:"format,omitempty"`
 }
