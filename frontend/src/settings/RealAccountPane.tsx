@@ -245,8 +245,10 @@ export function RealAccountPane() {
 						<div className="card" data-testid="account-passkeys">
 							<h3 className="card-h">Passkeys</h3>
 							<div className="dim">
-								Sign in without a password on this device. Passkeys work only on the
-								address where they were registered.
+								Sign in without a password on this device.
+								{mocks.PasskeyList !== undefined
+									? null
+									: " Passkeys work only on the address where they were registered."}
 							</div>
 							{passkeyError !== null ? (
 								<div
