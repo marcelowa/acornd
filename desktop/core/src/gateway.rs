@@ -835,19 +835,6 @@ impl Client {
         self.post_json(&path, body)
     }
 
-    /// Change only the value of an existing secret.
-    pub fn rotate_secret(
-        &self,
-        workspace: &str,
-        scope: &str,
-        name: &str,
-        value: &str,
-    ) -> Result<Value, GatewayError> {
-        let suffix = format!("/{}/rotate", encode_component(name));
-        let path = secret_path(workspace, scope, &suffix)?;
-        self.post_json(&path, json!({"value": value}))
-    }
-
     /// Delete one secret at the requested scope.
     pub fn delete_secret(
         &self,

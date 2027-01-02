@@ -1612,20 +1612,6 @@ impl GatewayService {
             .map_err(|error| error.to_string())
     }
 
-    /// Change only the value of an existing secret.
-    pub fn rotate_secret(
-        &self,
-        workspace: &str,
-        scope: &str,
-        name: &str,
-        value: &str,
-    ) -> Result<Value, String> {
-        let client = self.active_client()?;
-        client
-            .rotate_secret(workspace, scope, name, value)
-            .map_err(|error| error.to_string())
-    }
-
     /// Delete one secret at the requested scope.
     pub fn delete_secret(&self, workspace: &str, scope: &str, name: &str) -> Result<Value, String> {
         let client = self.active_client()?;

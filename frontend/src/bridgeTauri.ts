@@ -1272,19 +1272,6 @@ export function createTauriBridge(): AppBridge {
 		async putSecret(workspace: string, scope: string, body: SecretWrite): Promise<unknown> {
 			return await tauriInvoke<unknown>("put_secret", { workspace, scope, body });
 		},
-		async rotateSecret(
-			workspace: string,
-			scope: string,
-			name: string,
-			value: string,
-		): Promise<unknown> {
-			return await tauriInvoke<unknown>("rotate_secret", {
-				workspace,
-				scope,
-				name,
-				value,
-			});
-		},
 		async deleteSecret(workspace: string, scope: string, name: string): Promise<unknown> {
 			return await tauriInvoke<unknown>("delete_secret", { workspace, scope, name });
 		},

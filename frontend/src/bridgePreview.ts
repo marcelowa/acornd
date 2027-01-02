@@ -1967,20 +1967,6 @@ export function createPreviewBridge(options: PreviewBridgeOptions = {}): Preview
 			rebuildSecrets();
 			return previewClone(secrets);
 		},
-		async rotateSecret(
-			workspace: string,
-			scope: string,
-			name: string,
-			value: string,
-		): Promise<unknown> {
-			void workspace;
-			void value;
-			const list = secretListFor(scope, workspace);
-			const target = list.find((secret) => secret.name === name);
-			if (target !== undefined) target.rotatedAt = nowIso();
-			rebuildSecrets();
-			return previewClone(secrets);
-		},
 		async deleteSecret(workspace: string, scope: string, name: string): Promise<unknown> {
 			void workspace;
 			if (scope === "global" || scope === "install") {

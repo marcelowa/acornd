@@ -1222,18 +1222,6 @@ fn put_secret(
     state.shell.put_secret(&workspace, &scope, body)
 }
 
-/// Change only the value of an existing secret.
-#[tauri::command(async)]
-fn rotate_secret(
-    state: State<'_, AppState>,
-    workspace: String,
-    scope: String,
-    name: String,
-    value: String,
-) -> Result<Value, String> {
-    state.shell.rotate_secret(&workspace, &scope, &name, &value)
-}
-
 /// Delete one secret at the requested scope.
 #[tauri::command(async)]
 fn delete_secret(
@@ -1951,7 +1939,6 @@ pub fn run() {
             reload_agents,
             list_secrets,
             put_secret,
-            rotate_secret,
             delete_secret,
             list_people,
             add_person,

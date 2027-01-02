@@ -239,18 +239,6 @@ fn slice8_settings_agents_secrets_people_and_update_commands_wrap_the_active_cli
     );
     assert_eq!(
         service
-            .rotate_secret("team room", "global", "api/token@prod", "v1")
-            .expect("rotate global secret"),
-        json!({"path": "/api/secrets/api%2Ftoken%40prod/rotate"})
-    );
-    assert_eq!(
-        service
-            .rotate_secret("team room", "workspace", "api/token@prod", "v2")
-            .expect("rotate workspace secret"),
-        json!({"path": "/api/workspaces/team%20room/secrets/api%2Ftoken%40prod/rotate"})
-    );
-    assert_eq!(
-        service
             .delete_secret("team room", "global", "api/token@prod")
             .expect("delete global secret"),
         json!({"path": "/api/secrets/api%2Ftoken%40prod"})
@@ -337,7 +325,7 @@ fn slice8_settings_agents_secrets_people_and_update_commands_wrap_the_active_cli
     );
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 29);
+    assert_eq!(requests.len(), 27);
     for request in &requests[1..] {
         assert_eq!(
             request.header("cookie").as_deref(),
@@ -372,16 +360,6 @@ fn slice8_settings_agents_secrets_people_and_update_commands_wrap_the_active_cli
             "POST",
             "/api/workspaces/team%20room/secrets",
             Some(workspace_body),
-        ),
-        (
-            "POST",
-            "/api/secrets/api%2Ftoken%40prod/rotate",
-            Some(json!({"value": "v1"})),
-        ),
-        (
-            "POST",
-            "/api/workspaces/team%20room/secrets/api%2Ftoken%40prod/rotate",
-            Some(json!({"value": "v2"})),
         ),
         ("DELETE", "/api/secrets/api%2Ftoken%40prod", None),
         (
@@ -570,9 +548,6 @@ fn slice8_commands_require_a_connection() {
             .put_secret("personal", "global", json!({}))
             .map(|_| ()),
         service
-            .rotate_secret("personal", "workspace", "name", "value")
-            .map(|_| ()),
-        service
             .delete_secret("personal", "global", "name")
             .map(|_| ()),
         service.list_people().map(|_| ()),
@@ -595,7 +570,7 @@ fn slice8_commands_require_a_connection() {
         service.rollback_update().map(|_| ()),
         service.set_update_settings(None, None).map(|_| ()),
     ];
-    assert_eq!(results.len(), 35);
+    assert_eq!(results.len(), 34);
     for result in results {
         assert_eq!(result, Err(NOT_CONNECTED.to_string()));
     }
@@ -612,7 +587,6 @@ fn slice8_secret_commands_reject_invalid_scope_before_a_request() {
     let service = connect_service(&gateway);
     let results = [
         service.put_secret("team room", "everywhere", json!({"name": "x"})),
-        service.rotate_secret("team room", "everywhere", "x", "value"),
         service.delete_secret("team room", "everywhere", "x"),
     ];
     for result in results {
@@ -754,9 +728,6 @@ fn slice8_commands_preserve_the_gateway_sentence() {
             .put_secret("personal", "global", json!({}))
             .map(|_| ()),
         service
-            .rotate_secret("personal", "workspace", "name", "value")
-            .map(|_| ()),
-        service
             .delete_secret("personal", "global", "name")
             .map(|_| ()),
         service.list_people().map(|_| ()),
@@ -779,13 +750,13 @@ fn slice8_commands_preserve_the_gateway_sentence() {
         service.rollback_update().map(|_| ()),
         service.set_update_settings(None, None).map(|_| ()),
     ];
-    assert_eq!(results.len(), 32);
+    assert_eq!(results.len(), 31);
     for result in results {
         assert_eq!(result, Err(sentence.to_string()));
     }
 
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 35);
+    assert_eq!(requests.len(), 34);
     for request in &requests[3..] {
         assert_eq!(
             request.header("cookie").as_deref(),

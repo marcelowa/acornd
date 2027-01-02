@@ -860,7 +860,6 @@ export interface AppBridge {
 	reloadAgents(workspace: string): Promise<DefaultsState>;
 	listSecrets(workspace: string): Promise<SecretsAnswer>;
 	putSecret(workspace: string, scope: string, body: SecretWrite): Promise<unknown>;
-	rotateSecret(workspace: string, scope: string, name: string, value: string): Promise<unknown>;
 	deleteSecret(workspace: string, scope: string, name: string): Promise<unknown>;
 	listPeople(): Promise<PeopleAnswer>;
 	addPerson(body: unknown): Promise<PersonLinkAnswer>;

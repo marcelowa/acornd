@@ -212,7 +212,6 @@ export type FakeSlice8Method =
 	| "reloadAgents"
 	| "listSecrets"
 	| "putSecret"
-	| "rotateSecret"
 	| "deleteSecret"
 	| "listPeople"
 	| "addPerson"
@@ -3816,21 +3815,6 @@ export function initFakeGateway(config: FakeGatewayConfig): () => void {
 				}
 				s8RebuildSecrets();
 			}
-			return s8SecretsAnswer();
-		},
-		async rotateSecret(
-			workspace: string,
-			scope: string,
-			name: string,
-			value: string,
-		): Promise<unknown> {
-			record("rotate_secret", { workspace, scope, name, value });
-			await s8Prepare("rotateSecret");
-			const list =
-				scope === "global" || scope === "install" ? s8Secrets.global : s8Secrets.own;
-			const target = list.find((secret) => secret.name === name);
-			if (target !== undefined) target.rotatedAt = s8NowIso();
-			s8RebuildSecrets();
 			return s8SecretsAnswer();
 		},
 		async deleteSecret(workspace: string, scope: string, name: string): Promise<unknown> {

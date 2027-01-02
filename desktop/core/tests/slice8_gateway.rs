@@ -287,12 +287,6 @@ fn secret_routes_send_scopes_encoded_names_bodies_and_auth() {
         ("POST", "/api/workspaces/team%20room/secrets") => {
             Reply::json("200 OK", r#"{"secret":{"scope":"workspace"}}"#)
         }
-        ("POST", "/api/secrets/api%2Ftoken%40prod/rotate") => {
-            Reply::json("200 OK", r#"{"secret":{"rotated":"global"}}"#)
-        }
-        ("POST", "/api/workspaces/team%20room/secrets/api%2Ftoken%40prod/rotate") => {
-            Reply::json("200 OK", r#"{"secret":{"rotated":"workspace"}}"#)
-        }
         ("DELETE", "/api/secrets/api%2Ftoken%40prod") => {
             Reply::json("200 OK", r#"{"deleted":"api/token@prod","scope":"global"}"#)
         }
@@ -341,18 +335,6 @@ fn secret_routes_send_scopes_encoded_names_bodies_and_auth() {
     );
     assert_eq!(
         client
-            .rotate_secret("team room", "global", "api/token@prod", "new-global")
-            .expect("rotate global secret"),
-        json!({"secret": {"rotated": "global"}})
-    );
-    assert_eq!(
-        client
-            .rotate_secret("team room", "workspace", "api/token@prod", "new-workspace")
-            .expect("rotate workspace secret"),
-        json!({"secret": {"rotated": "workspace"}})
-    );
-    assert_eq!(
-        client
             .delete_secret("team room", "global", "api/token@prod")
             .expect("delete global secret"),
         json!({"deleted": "api/token@prod", "scope": "global"})
@@ -372,16 +354,6 @@ fn secret_routes_send_scopes_encoded_names_bodies_and_auth() {
             "POST",
             "/api/workspaces/team%20room/secrets",
             Some(workspace_body),
-        ),
-        (
-            "POST",
-            "/api/secrets/api%2Ftoken%40prod/rotate",
-            Some(json!({"value": "new-global"})),
-        ),
-        (
-            "POST",
-            "/api/workspaces/team%20room/secrets/api%2Ftoken%40prod/rotate",
-            Some(json!({"value": "new-workspace"})),
         ),
         ("DELETE", "/api/secrets/api%2Ftoken%40prod", None),
         (
@@ -418,7 +390,6 @@ fn secret_scope_refuses_invalid_scope_before_a_request() {
     let client = Client::with_cookie(&gateway.address, TOKEN);
     let results = [
         client.put_secret("team room", "everywhere", json!({"name": "x"})),
-        client.rotate_secret("team room", "everywhere", "x", "value"),
         client.delete_secret("team room", "everywhere", "x"),
     ];
     for result in results {
@@ -966,9 +937,6 @@ fn slice8_routes_preserve_gateway_status_and_sentence_for_every_method() {
             .put_secret("personal", "global", json!({}))
             .map(|_| ()),
         client
-            .rotate_secret("personal", "workspace", "name", "value")
-            .map(|_| ()),
-        client
             .delete_secret("personal", "global", "name")
             .map(|_| ()),
         client.list_people().map(|_| ()),
@@ -988,12 +956,12 @@ fn slice8_routes_preserve_gateway_status_and_sentence_for_every_method() {
         client.rollback_update().map(|_| ()),
         client.set_update_settings(None, None).map(|_| ()),
     ];
-    assert_eq!(results.len(), 29);
+    assert_eq!(results.len(), 28);
     for result in results {
         assert_http_error(result, 409, sentence);
     }
     let requests = gateway.requests();
-    assert_eq!(requests.len(), 29);
+    assert_eq!(requests.len(), 28);
     for request in &requests {
         assert_eq!(
             request.header("cookie").as_deref(),

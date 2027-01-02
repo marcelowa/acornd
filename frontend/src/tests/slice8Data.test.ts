@@ -570,7 +570,6 @@ describe("preview slice 8 bridge", () => {
 		});
 		const afterPut = await bridge.listSecrets("acornd");
 		expect(afterPut.own.map((secret) => secret.name)).toContain("SENTRY_DSN");
-		await bridge.rotateSecret("acornd", "workspace", "SENTRY_DSN", "new-value");
 		await bridge.deleteSecret("acornd", "workspace", "SENTRY_DSN");
 		expect((await bridge.listSecrets("acornd")).own.map((secret) => secret.name)).not.toContain(
 			"SENTRY_DSN",
