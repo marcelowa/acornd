@@ -110,6 +110,7 @@ export function RealSecretsPane({
 			busy={busy !== null}
 			workspace={workspace}
 			replacedHere={replacedHere}
+			canForget={scope === "workspace" || admin}
 			canEdit={(secret) => scope === "workspace" || admin || canCopy(secret)}
 			onEdit={(secret) =>
 				setEditor({
@@ -175,16 +176,18 @@ export function RealSecretsPane({
 
 				<h3 className="card-h">Global</h3>
 				{renderList(data.global, "global")}
-				<div>
-					<Button
-						className="btn-sm"
-						disabled={busy !== null}
-						onClick={() => setEditor({ kind: "create", scope: "global" })}
-						data-testid="secret-add-global"
-					>
-						Add global secret
-					</Button>
-				</div>
+				{admin ? (
+					<div>
+						<Button
+							className="btn-sm"
+							disabled={busy !== null}
+							onClick={() => setEditor({ kind: "create", scope: "global" })}
+							data-testid="secret-add-global"
+						>
+							Add global secret
+						</Button>
+					</div>
+				) : null}
 
 				{editor !== undefined ? (
 					<SecretEditor

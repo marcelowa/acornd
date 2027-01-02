@@ -234,6 +234,22 @@ export const Details: Story = {
 	},
 };
 
+const waitingGuest = cloneFixture(defaultSlice8People).map((person) =>
+	person.email === "guest@example.com"
+		? { ...person, link: { kind: "invite", expires: "2026-04-21T14:00:00" } }
+		: person,
+);
+
+export const DetailsNoCredential: Story = {
+	name: "People: Details — no credential, invite link open",
+	parameters: storyParameters(peopleFixture({ people: waitingGuest })),
+	play: async () => {
+		await openPerson("guest@example.com");
+		await waitForTestId("person-no-credential");
+		await waitForTestId("person-link-state");
+	},
+};
+
 export const AddPersonForm: Story = {
 	name: "People: Add person form — empty fields",
 	parameters: storyParameters(peopleFixture()),

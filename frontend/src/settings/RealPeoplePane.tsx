@@ -3,6 +3,7 @@ import { desktopBridge, errorSentence } from "../bridge";
 import type { PeopleAnswer, Person, PersonLinkAnswer } from "../bridge";
 import { CopyButton } from "../components/CopyButton";
 import { Button } from "../components/primitives";
+import { formatDateTime } from "../lib/format";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
 import { loadPeople, settingsKeys, type PeopleBook } from "./loaders";
 import { PeopleList } from "./PeopleList";
@@ -500,7 +501,7 @@ export function RealPeoplePane({
 								</div>
 							</div>
 							<div className="dim" data-testid="person-link-expires">
-								Expires {linkNotice.expires}
+								Expires {formatDateTime(linkNotice.expires)}
 							</div>
 						</div>
 						<div className="pdlg-foot">

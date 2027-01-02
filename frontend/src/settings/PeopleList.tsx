@@ -28,6 +28,12 @@ export function PeopleList({
 	const person = people.find((item) => item.email === open);
 	const admin = person?.role === "admin";
 	const models = person?.models ?? [];
+	// An active or invited person with no password and no passkey cannot sign in without a link.
+	const needsLink =
+		person !== undefined &&
+		person.state !== "revoked" &&
+		person.has_password !== true &&
+		(person.passkeys ?? []).length === 0;
 	const close = (): void => setOpen(undefined);
 	/** Close the detail first, so the next dialog is the only one on screen. */
 	const then = (run: (person: Person) => void) => () => {
@@ -123,6 +129,17 @@ export function PeopleList({
 							<dt>Created</dt>
 							<dd>{formatDateTime(person.created)}</dd>
 						</dl>
+						{needsLink ? (
+							<div className="dim" data-testid="person-no-credential">
+								No credential — create a link
+							</div>
+						) : null}
+						{person.link === undefined ? null : (
+							<div className="dim" data-testid="person-link-state">
+								{person.link.kind === "reset" ? "Reset" : "Invite"} link open ·
+								expires {formatDateTime(person.link.expires)}
+							</div>
+						)}
 					</div>
 					<div className="pdlg-foot">
 						<div className="dialog-actions">

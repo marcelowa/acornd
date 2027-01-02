@@ -7,7 +7,10 @@ async function freshSecrets(options: { admin?: boolean; answer?: Partial<Secrets
 	vi.resetModules();
 	Reflect.deleteProperty(window, "__ACORND_TEST_BRIDGE__");
 	const { createPreviewBridge } = await import("../bridgePreview");
-	const bridge = createPreviewBridge({ capabilities: { host: "web" }, layout: "wide" });
+	const bridge = createPreviewBridge({
+		capabilities: { host: "web" },
+		layout: "wide",
+	});
 	window.__ACORND_TEST_BRIDGE__ = bridge;
 	const listed = { ...(await bridge.listSecrets("acornd")), ...options.answer };
 	vi.spyOn(bridge, "listSecrets").mockResolvedValue(listed);
@@ -71,6 +74,15 @@ describe("Secrets pane Edit", () => {
 		await edit();
 		expect(screen.getByTestId("secret-applies-to")).toHaveTextContent("Only acornd");
 		expect(screen.queryByTestId("secret-only-here")).not.toBeInTheDocument();
+	});
+
+	it("offers a non-admin no global add or forget", async () => {
+		const { user, name } = await freshSecrets({ admin: false });
+		await user.click(await screen.findByTestId(`secret-global-row-${name}`));
+		expect(screen.getByTestId("secret-detail-edit")).toBeInTheDocument();
+		expect(screen.queryByTestId("secret-detail-forget")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("secret-add-global")).not.toBeInTheDocument();
+		expect(screen.getByTestId("secret-add")).toBeInTheDocument();
 	});
 
 	it("offers no workspace secrets or count without a sandbox", async () => {

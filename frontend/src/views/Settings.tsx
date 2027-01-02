@@ -1012,6 +1012,8 @@ export function RealModelsPane({
 	const [providerQuery, setProviderQuery] = useState("");
 	const [confirmLogout, setConfirmLogout] = useState<string | null>(null);
 	const providers = settings.providers;
+	// The provider list and everything it does are the install's: the gateway refuses anyone else.
+	const admin = settings.state?.admin === true || settings.defaultsState?.admin === true;
 	const providerWords = providerQuery.trim().toLowerCase();
 	const visibleProviders =
 		providerWords === ""
@@ -1077,7 +1079,7 @@ export function RealModelsPane({
 				<div className="pane-b">
 					<PaneLoading testId="settings-loading" />
 				</div>
-			) : (
+			) : !admin ? null : (
 				<div
 					className="pane-b settings-models-split"
 					style={{ display: "flex", gap: 0, padding: 0, overflow: "hidden" }}

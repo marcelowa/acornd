@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { App } from "../../../App";
+import { defaultSlice8DefaultsState } from "../../../storybook/fakeGateway";
 import { clickTestId, waitForTestId } from "../../../storybook/play";
+import { cloneFixture, wireFixtures } from "../../../storybook/wireFixtures";
 import {
 	fillTestId,
 	noSandboxFixture,
@@ -127,6 +129,22 @@ export const SecretsDetail: Story = {
 	play: async () => {
 		await openDetail("secret-global-row-GITHUB_TOKEN");
 		await waitForText("headers, query, body");
+	},
+};
+
+export const SecretsNotAdmin: Story = {
+	name: "Secrets: Not the admin — a global secret has Edit only, no Add global secret",
+	parameters: secretsStory({
+		providerState: {
+			...cloneFixture(wireFixtures.state),
+			...cloneFixture(defaultSlice8DefaultsState),
+			admin: false,
+		},
+		slice8: { defaultsState: { ...cloneFixture(defaultSlice8DefaultsState), admin: false } },
+	}),
+	play: async () => {
+		await openDetail("secret-global-row-GITHUB_TOKEN");
+		await waitForTestId("secret-detail-edit");
 	},
 };
 

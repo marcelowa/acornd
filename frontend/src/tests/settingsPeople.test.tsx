@@ -262,7 +262,11 @@ describe("People pane links and sessions", () => {
 		vi.spyOn(bridge, "listPeople").mockResolvedValue({
 			people: people.map((person) =>
 				person.email === "sofia@example.com"
-					? { ...person, created: "2026-04-21", last_seen: "2026-12-17T09:12:00" }
+					? {
+							...person,
+							created: "2026-04-21",
+							last_seen: "2026-12-17T09:12:00",
+						}
 					: person,
 			),
 		});
@@ -280,5 +284,39 @@ describe("People pane links and sessions", () => {
 		expect(detail).toHaveTextContent("December 17, 2026, 09:12");
 		await user.click(within(detail).getByRole("button", { name: "Create workspaces" }));
 		expect(canCreate).toHaveBeenCalledWith("sofia@example.com", expect.any(Boolean));
+	});
+
+	it("shows in the details that a person has no credential, and their open link", async () => {
+		const { bridge, SettingsCacheProvider, RealPeoplePane } = await freshPeople();
+		const { people } = await bridge.listPeople();
+		vi.spyOn(bridge, "listPeople").mockResolvedValue({
+			people: people.map((person) =>
+				person.email === "guest@example.com"
+					? {
+							...person,
+							has_password: false,
+							passkeys: [],
+							link: { kind: "invite", expires: "2026-04-21T14:00:00" },
+						}
+					: { ...person, has_password: true },
+			),
+		});
+		render(
+			<SettingsCacheProvider>
+				<RealPeoplePane gatewayId="coding" workspace="personal" onCount={() => {}} />
+			</SettingsCacheProvider>,
+		);
+		const user = userEvent.setup();
+		await user.click(await screen.findByTestId("person-row-guest@example.com"));
+		expect(screen.getByTestId("person-no-credential")).toHaveTextContent(
+			"No credential — create a link",
+		);
+		expect(screen.getByTestId("person-link-state")).toHaveTextContent(
+			"Invite link open · expires April 21, 2026, 14:00",
+		);
+		await user.click(screen.getByRole("button", { name: "Close" }));
+		await user.click(screen.getByTestId("person-row-sofia@example.com"));
+		expect(screen.queryByTestId("person-no-credential")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("person-link-state")).not.toBeInTheDocument();
 	});
 });

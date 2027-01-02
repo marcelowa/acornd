@@ -13,6 +13,7 @@ export function SecretList({
 	busy,
 	workspace,
 	replacedHere,
+	canForget,
 	canEdit,
 	onEdit,
 	onForget,
@@ -23,6 +24,7 @@ export function SecretList({
 	workspace: string;
 	/** Names of the global secrets this workspace has its own value for. */
 	replacedHere: Set<string>;
+	canForget: boolean;
 	canEdit: (secret: SecretMeta) => boolean;
 	onEdit: (secret: SecretMeta) => void;
 	onForget: (name: string) => void;
@@ -137,14 +139,16 @@ export function SecretList({
 							</div>
 						) : (
 							<div className="dialog-actions">
-								<Button
-									className="btn-sm"
-									disabled={busy}
-									onClick={() => setConfirming(true)}
-									data-testid="secret-detail-forget"
-								>
-									Forget
-								</Button>
+								{canForget ? (
+									<Button
+										className="btn-sm"
+										disabled={busy}
+										onClick={() => setConfirming(true)}
+										data-testid="secret-detail-forget"
+									>
+										Forget
+									</Button>
+								) : null}
 								{canEdit(secret) ? (
 									<Button
 										variant="primary"
