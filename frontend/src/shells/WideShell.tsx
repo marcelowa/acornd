@@ -17,14 +17,8 @@ import { runState, useNow } from "../lib/clock";
 import { useUpdates } from "../useUpdates";
 import { touchTargetsFor, visibleActionsFor } from "../commands";
 import type { ConsoleController } from "../consoleController";
+import { workspaceDetail, workspaceTone } from "../workspaces/workspaceData";
 import { CloseIcon, KebabIcon, MenuIcon, ScanSearchIcon, SettingsIcon } from "../components/icons";
-
-function workspaceTone(workspace: { status: string; running: boolean }): string {
-	if (workspace.status === "failed") return "err";
-	if (workspace.status === "opening") return "run";
-	if (workspace.running || workspace.status === "ready") return "ok";
-	return "idle";
-}
 
 function workspaceStatusLine(workspace: { status: string; stage: string | undefined }): string {
 	return workspace.stage !== undefined && workspace.stage !== ""
@@ -131,8 +125,7 @@ export function WideShell({
 
 	const switcherName = real.workspace?.title ?? real.workspaceName;
 	// The icon's colour carries the status, so the words live in the tooltip and for screen readers.
-	const switcherDetail =
-		real.workspace === undefined ? "" : `${real.workspace.kind} · ${real.workspace.status}`;
+	const switcherDetail = workspaceDetail(real.workspace);
 
 	return (
 		<div
@@ -261,7 +254,7 @@ export function WideShell({
 										data-testid="workspace-switcher"
 									>
 										<div
-											className={`av${real.workspace === undefined ? "" : ` ${workspaceTone(real.workspace)}`}`}
+											className={`av${real.workspace === undefined ? "" : ` ${workspaceTone(real.workspace.status, real.workspace.running)}`}`}
 											aria-hidden="true"
 										>
 											{switcherName.slice(0, 1).toUpperCase()}
@@ -1107,7 +1100,7 @@ export function WideShell({
 								}}
 								data-testid={`workspace-option-${workspace.name}`}
 							>
-								<Dot tone={workspaceTone(workspace)} />
+								<Dot tone={workspaceTone(workspace.status, workspace.running)} />
 								<span className="gw-main">
 									<span className="nm">{workspace.title}</span>
 									<span className="addr">

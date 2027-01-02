@@ -253,6 +253,32 @@ test("compact sessions close button returns to the selected session and header f
 	expect((await callsWith(page, "select_conversation")).length).toBe(selectionsBefore);
 });
 
+test("compact header keeps the workspace status icon beside a long name", async ({ page }) => {
+	const long = {
+		...workspace(),
+		title: "Marketing and research shared workspace for the whole company",
+	};
+	const chat = conversation("c1", "First session");
+	await openCompact(page, {
+		workspaceStates: {
+			personal: { ...workspaceState([chat]), workspace: long, workspaces: [long] },
+		},
+	});
+	const line = page.locator(".compact-console-screen .msub");
+	await expect(line).toHaveAttribute("title", "personal · ready");
+	await expect(line.locator(".mav.ok")).toBeInViewport({ ratio: 1 });
+	expect(await line.locator(".n").evaluate((name) => name.scrollWidth > name.clientWidth)).toBe(
+		true,
+	);
+
+	// Touch has no hover: the same words are two taps away.
+	await page.getByTestId("compact-sessions").click();
+	const switcher = page.getByTestId("compact-workspace-switcher");
+	await expect(switcher).toHaveAttribute("title", "personal · ready");
+	await switcher.click();
+	await expect(page.getByTestId("workspace-option-personal")).toContainText("personal · ready");
+});
+
 test("compact sessions lists, searches, shows hidden, restores and starts a new session", async ({
 	page,
 }) => {

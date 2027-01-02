@@ -143,19 +143,20 @@ html.preview .titlebar .lights {
 	font: 600 11px var(--font-mono);
 	flex: none;
 }
-.wsbar .av:is(.ok, .run, .err, .idle) {
+:is(.wsbar .av, .compact .mav):is(.ok, .run, .err, .idle) {
 	color: var(--panel);
+	border-color: transparent;
 }
-.wsbar .av.ok {
+:is(.wsbar .av, .compact .mav).ok {
 	background: var(--ok);
 }
-.wsbar .av.run {
+:is(.wsbar .av, .compact .mav).run {
 	background: var(--warn);
 }
-.wsbar .av.err {
+:is(.wsbar .av, .compact .mav).err {
 	background: var(--err);
 }
-.wsbar .av.idle {
+:is(.wsbar .av, .compact .mav).idle {
 	background: var(--fg-faint);
 }
 .wsbar .n {
@@ -3453,6 +3454,11 @@ button.chip:hover {
 	align-items: center;
 	gap: 4px;
 }
+.compact .msub .n {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .compact .mws {
 	display: inline-flex;
 	align-items: center;
@@ -3484,6 +3490,12 @@ button.chip:hover {
 	color: var(--accent);
 	font-family: var(--font-mono);
 	font-size: 12px;
+}
+.compact .mav.small {
+	width: 16px;
+	height: 16px;
+	border-radius: 4px;
+	font-size: 10px;
 }
 .hamb {
 	display: flex;
