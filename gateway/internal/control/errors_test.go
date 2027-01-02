@@ -129,15 +129,29 @@ func TestASecretChangeThatFailsIsReported(t *testing.T) {
 	control.opts.Vault = vaultWith(t, vault.Upsert{
 		Name: "GITHUB_TOKEN", Scope: vault.Global, Description: "d", Value: "v", Hosts: &hosts,
 	})
-	occupied, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort(control.opts.Workspace.Path)))
-	if err != nil {
-		t.Fatalf("occupy the proxy's port: %v", err)
-	}
+	path, occupied := workspaceWithHeldPort(t)
 	defer func() { _ = occupied.Close() }()
+	control.opts.Workspace.Path = path
 
 	if err := control.ApplySecrets(context.Background(), false); err == nil {
 		t.Fatal("a change whose proxy never started should be reported")
 	}
+}
+
+// workspaceWithHeldPort answers a workspace whose proxy port the test itself holds. The port
+// comes from the path and lies in the range the system hands to other sockets, so a given path's
+// port can already belong to somebody who lets go of it before the proxy binds.
+func workspaceWithHeldPort(t *testing.T) (string, net.Listener) {
+	t.Helper()
+	for range 100 {
+		path := t.TempDir()
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort(path)))
+		if err == nil {
+			return path, listener
+		}
+	}
+	t.Fatal("no workspace whose proxy port is free")
+	return "", nil
 }
 
 // Moving one person must not take the worker away from another. Two people watching two conversations is the normal
@@ -446,10 +460,12 @@ func TestASandboxThatCannotBeProducedIsReportedAsAState(t *testing.T) {
 // must not leave two harnesses over one storage.
 func TestOverlappingStartsLeaveOneWorker(t *testing.T) {
 	control := New(Options{
-		Workspace:     Workspace{Name: "w", Path: t.TempDir()},
-		DataDir:       t.TempDir(),
-		StoragePath:   t.TempDir() + "/storage",
-		WorkerCommand: []string{"cat"},
+		Workspace:   Workspace{Name: "w", Path: t.TempDir()},
+		DataDir:     t.TempDir(),
+		StoragePath: t.TempDir() + "/storage",
+		// The shell ignores the worker's flags, so cat stays up until its stdin closes. A worker
+		// that exits at once makes the second start a correct replacement.
+		WorkerCommand: []string{"sh", "-c", "cat", "sh"},
 		OnStage:       func(string) { time.Sleep(100 * time.Millisecond) },
 	})
 	t.Cleanup(control.stopWorker)
