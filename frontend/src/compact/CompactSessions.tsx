@@ -7,6 +7,7 @@ import { Dot } from "../components/primitives";
 import { CloseIcon, KebabIcon, SettingsIcon } from "../components/icons";
 import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
 import { runState } from "../lib/clock";
+import { workspaceDetail, workspaceTone } from "../workspaces/workspaceData";
 import type { AnchorRect } from "../lib/anchor";
 import { BottomSheet } from "./BottomSheet";
 import { SessionMenuSheet } from "./SessionMenuSheet";
@@ -35,6 +36,11 @@ export function CompactSessions({
 		? (real.workspace?.title ?? real.workspaceName ?? "Workspace")
 		: "acornd";
 	const workspaceInitial = workspaceTitle.slice(0, 1).toUpperCase() || "A";
+	const detail = realMode ? workspaceDetail(real.workspace) : "";
+	const tone =
+		realMode && real.workspace !== undefined
+			? ` ${workspaceTone(real.workspace.status, real.workspace.running)}`
+			: "";
 	const workspaceOptions = useMemo(() => {
 		if (realMode && real.workspaces.length > 0) {
 			return real.workspaces.map((workspace) => ({
@@ -97,12 +103,16 @@ export function CompactSessions({
 				<button
 					type="button"
 					className="mws compact-workspace-switcher"
+					title={detail === "" ? undefined : detail}
 					aria-expanded={workspaceSheet}
 					onClick={() => setWorkspaceSheet(true)}
 					data-testid="compact-workspace-switcher"
 				>
-					<span className="mav">{workspaceInitial}</span>
-					<span>{workspaceTitle}</span>
+					<span className={`mav${tone}`} aria-hidden="true">
+						{workspaceInitial}
+					</span>
+					<span dir="auto">{workspaceTitle}</span>
+					{detail !== "" ? <span className="sr-only">{detail}</span> : null}
 					<span className="tri" />
 				</button>
 				<button

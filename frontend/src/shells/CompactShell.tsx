@@ -11,6 +11,7 @@ import { transcriptSecrets } from "../transcript/transcriptSecrets";
 import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { retryGateway } from "../gateways";
+import { workspaceDetail, workspaceTone } from "../workspaces/workspaceData";
 import { Transcript } from "../transcript/Transcript";
 import { BottomSheet } from "../compact/BottomSheet";
 import { KebabIcon, MenuIcon, ScanSearchIcon } from "../components/icons";
@@ -110,7 +111,6 @@ function CompactConsole({
 		gatewayState,
 		multiGateway,
 		entries,
-		selected,
 		selectedId,
 		title,
 		inspectorOpen,
@@ -198,24 +198,12 @@ function CompactConsole({
 	}
 
 	const workspace = real.workspace;
-	const workspaceName = realMode ? (workspace?.name ?? real.workspaceName) : "acornd";
-	const selectedConversation = realMode
-		? real.conversations.find((item) => item.id === real.selectedConversationId)
-		: undefined;
-	const headerTone = realMode
-		? workspace?.status === "failed"
-			? "err"
-			: workspace?.status === "opening"
-				? "run"
-				: selectedConversation?.running === true || real.running
-					? "run"
-					: "ok"
-		: (selected?.tone ?? "run");
-	const subtitleText = realMode
-		? workspace?.status !== undefined && workspace.status !== ""
-			? `${workspaceName} · ${workspace.status}`
-			: workspaceName
-		: workspaceName;
+	const workspaceName = realMode ? (workspace?.title ?? real.workspaceName) : "acornd";
+	const detail = realMode ? workspaceDetail(workspace) : "";
+	const tone =
+		realMode && workspace !== undefined
+			? ` ${workspaceTone(workspace.status, workspace.running)}`
+			: "";
 	const conversationId = realMode ? real.selectedConversationId : selectedId;
 	const blockedButton =
 		realMode && real.composerBlocked !== null
@@ -242,8 +230,14 @@ function CompactConsole({
 				</button>
 				<div className="mtitle-wrap">
 					<div className="mtitle">{title}</div>
-					<div className="msub">
-						<Dot tone={headerTone} /> {subtitleText}
+					<div className="msub" title={detail === "" ? undefined : detail}>
+						<span className={`mav small${tone}`} aria-hidden="true">
+							{workspaceName.slice(0, 1).toUpperCase()}
+						</span>
+						<span className="n" dir="auto">
+							{workspaceName}
+						</span>
+						{detail !== "" ? <span className="sr-only">{detail}</span> : null}
 					</div>
 				</div>
 				<button

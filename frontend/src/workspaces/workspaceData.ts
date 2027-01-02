@@ -13,6 +13,11 @@ export function workspaceTone(status: string | undefined, running = false): Work
 	return running ? "ok" : "idle";
 }
 
+/** The words behind a workspace icon's colour, for its tooltip and for screen readers. */
+export function workspaceDetail(workspace: { kind: string; status: string } | undefined): string {
+	return workspace === undefined ? "" : `${workspace.kind} · ${workspace.status}`;
+}
+
 export function workspaceStatus(entry: WorkspaceEntry): string {
 	const status = (entry.status ?? "").trim();
 	if (status !== "") return status;
