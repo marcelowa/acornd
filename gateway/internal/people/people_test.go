@@ -57,8 +57,8 @@ func TestTheAdminIsClaimedOnce(t *testing.T) {
 	if admin.Email != "me@example.com" {
 		t.Errorf("email = %q, want it lowercased", admin.Email)
 	}
-	if admin.Created != "2026-10-30" {
-		t.Errorf("created = %q, want today's date", admin.Created)
+	if admin.Created != "2026-10-30T12:00:00Z" {
+		t.Errorf("created = %q, want the time of the claim", admin.Created)
 	}
 	if _, err := b.Claim("someone@example.com", "Someone"); !errors.Is(err, ErrHasAdmin) {
 		t.Fatalf("err = %v, want ErrHasAdmin", err)
@@ -97,8 +97,8 @@ func TestAnAddedPersonIsInvitedUntilTheyRedeemAndSignIn(t *testing.T) {
 	if signed.State != Active {
 		t.Errorf("state = %q, want active", signed.State)
 	}
-	if signed.LastSeen != "2026-10-30" {
-		t.Errorf("last seen = %q, want today", signed.LastSeen)
+	if signed.LastSeen != "2026-10-30T12:00:00Z" {
+		t.Errorf("last seen = %q, want the time of the login", signed.LastSeen)
 	}
 	// And it stays one record whatever case the door proved.
 	if _, err := b.Add("ana@example.com", "Ana again"); !errors.Is(err, ErrExists) {
@@ -264,15 +264,40 @@ func TestABookWhoseFolderIsGoneIsReported(t *testing.T) {
 	}
 }
 
-// The clock is a seam, and with no clock injected the date is today's: the one thing a record cannot do
-// is claim to have been created in the future because a test forgot to freeze time.
-func TestTheDateIsTodaysWhenNoClockIsInjected(t *testing.T) {
+// The clock is a seam, and with no clock injected the time is now's, in UTC.
+func TestTheTimeIsNowWhenNoClockIsInjected(t *testing.T) {
 	opened, err := Open(filepath.Join(t.TempDir(), "people.json"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if got, want := opened.today(), time.Now().Format("2006-01-02"); got != want {
-		t.Errorf("today = %q, want %q", got, want)
+	before := time.Now().Add(-time.Second)
+	got, err := time.Parse(time.RFC3339, opened.stamp())
+	if err != nil || got.Before(before) || got.After(time.Now()) || got.Location() != time.UTC {
+		t.Errorf("stamp = %v, %v", got, err)
+	}
+}
+
+// A record from before times were kept holds dates. Nothing invents a time for it: the date of
+// creation stays as it is, and the next login records a full time of its own.
+func TestADateOnlyRecordKeepsItsDate(t *testing.T) {
+	b := book(t)
+	raw := `{"people":[{"email":"ana@example.com","role":"member","state":"active","created":"2026-04-21","last_seen":"2026-04-22"}]}`
+	if err := os.WriteFile(b.path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	person, err := b.Admit("ana@example.com")
+	if err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	if view := person.View(); view.Created != "2026-04-21" || view.LastSeen != "2026-04-22" {
+		t.Errorf("view = %+v, want the stored dates", view)
+	}
+	signed, err := b.RecordLogin("ana@example.com")
+	if err != nil {
+		t.Fatalf("record login: %v", err)
+	}
+	if signed.Created != "2026-04-21" || signed.LastSeen != "2026-10-30T12:00:00Z" {
+		t.Errorf("after login = %+v", signed)
 	}
 }
 

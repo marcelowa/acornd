@@ -235,7 +235,7 @@ func TestClaimPasskeyOnlyThenPasskeyLogin(t *testing.T) {
 		t.Errorf("desktop session metadata missing: %+v", records)
 	}
 	stored, _, _ := c.gate.People.Find("marcelo@example.com")
-	if stored.Passkeys[0].SignCount != 1 || stored.LastSeen != "2026-12-23" {
+	if stored.Passkeys[0].SignCount != 1 || stored.LastSeen != "2026-12-23T12:00:00Z" {
 		t.Errorf("stored after login = %+v", stored)
 	}
 	// Claiming twice is refused and writes nothing, even for an admin caller.

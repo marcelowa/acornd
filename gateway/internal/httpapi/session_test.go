@@ -331,7 +331,7 @@ func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
 		t.Fatalf("login cookie = %+v", cookie)
 	}
 	ana, found, err := c.gate.People.Find("ana@example.com")
-	if err != nil || !found || ana.LastSeen != "2026-12-23" {
+	if err != nil || !found || ana.LastSeen != "2026-12-23T12:00:00Z" {
 		t.Errorf("last_seen after login = %q, found=%v err=%v", ana.LastSeen, found, err)
 	}
 	records, err := c.gate.Sessions.List("ana@example.com")
@@ -358,7 +358,7 @@ func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
 	if !foundLabel {
 		t.Errorf("User-Agent label not stored: %+v", records)
 	}
-	// Requests do not rewrite last_seen. Move the book's clock? LastSeen is a date, so inspect a
+	// Requests do not rewrite last_seen. Move the book's clock? Inspect a
 	// request under a later clock and assert it stays the login date until another login.
 	c.advance(48 * time.Hour)
 	state := c.do(t, http.MethodGet, "/api/session", "", cookie)
@@ -367,7 +367,7 @@ func TestPasswordLoginSetsCookieAndRecordsLastSeenAtLoginOnly(t *testing.T) {
 	}
 	_ = sessionOf(t, state)
 	ana, _, _ = c.gate.People.Find("ana@example.com")
-	if ana.LastSeen == "2026-12-25" {
+	if strings.HasPrefix(ana.LastSeen, "2026-12-25") {
 		t.Error("a read-only request updated last_seen; only login should")
 	}
 }
@@ -473,7 +473,7 @@ func TestTokenLoginCreatesAdminSessionAndRotationKeepsIt(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("token login set no cookie")
 	}
-	if stored, _, err := c.gate.People.Admin(); err != nil || stored.LastSeen != "2026-12-23" {
+	if stored, _, err := c.gate.People.Admin(); err != nil || stored.LastSeen != c.now.UTC().Format(time.RFC3339) {
 		t.Errorf("admin last_seen = %q, %v", stored.LastSeen, err)
 	}
 	if _, err := identity.RotateToken(c.dir); err != nil {

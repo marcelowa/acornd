@@ -95,8 +95,8 @@ func TestFindByLinkNormalizesAndRedeemLinkFindsThePerson(t *testing.T) {
 	if err != nil || kind != LinkInvite || person.Email != "ana@example.com" || person.State != Active || person.Link != nil {
 		t.Fatalf("RedeemLink = %+v kind=%q err=%v", person, kind, err)
 	}
-	if person.LastSeen != b.today() {
-		t.Errorf("last seen = %q, want %q", person.LastSeen, b.today())
+	if person.LastSeen != b.stamp() {
+		t.Errorf("last seen = %q, want %q", person.LastSeen, b.stamp())
 	}
 	if check, err := b.CheckPassword("ana@example.com", "correct horse battery staple"); err != nil || !check.Matched {
 		t.Errorf("new password check = %+v, %v", check, err)
