@@ -954,7 +954,7 @@ func (c *Control) refuseSecretRequest(conversationID string) string {
 		return "secret requests are not available in subagent conversations"
 	}
 	if info, found := c.conversationInfo(conversationID); found && info.Hidden {
-		return "secret requests are not available in hidden conversations"
+		return "secret requests are not available in archived conversations"
 	}
 	return ""
 }
