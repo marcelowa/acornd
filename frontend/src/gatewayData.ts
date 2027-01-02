@@ -439,9 +439,6 @@ export function parseEngines(raw: unknown): WorkspaceEngineInfo[] {
 			installed: booleanOf(item.installed) ?? false,
 			...(booleanOf(item.default) === undefined ? {} : { default: booleanOf(item.default) }),
 			...(version === undefined || version === "" ? {} : { version }),
-			...(booleanOf(item.substitutes) === undefined
-				? {}
-				: { substitutes: booleanOf(item.substitutes) }),
 			...(problem === undefined || problem === "" ? {} : { problem }),
 		});
 	}
@@ -1408,7 +1405,6 @@ export interface GatewayConsoleData {
 	pendingSecrets: WireSecretEvent[];
 	/** Whether the caller is the install's admin, who alone may save a global secret. */
 	secretAdmin: boolean;
-	substitutes: boolean;
 	contextUsed: number | undefined;
 	contextWindow: number | undefined;
 	contextText: string | undefined;
@@ -3604,10 +3600,6 @@ export function useGatewayConsoleData(
 	const contextUsed = useMemo(() => contextUsedOf(rawEntries, docs), [rawEntries, docs]);
 	const contextText =
 		contextUsed === undefined ? undefined : formatContext(contextUsed, contextWindow);
-	const engineName = extras.sandbox?.engine || workspace?.engine || "";
-	const substitutes = extras.engines.some(
-		(engine) => engine.name === engineName && engine.substitutes === true,
-	);
 	const harnessDown = extras.workerUp === false;
 	const ambient = ambientState({
 		ready: enabled && workspace !== undefined && !effectiveLoading,
@@ -3677,7 +3669,6 @@ export function useGatewayConsoleData(
 		secretTyped,
 		pendingSecrets,
 		secretAdmin,
-		substitutes,
 		contextUsed,
 		contextWindow,
 		contextText,

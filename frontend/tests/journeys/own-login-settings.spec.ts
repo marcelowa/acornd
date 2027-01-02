@@ -141,16 +141,9 @@ async function callsWith(page: Page, method: string) {
 	return (await fakeGatewayCalls(page)).filter((call) => call.method === method);
 }
 
-test("People marks a credentialless person and shows a one-time link with copy buttons", async ({
-	page,
-}) => {
+test("People shows a one-time link with copy buttons", async ({ page }) => {
 	await openSettings(page);
 	await openWidePane(page, "People");
-	await expect(page.getByTestId("person-row-guest@example.com")).toContainText(
-		"No credential — create a link",
-	);
-	await expect(page.getByTestId("person-credential-guest@example.com")).toBeVisible();
-	await expect(page.getByTestId("person-credential-sofia@example.com")).toHaveCount(0);
 	expect((await page.getByTestId("people-cards").textContent()) ?? "").not.toContain("hash");
 
 	await installClipboard(page);
@@ -180,9 +173,6 @@ test("People marks a credentialless person and shows a one-time link with copy b
 	expect(body).not.toContain(url);
 	expect(body).not.toContain(code);
 	await expect(page.getByTestId("person-row-ana@example.com")).toContainText("invited");
-	await expect(page.getByTestId("person-link-state-ana@example.com")).toContainText(
-		"Invite link open",
-	);
 	const add = await callsWith(page, "add_person");
 	expect(add.at(-1)?.args[0]).toEqual({
 		body: { email: "ana@example.com", name: "Ana", can_create: true },
@@ -196,22 +186,18 @@ test("People creates invite and reset links, ends sessions, revokes and restores
 	await openWidePane(page, "People");
 	await expect(page.getByTestId("person-row-sofia@example.com")).toBeVisible();
 
+	await page.getByTestId("person-row-guest@example.com").click();
 	await page.getByTestId("person-invite-guest@example.com").click();
 	await expect(page.getByTestId("person-link-kind")).toHaveText("Invite link");
 	await expect(page.getByTestId("person-link-url")).toContainText(/\/invite#/);
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("person-link-dialog")).toHaveCount(0);
-	await expect(page.getByTestId("person-link-state-guest@example.com")).toContainText(
-		"Invite link open",
-	);
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-reset-sofia@example.com").click();
 	await expect(page.getByTestId("person-link-kind")).toHaveText("Reset link");
 	await expect(page.getByTestId("person-link-url")).toContainText(/\/reset#/);
 	await page.getByTestId("person-link-done").click();
-	await expect(page.getByTestId("person-link-state-sofia@example.com")).toContainText(
-		"Reset link open",
-	);
 	expect((await callsWith(page, "create_invite_link")).at(-1)?.args[0]).toEqual({
 		email: "guest@example.com",
 	});
@@ -219,27 +205,28 @@ test("People creates invite and reset links, ends sessions, revokes and restores
 		email: "sofia@example.com",
 	});
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-sessions-sofia@example.com").click();
 	const sessionsDialog = page.getByTestId("person-sessions-dialog");
 	await expect(sessionsDialog).toContainText("sofia@example.com");
 	await page.getByTestId("person-sessions-cancel").click();
 	await expect(sessionsDialog).toHaveCount(0);
 	expect(await callsWith(page, "revoke_person_sessions")).toHaveLength(0);
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-sessions-sofia@example.com").click();
 	await page.getByTestId("person-sessions-confirm-sofia@example.com").click();
 	await expect.poll(async () => (await callsWith(page, "revoke_person_sessions")).length).toBe(1);
 	await expect(page.getByTestId("person-sessions-dialog")).toHaveCount(0);
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-revoke-sofia@example.com").click();
 	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("revoked");
-	await expect(page.getByTestId("person-credential-sofia@example.com")).toHaveCount(0);
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await expect(page.getByTestId("person-reset-sofia@example.com")).toHaveCount(0);
 	await expect(page.getByTestId("person-sessions-sofia@example.com")).toHaveCount(0);
 	await page.getByTestId("person-restore-sofia@example.com").click();
 	await expect(page.getByTestId("person-row-sofia@example.com")).toContainText("invited");
-	await expect(page.getByTestId("person-credential-sofia@example.com")).toContainText(
-		"No credential — create a link",
-	);
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await expect(page.getByTestId("person-invite-sofia@example.com")).toBeVisible();
 	expect((await callsWith(page, "revoke_person")).at(-1)?.args[0]).toEqual({
 		email: "sofia@example.com",
@@ -267,6 +254,7 @@ test("People shows link and end-session refusals and keeps the row", async ({ pa
 		},
 	});
 	await openWidePane(page, "People");
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-reset-sofia@example.com").click();
 	await expect(page.getByTestId("people-action-error")).toContainText(
 		"gateway: no reset link for this person",
@@ -274,6 +262,7 @@ test("People shows link and end-session refusals and keeps the row", async ({ pa
 	await expect(page.getByTestId("person-link-dialog")).toHaveCount(0);
 	await expect(page.getByTestId("person-row-sofia@example.com")).toBeVisible();
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-sessions-sofia@example.com").click();
 	await expect(page.getByTestId("person-sessions-dialog")).toBeVisible();
 	await page.getByTestId("person-sessions-confirm-sofia@example.com").click();
@@ -283,13 +272,8 @@ test("People shows link and end-session refusals and keeps the row", async ({ pa
 	await expect(page.getByTestId("person-sessions-dialog")).toBeVisible();
 });
 
-test("compact People shows the credentialless marker and opens the link sheet", async ({
-	page,
-}) => {
+test("compact People opens the link sheet", async ({ page }) => {
 	await openCompactPane(page, "people");
-	await expect(page.getByTestId("person-row-guest@example.com")).toContainText(
-		"No credential — create a link",
-	);
 	await installClipboard(page);
 	await page.getByTestId("person-add").click();
 	await page.getByTestId("person-email").fill("ana@example.com");
@@ -361,10 +345,10 @@ test("Account validates the password, saves a passphrase and shows the server re
 test("Account lists, adds, renames and removes passkeys without key material", async ({ page }) => {
 	await openSettings(page, { session: { passkeysAvailable: true } });
 	await openWidePane(page, "Account");
-	const table = page.getByTestId("account-passkeys-table");
+	const table = page.getByTestId("account-passkeys-list");
 	await expect(table).toBeVisible();
 	await expect(table).toContainText("Laptop");
-	await expect(table).toContainText("2026-12-01T10:00:00Z");
+	await expect(table).toContainText("December 1, 2026, 10:00");
 	await expect(table).toContainText("coding.tailed76ef.ts.net");
 	const tableText = (await table.textContent()) ?? "";
 	expect(tableText).not.toContain("credential");
@@ -589,6 +573,7 @@ test("step-up closes on cancel and Escape without retrying the action", async ({
 	expect(await callsWith(page, "add_person")).toHaveLength(1);
 	expect(await callsWith(page, "verify_session")).toHaveLength(0);
 
+	await page.getByTestId("person-row-sofia@example.com").click();
 	await page.getByTestId("person-reset-sofia@example.com").click();
 	await expect(page.getByTestId("step-up-dialog")).toBeVisible();
 	await page.keyboard.press("Escape");
@@ -627,7 +612,7 @@ test("step-up intercepts a sensitive Account passkey action and retries it", asy
 		session: { signedIn: true, stepUpRequired: true, passkeysAvailable: true },
 	});
 	await openWidePane(page, "Account");
-	await expect(page.getByTestId("account-passkeys-table")).toBeVisible();
+	await expect(page.getByTestId("account-passkeys-list")).toBeVisible();
 	await page.getByTestId("account-passkey-name-input").fill("Desk key");
 	await page.getByTestId("account-passkey-add").click();
 	await expect(page.getByTestId("step-up-dialog")).toBeVisible();

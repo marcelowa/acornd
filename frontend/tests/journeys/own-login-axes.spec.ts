@@ -190,7 +190,7 @@ test("compact touch settings uses touch sizing for People, Account, Devices and 
 	await page.getByTestId("settings-pane-account").click();
 	await expect(page.getByTestId("settings-account")).toBeVisible();
 	await expect(page.getByTestId("account-password-form")).toBeVisible();
-	await expect(page.getByTestId("account-passkeys-table")).toBeVisible();
+	await expect(page.getByTestId("account-passkeys-list")).toBeVisible();
 	expect(await heightOf(page, "account-save")).toBeGreaterThanOrEqual(40);
 	await backToSettingsList(page);
 	await page.getByTestId("settings-pane-devices").click();

@@ -1,4 +1,3 @@
-import { useUiMocks } from "../uiMocks";
 import type { ConsoleController } from "../consoleController";
 import type { AnchorRect } from "../lib/anchor";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -16,7 +15,6 @@ export function SessionMenuSheet({
 	onClose: () => void;
 	onSecrets?: (() => void) | undefined;
 }) {
-	const mocks = useUiMocks();
 	const { realMode, real, commands, allSessions, selectedId } = controller;
 	const realConversation =
 		realMode && conversationId !== undefined
@@ -83,7 +81,7 @@ export function SessionMenuSheet({
 				disabled={!commands.available("session.hide", { conversationId: id, hidden: true })}
 				onClick={() => runAndClose("session.hide", { conversationId: id, hidden: true })}
 			>
-				<span>{mocks.archive ? "Archive" : "Hide"}</span>
+				<span>Archive</span>
 			</button>
 			{running ? (
 				<>

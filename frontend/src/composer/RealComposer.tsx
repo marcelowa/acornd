@@ -1,4 +1,3 @@
-import { useUiMocks } from "../uiMocks";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { CommandRegistry } from "../commands";
 import type { InputCapabilities, SlashCommand } from "../bridge";
@@ -76,7 +75,6 @@ export function RealComposer({
 	focusSignal,
 	compact = false,
 }: Props) {
-	const mocks = useUiMocks();
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const [filter, setFilter] = useState("");
 	const slashWord = /^\/(\S*)$/.exec(text);
@@ -208,7 +206,7 @@ export function RealComposer({
 		contextWindow !== undefined &&
 		contextUsed / contextWindow >= 0.7;
 
-	const closeButton = mocks.pickerClose ? (
+	const closeButton = (
 		<button
 			type="button"
 			className="hact pp-close"
@@ -219,7 +217,7 @@ export function RealComposer({
 		>
 			×
 		</button>
-	) : null;
+	);
 
 	return (
 		<div className="composer-wrap" ref={wrapperRef}>

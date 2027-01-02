@@ -41,11 +41,6 @@ export interface ProviderBase {
 	defaultsState: DefaultsState;
 }
 
-export interface SecretsResource {
-	secrets: SecretsAnswer;
-	substitutes: boolean;
-}
-
 export interface PeopleBook {
 	people: PeopleAnswer;
 	catalog: ProviderInfo[];
@@ -96,20 +91,8 @@ export async function loadProviders(workspace: string): Promise<ProviderBase> {
 	};
 }
 
-export async function loadSecrets(workspace: string): Promise<SecretsResource> {
-	const [secrets, listing] = await Promise.all([
-		desktopBridge().listSecrets(workspace),
-		desktopBridge()
-			.workspaceListing()
-			.catch(() => null),
-	]);
-	const entry = listing?.workspaces.find((item) => item.name === workspace);
-	const engineName =
-		(entry?.engine ?? "").trim() ||
-		(listing?.engines.find((engine) => engine.default === true)?.name ?? "");
-	const substitutes =
-		listing?.engines.find((engine) => engine.name === engineName)?.substitutes === true;
-	return { secrets, substitutes };
+export function loadSecrets(workspace: string): Promise<SecretsAnswer> {
+	return desktopBridge().listSecrets(workspace);
 }
 
 export async function loadPeople(workspace: string): Promise<PeopleBook> {
@@ -183,7 +166,8 @@ export async function loadCounts(workspace: string): Promise<CountsResource> {
 		}
 	}
 	if (secretsRaw?.status === "fulfilled") {
-		next.secrets = String(secretCount(parseSecretsAnswer(secretsRaw.value)));
+		const secrets = parseSecretsAnswer(secretsRaw.value);
+		if (secrets.noSecrets !== true) next.secrets = String(secretCount(secrets));
 	}
 	if (peopleRaw?.status === "fulfilled") {
 		next.people = String(parsePeopleAnswer(peopleRaw.value).people.length);

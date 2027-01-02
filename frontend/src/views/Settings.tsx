@@ -128,14 +128,13 @@ const initialProviders: Provider[] = [
 interface SecretRow {
 	name: string;
 	scope: "workspace" | "install";
-	delivery: "env" | "substitute";
 	hosts: string;
 }
 
 const initialSecrets: SecretRow[] = [
-	{ name: "GITHUB_TOKEN", scope: "workspace", delivery: "env", hosts: "api.github.com" },
-	{ name: "NPM_TOKEN", scope: "workspace", delivery: "substitute", hosts: "registry.npmjs.org" },
-	{ name: "OPENAI_API_KEY", scope: "install", delivery: "env", hosts: "api.openai.com" },
+	{ name: "GITHUB_TOKEN", scope: "workspace", hosts: "api.github.com" },
+	{ name: "NPM_TOKEN", scope: "workspace", hosts: "registry.npmjs.org" },
+	{ name: "OPENAI_API_KEY", scope: "install", hosts: "api.openai.com" },
 ];
 
 type RealCountKey = "secrets" | "people" | "updates";
@@ -416,6 +415,7 @@ export function Settings({
 								<RealSecretsPane
 									gatewayId={gatewayId}
 									workspace={workspace}
+									admin={admin}
 									onCount={countSecrets}
 								/>
 							) : (
@@ -1430,7 +1430,6 @@ function SecretsPane() {
 							<tr>
 								<th>Name</th>
 								<th>Scope</th>
-								<th>Delivery</th>
 								<th>Hosts</th>
 								<th style={{ width: 130 }} />
 							</tr>
@@ -1443,15 +1442,6 @@ function SecretsPane() {
 									</td>
 									<td>
 										<Tag>{secret.scope}</Tag>
-									</td>
-									<td>
-										<Tag
-											tone={
-												secret.delivery === "substitute" ? "warn" : "mute"
-											}
-										>
-											{secret.delivery}
-										</Tag>
 									</td>
 									<td className="mono">{secret.hosts}</td>
 									<td>

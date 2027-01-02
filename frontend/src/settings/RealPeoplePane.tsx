@@ -1,18 +1,11 @@
-import { useUiMocks } from "../uiMocks";
 import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { PeopleAnswer, Person, PersonLinkAnswer } from "../bridge";
 import { CopyButton } from "../components/CopyButton";
-import { Button, Tag } from "../components/primitives";
-import {
-	personCredentialLine,
-	personLinkLine,
-	personMayRun,
-	personSummaryLine,
-} from "./settingsData";
+import { Button } from "../components/primitives";
 import { PaneErrorStrip, PaneLoading } from "./RealPaneShared";
 import { loadPeople, settingsKeys, type PeopleBook } from "./loaders";
-import { SettingsCard, SettingsCards } from "./SettingsCard";
+import { PeopleList } from "./PeopleList";
 import { usePaneResource } from "./usePaneResource";
 
 interface LinkNotice {
@@ -32,7 +25,6 @@ export function RealPeoplePane({
 	workspace: string;
 	onCount: (value: string | undefined) => void;
 }) {
-	const mocks = useUiMocks();
 	const resource = usePaneResource<PeopleBook>(settingsKeys.people(gatewayId, workspace), () =>
 		loadPeople(workspace),
 	);
@@ -221,7 +213,7 @@ export function RealPeoplePane({
 				) : null}
 				{addOpen ? (
 					<form
-						className={`card${mocks.plainPeople ? " mock-add-person" : ""}`}
+						className="card stacked-form add-person-form"
 						style={{ marginBottom: 16 }}
 						onSubmit={submitAdd}
 						noValidate
@@ -259,41 +251,20 @@ export function RealPeoplePane({
 								data-testid="person-name"
 							/>
 						</div>
-						<div className="frow">
-							<span className="field-label">
-								{mocks.plainPeople ? "Create workspaces" : "Can create"}
-							</span>
-							{mocks.plainPeople ? (
-								<button
-									type="button"
-									className={`tgl${canCreate ? " on" : ""}`}
-									aria-pressed={canCreate}
-									aria-label="Create workspaces"
-									onClick={() => setCanCreate((current) => !current)}
-									disabled={busy !== null}
-								>
-									<i />
-								</button>
-							) : (
-								<label className="row" style={{ gap: 6 }}>
-									<input
-										type="checkbox"
-										checked={canCreate}
-										aria-label="Can create"
-										onChange={(event) => setCanCreate(event.target.checked)}
-										disabled={busy !== null}
-										data-testid="person-new-can-create"
-									/>
-									<span className="dim">can make rooms</span>
-								</label>
-							)}
+						<div className="frow toggle-row">
+							<span className="field-label">Create workspaces</span>
+							<button
+								type="button"
+								className={`tgl${canCreate ? " on" : ""}`}
+								aria-pressed={canCreate}
+								aria-label="Create workspaces"
+								onClick={() => setCanCreate((current) => !current)}
+								disabled={busy !== null}
+								data-testid="person-new-can-create"
+							>
+								<i />
+							</button>
 						</div>
-						{mocks.plainPeople ? null : (
-							<div className="dim" style={{ fontSize: 12, marginTop: 8 }}>
-								They get an invite link to sign in and choose a password. A guest is
-								invited from the room, not from here.
-							</div>
-						)}
 						<div className="row" style={{ marginTop: 12 }}>
 							<Button
 								variant="primary"
@@ -330,12 +301,16 @@ export function RealPeoplePane({
 						</div>
 						<code className="mono">acornd people claim you@example.com</code>
 					</div>
-				) : mocks.PeopleList !== undefined ? (
-					<mocks.PeopleList
+				) : (
+					<PeopleList
 						people={people}
 						busy={busy !== null}
 						onLink={createLink}
-						onEndSessions={(person) => setConfirmEnd(person)}
+						onEndSessions={(person) => {
+							setActionError(null);
+							setLinkNotice(null);
+							setConfirmEnd(person);
+						}}
 						onModels={openModels}
 						onRevoke={(person) =>
 							void mutate(`state:${person.email}`, () =>
@@ -356,174 +331,6 @@ export function RealPeoplePane({
 							)
 						}
 					/>
-				) : (
-					<SettingsCards testId="people-cards">
-						{people.map((person) => {
-							const revoked = person.state === "revoked";
-							const admin = person.role === "admin";
-							const credentialLine = personCredentialLine(person);
-							const named = (person.name ?? "") !== "";
-							return (
-								<SettingsCard
-									key={person.email}
-									data-testid={`person-row-${person.email}`}
-									data-state={person.state}
-									title={named ? person.name : person.email}
-									tags={
-										<>
-											<Tag tone={admin ? "ok" : "mute"}>{person.role}</Tag>
-											<Tag tone={person.state === "active" ? "ok" : "warn"}>
-												{person.state}
-											</Tag>
-										</>
-									}
-									facts={[
-										["Models", personMayRun(person)],
-										[
-											"Can create",
-											admin || revoked ? (
-												"—"
-											) : (
-												<div className="row" style={{ gap: 8 }}>
-													<button
-														type="button"
-														className={`tgl${person.can_create === true ? " on" : ""}`}
-														aria-pressed={person.can_create === true}
-														aria-label={`Can create ${person.email}`}
-														disabled={busy !== null}
-														onClick={() =>
-															void mutate(
-																`canCreate:${person.email}`,
-																() =>
-																	desktopBridge().setPersonCanCreate(
-																		person.email,
-																		person.can_create !== true,
-																	),
-															)
-														}
-														data-testid={`person-can-create-${person.email}`}
-													>
-														<i />
-													</button>
-													<span className="dim">
-														{person.can_create === true
-															? "can make rooms"
-															: "no"}
-													</span>
-												</div>
-											),
-										],
-									]}
-									actions={
-										revoked ? (
-											<Button
-												className="btn-sm"
-												aria-label={`Restore ${person.email}`}
-												disabled={busy !== null}
-												onClick={() =>
-													void mutate(`state:${person.email}`, () =>
-														desktopBridge().restorePerson(person.email),
-													)
-												}
-												data-testid={`person-restore-${person.email}`}
-											>
-												Restore
-											</Button>
-										) : (
-											<>
-												{person.state === "invited" ? (
-													<Button
-														className="btn-sm"
-														aria-label={`Create invite link for ${person.email}`}
-														disabled={busy !== null}
-														onClick={() => createLink(person, "invite")}
-														data-testid={`person-invite-${person.email}`}
-													>
-														Create invite link
-													</Button>
-												) : null}
-												{person.state === "active" ? (
-													<Button
-														className="btn-sm"
-														aria-label={`Create reset link for ${person.email}`}
-														disabled={busy !== null}
-														onClick={() => createLink(person, "reset")}
-														data-testid={`person-reset-${person.email}`}
-													>
-														Create reset link
-													</Button>
-												) : null}
-												<Button
-													className="btn-sm"
-													aria-label={`End sessions for ${person.email}`}
-													disabled={busy !== null}
-													onClick={() => {
-														setActionError(null);
-														setLinkNotice(null);
-														setConfirmEnd(person);
-													}}
-													data-testid={`person-sessions-${person.email}`}
-												>
-													End sessions
-												</Button>
-												{admin ? null : (
-													<>
-														<Button
-															className="btn-sm"
-															aria-label={`Models for ${person.email}`}
-															disabled={busy !== null}
-															onClick={() => openModels(person)}
-															data-testid={`person-models-${person.email}`}
-														>
-															Models…
-														</Button>
-														<Button
-															className="btn-sm"
-															aria-label={`Revoke ${person.email}`}
-															disabled={busy !== null}
-															onClick={() =>
-																void mutate(
-																	`state:${person.email}`,
-																	() =>
-																		desktopBridge().revokePerson(
-																			person.email,
-																		),
-																)
-															}
-															data-testid={`person-revoke-${person.email}`}
-														>
-															Revoke
-														</Button>
-													</>
-												)}
-											</>
-										)
-									}
-								>
-									{named ? (
-										<div className="set-card-note mono">{person.email}</div>
-									) : null}
-									<div className="set-card-note">{personSummaryLine(person)}</div>
-									{credentialLine !== "" ? (
-										<div
-											className="set-card-note"
-											data-testid={`person-credential-${person.email}`}
-										>
-											{credentialLine}
-										</div>
-									) : null}
-									{person.link !== undefined ? (
-										<div
-											className="set-card-note"
-											data-testid={`person-link-state-${person.email}`}
-										>
-											{personLinkLine(person.link)}
-										</div>
-									) : null}
-								</SettingsCard>
-							);
-						})}
-					</SettingsCards>
 				)}
 			</div>
 			{editing !== undefined ? (
@@ -533,14 +340,11 @@ export function RealPeoplePane({
 						className="pdlg"
 						role="dialog"
 						aria-modal="true"
-						aria-label={`${editing.name ?? editing.email}: ${mocks.plainPeople ? "allowed models" : "models they may choose"}`}
+						aria-label={`${editing.name ?? editing.email}: allowed models`}
 						data-testid="person-models-dialog"
 					>
 						<div className="pdlg-head">
-							<span>
-								{editing.name ?? editing.email}:{" "}
-								{mocks.plainPeople ? "allowed models" : "models they may choose"}
-							</span>
+							<span>{editing.name ?? editing.email}: allowed models</span>
 							<button
 								type="button"
 								className="hact"
@@ -554,9 +358,6 @@ export function RealPeoplePane({
 						<div className="pdlg-body">
 							<div className="dim" style={{ fontSize: 12 }}>
 								{selectedList.length} of {every.length} models allowed.
-								{mocks.plainPeople
-									? null
-									: " Everything allowed is the same as no limit at all."}
 							</div>
 							<div
 								style={{
@@ -589,8 +390,8 @@ export function RealPeoplePane({
 										</div>
 										{provider.models.map((model) => {
 											const value = `${provider.id}/${model.id}`;
-											return mocks.plainPeople ? (
-												<div key={value} className="mock-model">
+											return (
+												<div key={value} className="model-switch">
 													<span style={{ fontSize: 12 }}>
 														{model.name}
 													</span>
@@ -612,28 +413,6 @@ export function RealPeoplePane({
 														<i />
 													</button>
 												</div>
-											) : (
-												<label
-													key={value}
-													className="row"
-													style={{ gap: 8 }}
-												>
-													<input
-														type="checkbox"
-														checked={chosen.has(value)}
-														onChange={() => toggleModel(value)}
-														data-testid={`person-model-${value}`}
-													/>
-													<span style={{ fontSize: 12 }}>
-														{model.name}
-													</span>
-													<span
-														className="dim mono"
-														style={{ fontSize: 11 }}
-													>
-														{model.id}
-													</span>
-												</label>
 											);
 										})}
 									</div>

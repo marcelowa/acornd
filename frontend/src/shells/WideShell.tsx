@@ -1,4 +1,3 @@
-import { useUiMocks } from "../uiMocks";
 import { Fragment, useEffect, type CSSProperties } from "react";
 import type { HostCapabilities, InputCapabilities, LayoutMode } from "../bridge";
 import { Button, Dot } from "../components/primitives";
@@ -9,7 +8,7 @@ import { Composer } from "../composer/Composer";
 import { RealInspector } from "../inspector/RealInspector";
 import { Palette } from "../palette/Palette";
 import { Transcript } from "../transcript/Transcript";
-import { formatConversationAge, formatConversationCost, groupConversations } from "../gatewayData";
+import { formatConversationAge, groupConversations } from "../gatewayData";
 import { gatewayStateLabel, retryGateway, switchGateway } from "../gateways";
 import type { NavigationHost } from "../routes";
 import { ReleaseMark } from "../components/ReleaseMark";
@@ -48,7 +47,6 @@ export function WideShell({
 	layout,
 	controller,
 }: WideShellProps) {
-	const mocks = useUiMocks();
 	void onToggleTheme;
 	void onToggleShortcuts;
 	void layout;
@@ -300,11 +298,11 @@ export function WideShell({
 										onClick={() => setShowHidden((value) => !value)}
 										data-testid="hidden-filter"
 									>
-										{mocks.archive ? "Archived" : "Hidden"} <b>{hiddenCount}</b>
+										Archived <b>{hiddenCount}</b>
 									</button>
 								) : (
 									<div className="hchip">
-										{mocks.archive ? "Archived" : "Hidden"} <b>{hiddenCount}</b>
+										Archived <b>{hiddenCount}</b>
 									</div>
 								)}
 							</div>
@@ -347,15 +345,11 @@ export function WideShell({
 							) : realMode ? (
 								showHidden ? (
 									<>
-										<div className="grp">
-											{mocks.archive ? "Archived" : "Hidden"}
-										</div>
+										<div className="grp">Archived</div>
 										{real.conversations.filter((item) => item.hidden).length ===
 										0 ? (
 											<div className="empty-pane" data-testid="empty-hidden">
-												{mocks.archive
-													? "No archived sessions"
-													: "No hidden sessions"}
+												No archived sessions
 											</div>
 										) : (
 											real.conversations
@@ -398,9 +392,7 @@ export function WideShell({
 															}
 															data-testid={`restore-${conversation.id}`}
 														>
-															{mocks.archive
-																? "unarchive"
-																: "restore"}
+															unarchive
 														</button>
 													</div>
 												))
@@ -563,13 +555,6 @@ export function WideShell({
 																					}
 																				/>
 																			</span>
-																			{mocks.hideCost ? null : (
-																				<span>
-																					{formatConversationCost(
-																						conversation.cost,
-																					)}
-																				</span>
-																			)}
 																		</span>
 																	</button>
 																	<button
@@ -1312,7 +1297,7 @@ export function WideShell({
 								})
 							}
 						>
-							<span>{mocks.archive ? "Archive" : "Hide"}</span>
+							<span>Archive</span>
 						</button>
 						{menuConversation.running ? (
 							<>

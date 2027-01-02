@@ -60,7 +60,6 @@ export function createEngines(): WorkspaceEngineInfo[] {
 		isolated: false,
 		installed: true,
 		version: "",
-		substitutes: false,
 		problem: "not isolated",
 	});
 	return list;

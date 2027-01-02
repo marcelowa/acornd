@@ -1,27 +1,40 @@
 import { useState } from "react";
-import type { SecretMeta } from "../../../bridge";
-import { Button, Tag } from "../../../components/primitives";
-import { restartLabel } from "../../../lib/restartLabel";
-import { SecretDialog } from "../../../settings/RealSecretsPane";
-import { secretLocationsLabel } from "../../../settings/settingsData";
-import type { MockSecretGroupProps } from "../../../uiMocks";
-import { mockDate } from "./mockDate";
+import type { SecretMeta } from "../bridge";
+import { FormDialog } from "../components/FormDialog";
+import { Button, Tag } from "../components/primitives";
+import { formatDateTime } from "../lib/format";
+import { restartLabel } from "../lib/restartLabel";
+import { secretLocationsLabel } from "./settingsData";
 
-export function SecretGroup(props: MockSecretGroupProps) {
-	const { scope, substitutes, busy, overriddenNames, workspace } = props;
+/** One scope's secrets as rows; a row opens the details with Edit and Forget. */
+export function SecretList({
+	secrets,
+	scope,
+	busy,
+	workspace,
+	replacedHere,
+	canEdit,
+	onEdit,
+	onForget,
+}: {
+	secrets: SecretMeta[];
+	scope: "workspace" | "global";
+	busy: boolean;
+	workspace: string;
+	/** Names of the global secrets this workspace has its own value for. */
+	replacedHere: Set<string>;
+	canEdit: (secret: SecretMeta) => boolean;
+	onEdit: (secret: SecretMeta) => void;
+	onForget: (name: string) => void;
+}) {
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [confirming, setConfirming] = useState(false);
-	// Global secrets are listed only under Global; a workspace value that replaces one stays here.
-	const secrets =
-		scope === "workspace"
-			? props.secrets.filter((item) => item.source !== "global")
-			: props.secrets;
-	const replaces = (item: SecretMeta): string => {
+	const noteFor = (item: SecretMeta): string => {
 		if (scope === "workspace") return item.overrides === true ? "replaces global" : "";
-		return overriddenNames.has(item.name) ? `replaced in ${workspace}` : "";
+		return replacedHere.has(item.name) ? `replaced in ${workspace}` : "";
 	};
 	const secret = secrets.find((item) => item.name === open);
-	const note = secret === undefined ? "" : replaces(secret);
+	const note = secret === undefined ? "" : noteFor(secret);
 	const prefix = scope === "global" ? "secret-global" : "secret";
 	const close = (): void => {
 		setOpen(undefined);
@@ -39,44 +52,44 @@ export function SecretGroup(props: MockSecretGroupProps) {
 	return (
 		<>
 			<div
-				className="mock-list"
+				className="row-list"
 				data-testid={scope === "workspace" ? "secrets-cards" : "secrets-global-cards"}
 			>
 				{secrets.map((item) => (
 					<button
 						type="button"
-						className="mock-row secret"
+						className="list-row secret-row"
 						key={item.name}
 						onClick={() => setOpen(item.name)}
 						data-testid={`${prefix}-row-${item.name}`}
 					>
 						<span className="main mono">
 							{item.name}
-							{replaces(item) === "" ? null : (
+							{noteFor(item) === "" ? null : (
 								<>
 									{" "}
-									<Tag tone="mute">{replaces(item)}</Tag>
+									<Tag tone="mute">{noteFor(item)}</Tag>
 								</>
 							)}
 						</span>
-						<span className="mock-side">Rotated {mockDate(item.rotatedAt)}</span>
+						<span className="side-facts">Rotated {formatDateTime(item.rotatedAt)}</span>
 					</button>
 				))}
 			</div>
 			{secret === undefined ? null : (
-				<SecretDialog title={secret.name} busy={busy} onClose={close}>
+				<FormDialog title={secret.name} testId="secret-dialog" busy={busy} onClose={close}>
 					<div className="pdlg-body">
-						<dl className="mock-facts" data-testid="secret-detail">
+						<dl className="detail-facts" data-testid="secret-detail">
 							<dt>Name</dt>
 							<dd className="mono">{secret.name}</dd>
 							<dt>Description</dt>
 							<dd>{secret.description || "—"}</dd>
 							<dt>Rotated</dt>
-							<dd>{mockDate(secret.rotatedAt)}</dd>
+							<dd>{formatDateTime(secret.rotatedAt)}</dd>
 							<dt>Hosts</dt>
 							<dd className="mono">{(secret.hosts ?? []).join(", ") || "—"}</dd>
 							<dt>Locations</dt>
-							<dd>{secretLocationsLabel(secret, substitutes)}</dd>
+							<dd>{secretLocationsLabel(secret)}</dd>
 							<dt>Scope</dt>
 							<dd>{note === "" ? scope : `${scope}, ${note}`}</dd>
 							<dt>Placeholder</dt>
@@ -91,19 +104,23 @@ export function SecretGroup(props: MockSecretGroupProps) {
 					</div>
 					<div className="pdlg-foot">
 						{confirming ? (
-							<div className="mock-actions" style={{ alignItems: "center" }}>
+							<div className="dialog-actions" style={{ alignItems: "center" }}>
 								<span style={{ color: "var(--err)", fontSize: 13 }}>
 									Forget {secret.name}?
 								</span>
 								{scope === "workspace" && secret.overrides === true ? (
-									<span className="mock-consequence">
+									<span className="consequence">
 										{workspace} will use the global value.
 									</span>
 								) : null}
 								{secret.restartKind === undefined ? null : (
 									<Tag tone="warn">{restartLabel(secret.restartKind)}</Tag>
 								)}
-								<Button className="btn-sm" onClick={() => setConfirming(false)}>
+								<Button
+									className="btn-sm"
+									onClick={() => setConfirming(false)}
+									data-testid={`${prefix}-delete-cancel-${secret.name}`}
+								>
 									Keep
 								</Button>
 								<Button
@@ -111,36 +128,41 @@ export function SecretGroup(props: MockSecretGroupProps) {
 									disabled={busy}
 									onClick={() => {
 										close();
-										props.onForget(scope, secret.name);
+										onForget(secret.name);
 									}}
+									data-testid={`${prefix}-delete-confirm-${secret.name}`}
 								>
 									Forget
 								</Button>
 							</div>
 						) : (
-							<div className="mock-actions">
+							<div className="dialog-actions">
 								<Button
 									className="btn-sm"
+									disabled={busy}
 									onClick={() => setConfirming(true)}
 									data-testid="secret-detail-forget"
 								>
 									Forget
 								</Button>
-								<Button
-									variant="primary"
-									className="btn-sm"
-									onClick={() => {
-										close();
-										props.onEdit(secret, scope);
-									}}
-									data-testid="secret-detail-edit"
-								>
-									Edit
-								</Button>
+								{canEdit(secret) ? (
+									<Button
+										variant="primary"
+										className="btn-sm"
+										disabled={busy}
+										onClick={() => {
+											close();
+											onEdit(secret);
+										}}
+										data-testid="secret-detail-edit"
+									>
+										Edit
+									</Button>
+								) : null}
 							</div>
 						)}
 					</div>
-				</SecretDialog>
+				</FormDialog>
 			)}
 		</>
 	);

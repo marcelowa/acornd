@@ -128,22 +128,6 @@ const revokedPeople = cloneFixture(defaultSlice8People).map((person) =>
 		: person,
 );
 
-const linkedPeople = cloneFixture(defaultSlice8People).map((person) => {
-	if (person.email === "guest@example.com") {
-		return {
-			...person,
-			link: { kind: "invite", expires: "2026-12-24T12:00:00Z" },
-		};
-	}
-	if (person.email === "sofia@example.com") {
-		return {
-			...person,
-			link: { kind: "reset", expires: "2026-12-24T12:00:00Z" },
-		};
-	}
-	return person;
-});
-
 function setInputValue(testId: string, value: string): void {
 	const element = findTestId(testId);
 	if (!(element instanceof HTMLInputElement)) {
@@ -187,6 +171,12 @@ async function waitForPeopleCards(): Promise<void> {
 	});
 }
 
+async function openPerson(email: string): Promise<void> {
+	await waitForPeopleCards();
+	await clickTestId(`person-row-${email}`);
+	await waitForTestId("person-detail");
+}
+
 const meta = {
 	title: "Screens/Settings/People",
 	component: App,
@@ -223,18 +213,25 @@ export const EmptyInstall: Story = {
 };
 
 export const PeopleCards: Story = {
-	name: "People: Cards — admin, active, invited and Guest rows; no credential",
+	name: "People: List — name, email, status and role",
 	parameters: storyParameters(peopleFixture()),
 };
 
 export const RevokedRow: Story = {
-	name: "People: Revoked row — Restore",
+	name: "People: Details revoked — Restore",
 	parameters: storyParameters(peopleFixture({ people: revokedPeople })),
+	play: async () => {
+		await openPerson("guest@example.com");
+		await waitForTestId("person-restore-guest@example.com");
+	},
 };
 
-export const LinkState: Story = {
-	name: "People: Link state — Invite and Reset links open",
-	parameters: storyParameters(peopleFixture({ people: linkedPeople })),
+export const Details: Story = {
+	name: "People: Details — models, Create workspaces, times and actions",
+	parameters: storyParameters(peopleFixture()),
+	play: async () => {
+		await openPerson("sofia@example.com");
+	},
 };
 
 export const AddPersonForm: Story = {
@@ -269,7 +266,7 @@ export const ModelsDialog: Story = {
 	name: "People: Models dialog — 2 of 5 models allowed",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-models-sofia@example.com");
 		await waitForTestId("person-models-dialog");
 	},
@@ -279,7 +276,7 @@ export const ModelsDialogEmpty: Story = {
 	name: "People: Models dialog empty — no models to choose from yet",
 	parameters: storyParameters(peopleFixture({ providerCatalog: { providers: [] } })),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-models-sofia@example.com");
 		await waitForTestId("person-models-dialog");
 	},
@@ -289,7 +286,7 @@ export const InviteLinkDialog: Story = {
 	name: "People: Invite link dialog — URL, code and expiry",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("guest@example.com");
 		await clickTestId("person-invite-guest@example.com");
 		await waitForTestId("person-link-dialog");
 	},
@@ -299,7 +296,7 @@ export const ResetLinkDialog: Story = {
 	name: "People: Reset link dialog — URL, code and expiry",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-reset-sofia@example.com");
 		await waitForTestId("person-link-dialog");
 	},
@@ -309,7 +306,7 @@ export const EndSessionsDialog: Story = {
 	name: "People: End sessions dialog — sign out every device",
 	parameters: storyParameters(peopleFixture()),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 	},
@@ -323,7 +320,7 @@ export const EndSessionsError: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 		await clickTestId("person-sessions-confirm-sofia@example.com");
@@ -339,7 +336,7 @@ export const EndSessionsBusy: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-sessions-sofia@example.com");
 		await waitForTestId("person-sessions-dialog");
 		await clickTestId("person-sessions-confirm-sofia@example.com");
@@ -355,7 +352,7 @@ export const ActionError: Story = {
 		}),
 	),
 	play: async () => {
-		await waitForPeopleCards();
+		await openPerson("sofia@example.com");
 		await clickTestId("person-reset-sofia@example.com");
 		await waitForTestId("people-action-error");
 	},

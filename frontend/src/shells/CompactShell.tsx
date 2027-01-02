@@ -1,4 +1,3 @@
-import { useUiMocks } from "../uiMocks";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ThemeChoice } from "../preferences";
 import { useActiveWorkspace } from "../workspaceScope";
@@ -461,7 +460,6 @@ function CompactConsole({
 }
 
 function GlobalSheets({ controller }: { controller: ConsoleController }) {
-	const mocks = useUiMocks();
 	const {
 		realMode,
 		real,
@@ -624,8 +622,7 @@ function GlobalSheets({ controller }: { controller: ConsoleController }) {
 		<BottomSheet
 			title="Inspector"
 			testId="inspector-sheet"
-			tall
-			full={mocks.fullInspector}
+			full
 			onClose={() => setInspectorOpen(false)}
 		>
 			{realMode ? <RealInspector data={real.inspector} /> : <PreviewInspector />}

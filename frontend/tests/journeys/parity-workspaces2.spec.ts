@@ -15,7 +15,6 @@ const engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: true,
 		version: "0.11.0",
-		substitutes: true,
 		problem: "",
 	},
 	{
@@ -24,7 +23,6 @@ const engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: true,
 		version: "0.5.0",
-		substitutes: true,
 		problem: "",
 	},
 	{
@@ -33,7 +31,6 @@ const engines: WorkspaceEngineInfo[] = [
 		isolated: true,
 		installed: false,
 		version: "",
-		substitutes: true,
 		problem: "",
 	},
 	{
@@ -42,7 +39,6 @@ const engines: WorkspaceEngineInfo[] = [
 		isolated: false,
 		installed: true,
 		version: "",
-		substitutes: false,
 		problem: "not isolated",
 	},
 ];

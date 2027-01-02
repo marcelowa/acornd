@@ -61,12 +61,12 @@ export const Closed: Story = {
 };
 
 export const RailHidesSession: Story = {
-	name: "Rail: Hidden session — Hidden 1, no hidden row",
+	name: "Rail: Archived session — Archived 1, no archived row",
 	parameters: { storybook: { fixture: "console-hidden", workspace: "home" } },
 };
 
 export const FilterOn: Story = {
-	name: "Rail: Hidden filter on — hidden row and Restore",
+	name: "Rail: Archived filter on — archived row and Unarchive",
 	parameters: { storybook: { fixture: "console-hidden", workspace: "home" } },
 	play: async () => {
 		// Wait for the loaded workspace before opening the filter, or the workspace switch resets it.

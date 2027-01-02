@@ -210,9 +210,9 @@ describe("Account passkeys", () => {
 		const renamePasskey = vi.spyOn(bridge, "renamePasskey");
 		const removePasskey = vi.spyOn(bridge, "removePasskey");
 		render(<RealAccountPane />);
-		const table = await screen.findByTestId("account-passkeys-table");
+		const table = await screen.findByTestId("account-passkeys-list");
 		expect(table).toHaveTextContent("Laptop");
-		expect(table).toHaveTextContent("2026-12-01T10:00:00Z");
+		expect(table).toHaveTextContent("December 1, 2026");
 		expect(table).toHaveTextContent("coding.tailed76ef.ts.net");
 		expect(table.textContent ?? "").not.toContain("credential");
 		expect(table.textContent ?? "").not.toContain("public_key");
@@ -244,7 +244,7 @@ describe("Account passkeys", () => {
 			new Error("a person needs a password or a passkey"),
 		);
 		render(<RealAccountPane />);
-		await screen.findByTestId("account-passkeys-table");
+		await screen.findByTestId("account-passkeys-list");
 		const user = userEvent.setup();
 		await user.click(screen.getByTestId("account-passkey-remove-pk-laptop"));
 		expect(await screen.findByTestId("account-passkey-error")).toHaveTextContent(
@@ -281,7 +281,7 @@ describe("Account passkeys", () => {
 				<StepUpDialog />
 			</>,
 		);
-		await screen.findByTestId("account-passkeys-table");
+		await screen.findByTestId("account-passkeys-list");
 		const user = userEvent.setup();
 		await user.type(screen.getByTestId("account-passkey-name-input"), "Desk key");
 		await user.click(screen.getByTestId("account-passkey-add"));
@@ -302,7 +302,7 @@ describe("Account passkeys", () => {
 				</div>
 			</div>,
 		);
-		expect(await screen.findByTestId("account-passkeys-table")).toBeVisible();
+		expect(await screen.findByTestId("account-passkeys-list")).toBeVisible();
 		expect(screen.getByTestId("account-passkey-add")).toBeVisible();
 		expect(screen.getByTestId("account-passkey-rename-pk-laptop")).toBeVisible();
 	});

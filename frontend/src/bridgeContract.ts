@@ -313,7 +313,6 @@ export interface WorkspaceEngineInfo {
 	isolated: boolean;
 	installed: boolean;
 	version?: string | undefined;
-	substitutes?: boolean | undefined;
 	problem?: string | undefined;
 }
 
@@ -388,7 +387,6 @@ export interface SecretMeta {
 	substitution?: { headers: boolean; query: boolean; body: boolean } | undefined;
 	placeholder?: string | undefined;
 	format?: string | undefined;
-	allowEnv: boolean;
 	rotatedAt: string;
 	overrides?: boolean | undefined;
 	overridden?: boolean | undefined;
@@ -402,6 +400,8 @@ export interface SecretsAnswer {
 	global: SecretMeta[];
 	own: SecretMeta[];
 	effective: SecretMeta[];
+	/** Set only when the gateway knows this workspace's engine has no secrets. */
+	noSecrets?: boolean | undefined;
 }
 
 export interface SecretWrite {
@@ -414,7 +414,6 @@ export interface SecretWrite {
 		| undefined;
 	placeholder?: string | undefined;
 	format?: string | undefined;
-	allowEnv?: boolean | undefined;
 }
 
 export interface PersonLink {

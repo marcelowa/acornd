@@ -198,7 +198,7 @@ export const SessionMenuNotRunning: Story = {
 };
 
 export const SessionMenuDisabled: Story = {
-	name: "Session menu: Disabled — Rename and Hide disabled",
+	name: "Session menu: Disabled — Rename and Archive disabled",
 	parameters: {
 		storybook: { fixture: menuDisabledFixture(), workspace: HOME_WORKSPACE },
 	},
@@ -207,8 +207,8 @@ export const SessionMenuDisabled: Story = {
 		await waitForCondition(
 			() =>
 				findMenuItem(menu, "Rename")?.disabled === true &&
-				findMenuItem(menu, "Hide")?.disabled === true,
-			"session menu did not disable Rename and Hide",
+				findMenuItem(menu, "Archive")?.disabled === true,
+			"session menu did not disable Rename and Archive",
 		);
 	},
 };

@@ -84,20 +84,20 @@ Story-local helpers and fixtures live next to the stories they serve.
 - **Folder and title tree match.** Use `Components/...`, `Screens/...`, `Features/...` or
   `Changes/...` with the same segments as the folders.
 - **Prefix sub-states so they group and sort together.** Put a short prefix before `:`, for
-  example `Rail: Running`, `Rail: Hidden filter on`, `Rail: Closed`, `Models: Loading`,
+  example `Rail: Running`, `Rail: Archived filter on`, `Rail: Closed`, `Models: Loading`,
   `Models: Error — Retry`, `Login: Outcome success`.
 - **One story = one state.** A mode is a toolbar choice, not a story.
 - **The name must match visible pixels.** A reviewer must see what the name says without reading
   source: state text or a control in the screen (error sentence, `Loading…`, `No sessions yet`,
-  `Hidden 1`, `Restore`, `Retry`, `Restart pending`), or a clearly visible absence/change
-  (`Rail: Closed — session exists, only expand control`, `Rail: Hidden session — Hidden 1, no
-  hidden row`).
-- **One condition per story unless the name names both.** Do not combine hidden filter and closed
+  `Archived 1`, `Unarchive`, `Retry`, `Restart pending`), or a clearly visible absence/change
+  (`Rail: Closed — session exists, only expand control`, `Rail: Archived session — Archived 1, no
+  archived row`).
+- **One condition per story unless the name names both.** Do not combine archived filter and closed
   rail in one catch-all story.
 - **No “Default” as the only state.** Name the base state instead.
-- **Error, loading, empty, hidden and closed states name the visible cue**, for example
+- **Error, loading, empty, archived and closed states name the visible cue**, for example
   `Gateway offline — No answer, Retry and Gateways…`, `Workspace opening — attaching`,
-  `Sessions empty — No sessions yet`, `Rail: Hidden filter on — hidden row and Restore`.
+  `Sessions empty — No sessions yet`, `Rail: Archived filter on — archived row and Unarchive`.
 - **No two stories with different names may look identical.** If the only difference is a mode
   combination, that is the toolbar. If two states really look the same, merge them or make the
   state visible in the UI.
@@ -239,17 +239,18 @@ frame with a 360 × 780 CSS px screen (Samsung Galaxy S25) and a rounded border.
 in the `preview.tsx` decorator and `.storybook/storybook.css`; it does not change the three
 toolbar axes or the light/dark tokens.
 
-## Hidden session example
+## Archived session example
 
-The fixture has one conversation (id 7, “First”) with `hidden: true`.
+The fixture has one conversation (id 7, “First”) with `hidden: true`, which the product calls
+archived.
 
-- `Screens/Console/Rail` — `Rail: Hidden session — Hidden 1, no hidden row`: rail open, hidden
-  filter off. The rail shows `Hidden 1` and no hidden row (with this single hidden fixture it
-  also shows `No sessions yet`); the transcript and title still show the hidden conversation
+- `Screens/Console/Rail` — `Rail: Archived session — Archived 1, no archived row`: rail open,
+  archived filter off. The rail shows `Archived 1` and no archived row (with this single fixture it
+  also shows `No sessions yet`); the transcript and title still show the archived conversation
   because it is the active conversation.
-- `Screens/Console/Rail` — `Rail: Hidden filter on — hidden row and Restore`: play clicks the real
-  `hidden-filter` control; the rail or compact sessions screen shows the Hidden section, the
-  “First” row and `Restore`.
+- `Screens/Console/Rail` — `Rail: Archived filter on — archived row and Unarchive`: play clicks the
+  real `hidden-filter` control; the rail or compact sessions screen shows the Archived section, the
+  “First” row and `Unarchive`.
 - `Screens/Console/Rail` — `Rail: Closed — session exists, only expand control`: a normal visible
   session with `acornd.ui.railCollapsed` set; the rail is collapsed to the expand control.
 

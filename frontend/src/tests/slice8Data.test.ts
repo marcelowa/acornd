@@ -72,7 +72,6 @@ describe("workspace listing parsing", () => {
 					isolated: true,
 					installed: true,
 					version: "0.11.0",
-					substitutes: true,
 				},
 				{
 					name: "microsandbox",
@@ -112,7 +111,6 @@ describe("workspace listing parsing", () => {
 				isolated: true,
 				installed: true,
 				version: "0.11.0",
-				substitutes: true,
 				problem: "",
 			},
 			{
@@ -121,7 +119,6 @@ describe("workspace listing parsing", () => {
 				isolated: false,
 				installed: false,
 				version: "",
-				substitutes: false,
 				problem: "needs /dev/kvm",
 			},
 		]);
@@ -332,7 +329,6 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 					substitution: { headers: false, query: false, body: false },
 					placeholder: "123456789",
 					format: "9-digit ID number",
-					allowEnv: true,
 					rotatedAt: "2026-12-10T09:00:00Z",
 					overridden: true,
 				},
@@ -345,7 +341,6 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 					scope: "workspace",
 					workspace: "/srv/workspaces/acornd",
 					substitution: { headers: true },
-					allowEnv: false,
 					rotatedAt: "2026-12-12T15:45:00Z",
 					overrides: true,
 				},
@@ -357,7 +352,6 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 					scope: "workspace",
 					source: "workspace",
 					hosts: "bad",
-					allowEnv: false,
 					rotatedAt: "2026-12-12T15:45:00Z",
 				},
 			],
@@ -369,7 +363,6 @@ describe("support, runs, agents, defaults, secrets, people and updates", () => {
 			hosts: ["api.github.com"],
 			placeholder: "123456789",
 			format: "9-digit ID number",
-			allowEnv: true,
 			overridden: true,
 			overrides: false,
 		});

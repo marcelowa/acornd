@@ -156,7 +156,7 @@ test.describe("compact web host against a real gateway", () => {
 		await expect(rows.first()).toContainText("hello from the compact journey");
 		await search.fill("");
 		await page.getByTestId("hidden-filter").click();
-		await expect(page.getByTestId("empty-hidden")).toContainText("No hidden sessions");
+		await expect(page.getByTestId("empty-hidden")).toContainText("No archived sessions");
 		await page.getByTestId("hidden-filter").click();
 		await page.getByTestId("compact-workspace-switcher").click();
 		await expect(page.getByTestId("workspace-sheet")).toContainText("personal");

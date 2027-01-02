@@ -139,7 +139,7 @@ export const PaletteNoShortcutHints: Story = {
 };
 
 export const PaletteDisabledItems: Story = {
-	name: "Palette: New session, Hide and Stop run disabled",
+	name: "Palette: New session, Archive and Stop run disabled",
 	parameters: {
 		storybook: {
 			fixture: paletteDisabledFixture(),

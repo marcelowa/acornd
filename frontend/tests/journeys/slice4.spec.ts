@@ -196,7 +196,7 @@ test("creates a session, streams a reply, stops a run and reads real chips", asy
 	await expect(page.locator(".conv-head .ct")).toHaveText("Hello session", {
 		timeout: 2000,
 	});
-	await expect(page.getByTestId("conversation-conv-1")).toContainText("$0.12");
+	await expect(page.getByTestId("conversation-conv-1")).not.toContainText("$");
 	await expect(page.getByTestId("transcript")).toContainText("Final reply", {
 		timeout: 3000,
 	});

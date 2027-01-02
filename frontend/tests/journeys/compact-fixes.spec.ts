@@ -434,7 +434,7 @@ test("settings keeps the previous pane and scroll while loading, caches panes, a
 	await expect(page.getByTestId("settings-progress")).toHaveCount(0);
 });
 
-test("compact secrets are stacked cards with no horizontal overflow while wide keeps the table", async ({
+test("compact secrets are a list with no horizontal overflow and edit in a dialog", async ({
 	page,
 }) => {
 	await openCompact(
@@ -453,17 +453,16 @@ test("compact secrets are stacked cards with no horizontal overflow while wide k
 		() => document.documentElement.scrollWidth <= window.innerWidth,
 	);
 	expect(overflow).toBe(true);
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("api.github.com");
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toContainText("••••••••");
-	await page.getByTestId("secret-rotate-NPM_TOKEN").click();
-	await page.getByTestId("secret-rotate-input").fill("rotated-value");
-	await page.getByTestId("secret-rotate-save-NPM_TOKEN").click();
-	await expect.poll(async () => (await callsWith(page, "rotate_secret")).length).toBe(1);
-	await page.getByTestId("secret-delete-GITHUB_TOKEN").click();
-	await expect(page.getByTestId("secret-delete-confirm-GITHUB_TOKEN")).toBeVisible();
-	await page.getByTestId("secret-delete-confirm-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-row-NPM_TOKEN").click();
+	await page.getByTestId("secret-detail-edit").click();
+	await page.getByTestId("secret-value").fill("rotated-value");
+	await page.getByTestId("secret-save").click();
+	await expect.poll(async () => (await callsWith(page, "put_secret")).length).toBe(1);
+	await page.getByTestId("secret-global-row-GITHUB_TOKEN").click();
+	await page.getByTestId("secret-detail-forget").click();
+	await page.getByTestId("secret-global-delete-confirm-GITHUB_TOKEN").click();
 	await expect.poll(async () => (await callsWith(page, "delete_secret")).length).toBe(1);
-	await expect(page.getByTestId("secret-row-GITHUB_TOKEN")).toHaveCount(0);
+	await expect(page.getByTestId("secret-global-row-GITHUB_TOKEN")).toHaveCount(0);
 	expect(
 		await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
 	).toBe(true);

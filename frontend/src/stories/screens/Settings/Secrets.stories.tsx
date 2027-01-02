@@ -2,14 +2,15 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { App } from "../../../App";
 import { clickTestId, waitForTestId } from "../../../storybook/play";
 import {
-	envEngines,
 	fillTestId,
+	noSandboxFixture,
 	scrollIntoViewTestId,
 	secretsMultiLocationFixture,
 	secretsOverriddenFixture,
 	secretsRestartFixture,
 	secretsStory,
 	waitForCondition,
+	waitForSettled,
 	waitForText,
 } from "./settingsAgentsSecretsStoryData";
 
@@ -80,40 +81,72 @@ export const SecretsEmpty: Story = {
 	},
 };
 
+async function openDetail(row: string): Promise<void> {
+	await waitForTestId(row);
+	await waitForSettled();
+	await clickTestId(row);
+	await waitForTestId("secret-detail");
+}
+
+async function openEdit(row: string): Promise<void> {
+	await openDetail(row);
+	await clickTestId("secret-detail-edit");
+	await waitForTestId("secret-form");
+}
+
+async function openAdd(button: "secret-add" | "secret-add-global"): Promise<void> {
+	await waitForTestId("secret-global-row-GITHUB_TOKEN");
+	await waitForSettled();
+	await clickTestId(button);
+	await waitForTestId("secret-form");
+}
+
+const overridden = () => secretsStory({ slice8: { secrets: secretsOverriddenFixture } });
+const noSandbox = () => secretsStory({ slice8: { secrets: noSandboxFixture } });
+
 export const SecretsList: Story = {
-	name: "Secrets: List — own, global and inherited rows",
+	name: "Secrets: List — name and rotated time",
 	parameters: secretsStory(),
 	play: async () => {
-		await waitForTestId("secrets-cards");
-		await waitForText("GITHUB_TOKEN");
+		await waitForTestId("secret-row-NPM_TOKEN");
 	},
 };
 
 export const SecretsOverridden: Story = {
-	name: "Secrets: Overridden rows — replaces the global value",
-	parameters: secretsStory({ slice8: { secrets: secretsOverriddenFixture } }),
+	name: "Secrets: Replaced global — replaces global, replaced in acornd",
+	parameters: overridden(),
 	play: async () => {
 		await waitForTestId("secret-row-GITHUB_TOKEN");
-		await waitForTestId("secret-global-row-GITHUB_TOKEN");
-		await waitForText("replaces the global value");
+		await waitForText("replaced in acornd");
 	},
 };
 
-export const SecretsEnvDelivery: Story = {
-	name: "Secrets: Env delivery — env tags and locations",
-	parameters: secretsStory({ slice8: { engines: envEngines } }),
-	play: async () => {
-		await waitForTestId("secrets-cards");
-		await waitForText("GITHUB_TOKEN");
-	},
-};
-
-export const SecretsLocations: Story = {
-	name: "Secrets: Locations — headers, query, body",
+export const SecretsDetail: Story = {
+	name: "Secrets: Details — hosts, locations, scope, placeholder, Forget and Edit",
 	parameters: secretsStory({ slice8: { secrets: secretsMultiLocationFixture } }),
 	play: async () => {
-		await waitForTestId("secret-row-GITHUB_TOKEN");
+		await openDetail("secret-global-row-GITHUB_TOKEN");
 		await waitForText("headers, query, body");
+	},
+};
+
+export const SecretsDeleteConfirmation: Story = {
+	name: "Secrets: Forget confirmation — the global value will be used",
+	parameters: overridden(),
+	play: async () => {
+		await openDetail("secret-row-GITHUB_TOKEN");
+		await clickTestId("secret-detail-forget");
+		await waitForText("will use the global value.");
+	},
+};
+
+export const SecretsForgetRestart: Story = {
+	name: "Secrets: Forget confirmation — worker will restart",
+	parameters: secretsStory({ slice8: { secrets: secretsRestartFixture } }),
+	play: async () => {
+		await openDetail("secret-row-NPM_TOKEN");
+		await clickTestId("secret-detail-forget");
+		await waitForText("worker will restart");
 	},
 };
 
@@ -121,9 +154,7 @@ export const SecretsAddForm: Story = {
 	name: "Secrets: Add form — Add a secret to this workspace",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-add");
-		await waitForTestId("secret-form");
-		await waitForText("Add a secret to this workspace");
+		await openAdd("secret-add");
 	},
 };
 
@@ -131,29 +162,57 @@ export const SecretsAddGlobalForm: Story = {
 	name: "Secrets: Add global form — Add a global secret",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-add-global");
-		await waitForTestId("secret-form");
-		await waitForText("Add a global secret");
+		await openAdd("secret-add-global");
 	},
 };
 
-export const SecretsOverrideForm: Story = {
-	name: "Secrets: Override form — Override GITHUB_TOKEN here",
+export const SecretsEditGlobal: Story = {
+	name: "Secrets: Edit global — applies to All workspaces",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-override-GITHUB_TOKEN");
-		await waitForTestId("secret-form");
-		await waitForText("Override GITHUB_TOKEN here");
+		await openEdit("secret-global-row-GITHUB_TOKEN");
 	},
 };
 
-export const SecretsRotateForm: Story = {
-	name: "Secrets: Rotate form — Replace NPM_TOKEN",
+export const SecretsEditGlobalHere: Story = {
+	name: "Secrets: Edit global — only this workspace, value required",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-rotate-NPM_TOKEN");
-		await waitForTestId("secret-rotate-form-NPM_TOKEN");
-		await waitForText("Replace NPM_TOKEN");
+		await openEdit("secret-global-row-GITHUB_TOKEN");
+		await clickTestId("secret-only-here");
+	},
+};
+
+export const SecretsEditWorkspace: Story = {
+	name: "Secrets: Edit workspace secret — value Unchanged",
+	parameters: secretsStory(),
+	play: async () => {
+		await openEdit("secret-row-NPM_TOKEN");
+	},
+};
+
+export const SecretsEditReplacedGlobal: Story = {
+	name: "Secrets: Edit replaced global — workspaces without their own value",
+	parameters: overridden(),
+	play: async () => {
+		await openEdit("secret-global-row-GITHUB_TOKEN");
+		await waitForText("Workspaces without their own value");
+	},
+};
+
+export const SecretsNoSandbox: Story = {
+	name: "Secrets: No sandbox — Secrets need a sandbox.",
+	parameters: noSandbox(),
+	play: async () => {
+		await waitForText("Secrets need a sandbox.");
+	},
+};
+
+export const SecretsNoSandboxEdit: Story = {
+	name: "Secrets: No sandbox — edit a global secret, All workspaces only",
+	parameters: noSandbox(),
+	play: async () => {
+		await openEdit("secret-global-row-GITHUB_TOKEN");
 	},
 };
 
@@ -161,12 +220,10 @@ export const SecretsValidationHosts: Story = {
 	name: "Secrets: Validation — hosts required, Save disabled",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-add");
-		await waitForTestId("secret-form");
+		await openAdd("secret-add");
 		await fillTestId("secret-name", "SENTRY_DSN");
 		await fillTestId("secret-description", "error reports");
 		await fillTestId("secret-value", "value");
-		await waitForText("This engine needs at least one host to deliver the value.");
 		await waitForCondition(() => {
 			const save = document.querySelector<HTMLButtonElement>('[data-testid="secret-save"]');
 			return save !== null && save.disabled;
@@ -179,31 +236,9 @@ export const SecretsQueryWarning: Story = {
 	name: "Secrets: Add form — query and body warning",
 	parameters: secretsStory(),
 	play: async () => {
-		await clickTestId("secret-add");
-		await waitForTestId("secret-form");
+		await openAdd("secret-add");
 		await clickTestId("secret-sub-query");
 		await clickTestId("secret-sub-body");
 		await waitForTestId("secret-query-body-warning");
-	},
-};
-
-export const SecretsDeleteConfirmation: Story = {
-	name: "Secrets: Delete confirmation — Forget GITHUB_TOKEN? Forget and Keep",
-	parameters: secretsStory(),
-	play: async () => {
-		await clickTestId("secret-delete-GITHUB_TOKEN");
-		await waitForTestId("secret-delete-confirm-GITHUB_TOKEN");
-		await waitForText("Forget GITHUB_TOKEN?");
-	},
-};
-
-export const SecretsForgetRestart: Story = {
-	name: "Secrets: Delete confirmation — restart required, worker will restart",
-	parameters: secretsStory({ slice8: { secrets: secretsRestartFixture } }),
-	play: async () => {
-		await clickTestId("secret-delete-NPM_TOKEN");
-		await waitForTestId("secret-delete-confirm-NPM_TOKEN");
-		await waitForText("worker will restart");
-		await scrollIntoViewTestId("secret-delete-confirm-NPM_TOKEN");
 	},
 };
