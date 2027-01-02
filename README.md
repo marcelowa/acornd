@@ -151,8 +151,8 @@ running, it installs to disk and takes effect at the next start.
   current tool round. **Stop** ends the run.
 - **Branches.** Fork a conversation before a user turn and edit the message that started the
   branch.
-- **Hide and restore.** Delete hides a conversation; it does not remove it. The transcript stays and
-  can come back from the rail.
+- **Archive and unarchive.** Archiving a conversation takes it off the list; it does not remove
+  it. The transcript stays and can come back from the rail.
 - **Drafts.** A half-typed message stays in its conversation, across reloads, workspaces, and
   machines.
 - **Attachments.** Send files and images with a message: 100 MB per file, 20 files and 500 MB per
@@ -277,6 +277,8 @@ You are a researcher. Read before you answer, and name the paths you relied on.
 ### Secrets
 
 Tool secrets are values a command needs. They stay out of the transcript and out of the model.
+They work only with a real sandbox (`bwrap`, `youki`, `microsandbox`): the `host` test engine has
+none.
 
 - Global or per workspace. A workspace secret with the same name wins.
 - The model sees names, descriptions, allowed hosts, substitution locations, placeholder and format
@@ -284,7 +286,7 @@ Tool secrets are values a command needs. They stay out of the transcript and out
 - A secret chooses where substitution applies: `headers` by default, and `--query` / `--body`
   opt-in. At least one location is required. The card and Settings warn that query and body values
   can appear in upstream logs, browser history or caches.
-- On a substitute engine, the sandbox variable holds the secret's placeholder: `$ACORND_<NAME>`
+- The sandbox variable holds the secret's placeholder: `$ACORND_<NAME>`
   by default, or a literal chosen for a form. An agent can propose another literal through a secret
   request when a form rejects it; the card shows the literal for approval. The format hint is a
   free-form suggestion only and is never enforced.
@@ -297,8 +299,7 @@ Tool secrets are values a command needs. They stay out of the transcript and out
   conflict with another keeps `$MSB_<NAME>`, and the gateway log names it. A legacy conflict is reported
   loudly and blocks delivery until it is fixed.
 - The engine swaps in the real value only for the secret's allowed hosts and only over HTTPS. A
-  plain HTTP request is not intercepted. On an environment engine the value is in the sandbox
-  environment instead, and no substitution is claimed.
+  plain HTTP request is not intercepted.
 - `${NAME}` and `{{NAME}}` are not placeholders. They pass through.
 - Stored 0600 in `~/.acornd/secrets.json`.
 
@@ -318,7 +319,7 @@ sandbox already has it or a worker or sandbox restart is owed.
 
 A secret added during a run is stored first. The gateway restarts the sandbox or worker when the
 turn settles and continues the run itself, so you do not resend anything. Rotating a value with the
-same placeholder is live on a substitute engine.
+same placeholder is live.
 
 On microsandbox, a new sandbox renders a custom placeholder in `sandbox.yaml`. Changing or adding a
 placeholder on an existing sandbox sets it through the pinned SDK bridge and takes effect after a
@@ -365,7 +366,7 @@ client.
   so you send a fresh invite. A person with no credential is marked in **Settings > People**.
 - Each person gets a personal workspace named after their address. A room has one owner and its
   guests. The owner invites, removes, and forgets. A guest may leave.
-- A guest can prompt, steer, stop, and compact. A guest cannot create, fork, hide, rename, reset,
+- A guest can prompt, steer, stop, and compact. A guest cannot create, fork, archive, rename, reset,
   or change the model.
 - The admin sets the models each person may use and whether a member may lead a room. The same
   list is in the terminal: `acornd people`; revoking there also ends their sessions.

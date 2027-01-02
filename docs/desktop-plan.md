@@ -179,13 +179,13 @@ bad email, 409 already claimed); Mac smoke on a fresh local install.
 
 ### 6. Session actions and saved drafts (size M)
 
-**You can:** rename and hide sessions, use the Hidden filter, fork at a message,
+**You can:** rename and archive sessions, use the Archived filter, fork at a message,
 compact (preview then apply), pin agent/model/effort per session and reset to defaults,
 and restore/send drafts.
 
 - Wire the session menu, message actions (Copy, Fork with `at`), compact preview/apply,
   draft save/clear and per-session pins to the existing routes.
-- Hidden filter uses the gateway's hidden state.
+- Archived filter uses the gateway's hidden state.
 
 ### 7. Composer while running and transcript depth (size M–L)
 
