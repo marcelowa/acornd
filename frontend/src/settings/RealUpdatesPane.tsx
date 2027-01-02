@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useState } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { UpdateStatus } from "../bridge";
@@ -18,6 +19,7 @@ export function RealUpdatesPane({
 	onCount: (value: string | undefined) => void;
 	onOpenReleases?: (() => void) | undefined;
 }) {
+	const mocks = useUiMocks();
 	const resource = usePaneResource<UpdateStatus>(settingsKeys.updates(gatewayId), loadUpdates);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
@@ -409,9 +411,11 @@ export function RealUpdatesPane({
 										}}
 									>
 										<span>Releases</span>
-										<span className="dim" style={{ fontSize: 11 }}>
-											See what changed, and pick a version to install
-										</span>
+										{mocks.plainReleases ? null : (
+											<span className="dim" style={{ fontSize: 11 }}>
+												See what changed, and pick a version to install
+											</span>
+										)}
 									</span>
 									<span className="spacer" />
 									<span aria-hidden="true">›</span>

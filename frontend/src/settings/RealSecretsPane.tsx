@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { registerBackCloser } from "../backStack";
 import { desktopBridge, errorSentence } from "../bridge";
@@ -44,6 +45,7 @@ export function RealSecretsPane({
 	workspace: string;
 	onCount: (value: string | undefined) => void;
 }) {
+	const mocks = useUiMocks();
 	const resource = usePaneResource<SecretsResource>(
 		settingsKeys.secrets(gatewayId, workspace),
 		() => loadSecrets(workspace),
@@ -254,6 +256,22 @@ export function RealSecretsPane({
 				</div>
 			);
 		}
+		if (mocks.SecretGroup !== undefined) {
+			return (
+				<mocks.SecretGroup
+					secrets={list}
+					scope={scope}
+					substitutes={substitutes}
+					busy={busy !== null}
+					overriddenNames={overriddenNames}
+					onRotate={(secret, actionScope) =>
+						setEditor({ kind: "rotate", scope: actionScope, secret })
+					}
+					onOverride={(secret) => setEditor({ kind: "override", secret })}
+					onForget={(actionScope, name) => void remove(actionScope, name)}
+				/>
+			);
+		}
 		return (
 			<SettingsCards
 				testId={scope === "workspace" ? "secrets-cards" : "secrets-global-cards"}
@@ -287,10 +305,12 @@ export function RealSecretsPane({
 				) : null}
 
 				<h3 className="card-h">This workspace</h3>
-				<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
-					What {workspace}'s commands may use. A value set here replaces a global entry
-					with the same name.
-				</div>
+				{mocks.plainSecrets ? null : (
+					<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
+						What {workspace}'s commands may use. A value set here replaces a global
+						entry with the same name.
+					</div>
+				)}
 				{renderGroup(
 					effective,
 					(secret) =>
@@ -316,9 +336,12 @@ export function RealSecretsPane({
 				</div>
 
 				<h3 className="card-h">Global</h3>
-				<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
-					Every workspace may use these. A workspace value with the same name wins there.
-				</div>
+				{mocks.plainSecrets ? null : (
+					<div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>
+						Every workspace may use these. A workspace value with the same name wins
+						there.
+					</div>
+				)}
 				{renderGroup(
 					global,
 					(secret) =>
@@ -434,6 +457,7 @@ function SecretEditor({
 	onCancel: () => void;
 	onSubmit: (run: () => Promise<void>) => Promise<void>;
 }) {
+	const mocks = useUiMocks();
 	const rotating = editor.kind === "rotate";
 	const overriding = editor.kind === "override";
 	const source = editor.kind === "override" ? "workspace" : editor.scope;
@@ -509,9 +533,11 @@ function SecretEditor({
 				data-testid={rotating ? `secret-rotate-form-${editor.secret.name}` : "secret-form"}
 			>
 				<div className="pdlg-body">
-					<div className="dim" style={{ fontSize: 12 }}>
-						{intro}
-					</div>
+					{mocks.plainSecrets && editor.kind === "create" ? null : (
+						<div className="dim" style={{ fontSize: 12 }}>
+							{intro}
+						</div>
+					)}
 					{rotating ? null : (
 						<>
 							<div className="frow">
@@ -539,9 +565,11 @@ function SecretEditor({
 										}
 										data-testid="secret-name"
 									/>
-									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-										Uppercase letters, digits, and underscores.
-									</div>
+									{mocks.plainSecrets ? null : (
+										<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+											Uppercase letters, digits, and underscores.
+										</div>
+									)}
 								</div>
 							</div>
 							<div className="frow">
@@ -598,13 +626,15 @@ function SecretEditor({
 										disabled={busy}
 										data-testid="secret-hosts"
 									/>
-									<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
-										Comma-separated. No scheme or path; a leading * is a
-										wildcard.
-										{substitutes && hostsList.length === 0
-											? " This engine needs at least one host to deliver the value."
-											: ""}
-									</div>
+									{mocks.plainSecrets ? null : (
+										<div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+											Comma-separated. No scheme or path; a leading * is a
+											wildcard.
+											{substitutes && hostsList.length === 0
+												? " This engine needs at least one host to deliver the value."
+												: ""}
+										</div>
+									)}
 								</div>
 							</div>
 							<div className="frow">
@@ -680,14 +710,18 @@ function SecretEditor({
 												disabled={busy}
 												data-testid="secret-placeholder"
 											/>
-											<div
-												className="dim"
-												style={{ fontSize: 11, marginTop: 4 }}
-											>
-												Empty uses{" "}
-												{name === "" ? "$ACORND_<NAME>" : `$ACORND_${name}`}
-												.
-											</div>
+											{mocks.plainSecrets ? null : (
+												<div
+													className="dim"
+													style={{ fontSize: 11, marginTop: 4 }}
+												>
+													Empty uses{" "}
+													{name === ""
+														? "$ACORND_<NAME>"
+														: `$ACORND_${name}`}
+													.
+												</div>
+											)}
 										</div>
 									</div>
 									<div className="frow">
@@ -748,9 +782,11 @@ function SecretEditor({
 							</div>
 						</>
 					)}
-					<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
-						{delivery}
-					</div>
+					{mocks.plainSecrets && substitutes ? null : (
+						<div className="dim" style={{ fontSize: 11, marginTop: 10 }}>
+							{delivery}
+						</div>
+					)}
 					{failure !== null ? (
 						<div
 							role="alert"
@@ -797,7 +833,7 @@ function SecretEditor({
 	);
 }
 
-function SecretDialog({
+export function SecretDialog({
 	title,
 	busy,
 	onClose,

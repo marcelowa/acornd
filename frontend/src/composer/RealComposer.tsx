@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { CommandRegistry } from "../commands";
 import type { InputCapabilities, SlashCommand } from "../bridge";
@@ -75,6 +76,7 @@ export function RealComposer({
 	focusSignal,
 	compact = false,
 }: Props) {
+	const mocks = useUiMocks();
 	const wrapperRef = useRef<HTMLDivElement>(null);
 	const [filter, setFilter] = useState("");
 	const slashWord = /^\/(\S*)$/.exec(text);
@@ -205,6 +207,19 @@ export function RealComposer({
 		contextUsed !== undefined &&
 		contextWindow !== undefined &&
 		contextUsed / contextWindow >= 0.7;
+
+	const closeButton = mocks.pickerClose ? (
+		<button
+			type="button"
+			className="hact pp-close"
+			aria-label="Close"
+			title="Close"
+			onClick={() => void commands.run("composer.close.picker")}
+			data-testid="picker-close"
+		>
+			×
+		</button>
+	) : null;
 
 	return (
 		<div className="composer-wrap" ref={wrapperRef}>
@@ -667,6 +682,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Model</span>
+						{closeButton}
 					</div>
 					<div className="pp-search">
 						<input
@@ -758,6 +774,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent</span>
+						{closeButton}
 					</div>
 					<div className="pp-sec">
 						{pins.agents.map((agent) => {
@@ -800,6 +817,7 @@ export function RealComposer({
 				>
 					<div className="pp-h">
 						<span>Agent, model and effort</span>
+						{closeButton}
 					</div>
 					<div className="pp-combined-body">
 						<section className="pp-sec" aria-label="Agent">

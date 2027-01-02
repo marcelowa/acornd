@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { PeopleAnswer, Person, PersonLinkAnswer } from "../bridge";
@@ -31,6 +32,7 @@ export function RealPeoplePane({
 	workspace: string;
 	onCount: (value: string | undefined) => void;
 }) {
+	const mocks = useUiMocks();
 	const resource = usePaneResource<PeopleBook>(settingsKeys.people(gatewayId, workspace), () =>
 		loadPeople(workspace),
 	);
@@ -311,6 +313,32 @@ export function RealPeoplePane({
 						</div>
 						<code className="mono">acornd people claim you@example.com</code>
 					</div>
+				) : mocks.PeopleList !== undefined ? (
+					<mocks.PeopleList
+						people={people}
+						busy={busy !== null}
+						onLink={createLink}
+						onEndSessions={(person) => setConfirmEnd(person)}
+						onModels={openModels}
+						onRevoke={(person) =>
+							void mutate(`state:${person.email}`, () =>
+								desktopBridge().revokePerson(person.email),
+							)
+						}
+						onRestore={(person) =>
+							void mutate(`state:${person.email}`, () =>
+								desktopBridge().restorePerson(person.email),
+							)
+						}
+						onCanCreate={(person) =>
+							void mutate(`canCreate:${person.email}`, () =>
+								desktopBridge().setPersonCanCreate(
+									person.email,
+									person.can_create !== true,
+								),
+							)
+						}
+					/>
 				) : (
 					<SettingsCards testId="people-cards">
 						{people.map((person) => {

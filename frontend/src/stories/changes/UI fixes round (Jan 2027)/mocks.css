@@ -1,0 +1,155 @@
+/* Styles for the proposed UI fixes. They move into styles/app.css if the change is approved. */
+.compact .msheet.full,
+.storybook-phone-screen .compact .msheet.full {
+	top: 0;
+	height: 100%;
+	max-height: 100%;
+	border-radius: 0;
+}
+.msheet.full .mgrabber {
+	display: none;
+}
+.msheet.full .inspector {
+	width: 100%;
+	border-left: none;
+	background: transparent;
+}
+
+.pp-close {
+	margin: -6px -6px -6px auto;
+	font-size: 18px;
+	line-height: 1;
+	min-width: 28px;
+	min-height: 28px;
+	justify-content: center;
+}
+.touch-targets .pp-close {
+	min-width: 40px;
+	min-height: 40px;
+}
+
+.mock-list {
+	display: flex;
+	flex-direction: column;
+	margin-bottom: 10px;
+	border: var(--hairline) solid var(--line-soft);
+	border-radius: 9px;
+	background: var(--panel);
+	overflow: hidden;
+}
+.mock-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 14px;
+	border: none;
+	border-bottom: var(--hairline) solid var(--line-soft);
+	background: none;
+	color: var(--fg);
+	font: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+}
+.mock-row:last-child {
+	border-bottom: none;
+}
+.mock-row:hover {
+	background: var(--raised);
+}
+.mock-row .main {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.mock-row .sub {
+	display: block;
+	color: var(--fg-dim);
+	font-size: 12px;
+}
+.mock-row .mock-side {
+	display: flex;
+	gap: 6px;
+	flex: none;
+	color: var(--fg-dim);
+	font-size: 12px;
+}
+.compact .mock-row.secret {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+.mock-facts {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	align-items: center;
+	gap: 12px;
+	margin: 0;
+	font-size: 13px;
+}
+.mock-facts dt {
+	color: var(--fg-dim);
+}
+.mock-facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.mock-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.mock-workspaces {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.mock-workspaces > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 28px;
+}
+.touch-targets .mock-workspaces > div {
+	min-height: 40px;
+}
+
+.compact .account-password-mock .frow {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	border-bottom: none;
+	padding: 8px 0;
+}
+.compact .account-password-mock .frow .field-label {
+	width: auto;
+	flex: none;
+}
+.account-password-mock .secret-input {
+	flex: 1;
+}
+.compact .account-password-mock .secret-input {
+	flex: none;
+}
+.compact .account-password-mock .gw-input {
+	width: 100%;
+	height: 44px;
+	font-size: 16px;
+}
+.compact .account-password-mock .secret-reveal {
+	width: 44px;
+	height: 44px;
+}
+.compact .account-password-mock .secret-input .gw-input {
+	padding-right: 48px;
+}
+.compact .account-password-mock .account-actions .btn {
+	width: 100%;
+	min-height: 44px;
+	justify-content: center;
+}

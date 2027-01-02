@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { SessionRow } from "../mock";
 import type { CommandRegistry } from "../commands";
@@ -44,6 +45,7 @@ export function Palette({
 	showShortcutHints,
 	onClose,
 }: Props) {
+	const mocks = useUiMocks();
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState(0);
 
@@ -69,7 +71,10 @@ export function Palette({
 			list.push({
 				key: meta.paletteKey ?? `action-${id}`,
 				section: "Actions",
-				label: meta.paletteLabel ?? meta.label,
+				label:
+					mocks.archive && meta.paletteLabel === "Hide session"
+						? "Archive session"
+						: (meta.paletteLabel ?? meta.label),
 				...(metaText === undefined ? {} : { meta: metaText }),
 				icon: meta.paletteIcon ?? "⌘",
 				disabled: !commands.available(id),
@@ -99,6 +104,7 @@ export function Palette({
 		onSelectWorkspace,
 		commands,
 		showShortcutHints,
+		mocks,
 	]);
 
 	useEffect(() => {

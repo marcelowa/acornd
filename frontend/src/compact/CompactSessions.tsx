@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useMemo, useState } from "react";
 import type { HostCapabilities } from "../bridge";
 import type { NavigationHost } from "../routes";
@@ -21,6 +22,7 @@ export function CompactSessions({
 	capabilities: HostCapabilities;
 	navigation: NavigationHost;
 }) {
+	const mocks = useUiMocks();
 	const { realMode, real, allSessions, selectedId, hiddenCount, commands, gateway } = controller;
 	const gatewayRow =
 		controller.gatewayStore.gateways.find(
@@ -143,7 +145,7 @@ export function CompactSessions({
 						onClick={() => setShowHidden((value) => !value)}
 						data-testid="hidden-filter"
 					>
-						Hidden {realMode ? hiddenCount : 0}
+						{mocks.archive ? "Archived" : "Hidden"} {realMode ? hiddenCount : 0}
 					</button>
 				</div>
 				{realMode ? (
@@ -186,10 +188,10 @@ export function CompactSessions({
 					</div>
 				) : showHidden ? (
 					<>
-						<div className="msec-h">Hidden</div>
+						<div className="msec-h">{mocks.archive ? "Archived" : "Hidden"}</div>
 						{hiddenConversations.length === 0 ? (
 							<div className="mempty" data-testid="empty-hidden">
-								No hidden sessions
+								{mocks.archive ? "No archived sessions" : "No hidden sessions"}
 							</div>
 						) : (
 							<div style={{ padding: "0 6px" }}>
@@ -223,7 +225,7 @@ export function CompactSessions({
 											}
 											data-testid={`restore-${conversation.id}`}
 										>
-											Restore
+											{mocks.archive ? "Unarchive" : "Restore"}
 										</button>
 									</div>
 								))}
@@ -296,7 +298,9 @@ export function CompactSessions({
 														) : null}
 													</span>
 												</span>
-												<span className="rt">{cost}</span>
+												{mocks.hideCost ? null : (
+													<span className="rt">{cost}</span>
+												)}
 											</button>
 											{realMode ? (
 												<button

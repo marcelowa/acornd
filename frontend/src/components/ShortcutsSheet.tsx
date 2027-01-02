@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 const groups: { title: string; rows: [string, string][] }[] = [
 	{
 		title: "Sessions",
@@ -40,6 +41,7 @@ const groups: { title: string; rows: [string, string][] }[] = [
 ];
 
 export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
+	const mocks = useUiMocks();
 	return (
 		<>
 			<div className="scrim" onClick={onClose} data-testid="shortcuts-scrim" />
@@ -67,7 +69,9 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
 							<div className="sc-t">{group.title}</div>
 							{group.rows.map(([label, keys]) => (
 								<div className="scr" key={label}>
-									<span>{label}</span>
+									<span>
+										{mocks.archive && label === "Hide" ? "Archive" : label}
+									</span>
 									<span className="keys">
 										{keys !== "" ? <span className="kbd">{keys}</span> : null}
 									</span>

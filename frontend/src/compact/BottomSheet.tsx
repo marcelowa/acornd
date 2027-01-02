@@ -9,6 +9,7 @@ export function BottomSheet({
 	children,
 	footer,
 	tall = false,
+	full = false,
 }: {
 	testId?: string | undefined;
 	title: string;
@@ -17,6 +18,7 @@ export function BottomSheet({
 	children: ReactNode;
 	footer?: ReactNode | undefined;
 	tall?: boolean | undefined;
+	full?: boolean | undefined;
 }) {
 	const closeRef = useRef(onClose);
 	closeRef.current = onClose;
@@ -39,7 +41,7 @@ export function BottomSheet({
 		<>
 			<div className="msheet-scrim" onClick={onClose} data-testid="sheet-scrim" />
 			<div
-				className={`msheet${tall ? " tall" : ""}`}
+				className={`msheet${tall ? " tall" : ""}${full ? " full" : ""}`}
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}

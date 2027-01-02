@@ -1,3 +1,4 @@
+import { useUiMocks } from "../uiMocks";
 import { useEffect, useState, type FormEvent } from "react";
 import { desktopBridge, errorSentence } from "../bridge";
 import type { AccountPasskey } from "../bridge";
@@ -10,6 +11,8 @@ function passwordLength(value: string): number {
 }
 
 export function RealAccountPane() {
+	const mocks = useUiMocks();
+	const PasswordField = mocks.PasswordInput ?? "input";
 	const [password, setPassword] = useState("");
 	const [confirm, setConfirm] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -157,7 +160,7 @@ export function RealAccountPane() {
 				<div className="stack">
 					<SessionSection />
 					<form
-						className="card"
+						className={`card${mocks.plainAccount ? " account-password-mock" : ""}`}
 						onSubmit={(event) => void submit(event)}
 						noValidate
 						data-testid="account-password-form"
@@ -167,7 +170,7 @@ export function RealAccountPane() {
 							<label className="field-label" htmlFor="account-new-password">
 								New password
 							</label>
-							<input
+							<PasswordField
 								id="account-new-password"
 								className="gw-input"
 								type="password"
@@ -186,7 +189,7 @@ export function RealAccountPane() {
 							<label className="field-label" htmlFor="account-confirm-password">
 								Confirm password
 							</label>
-							<input
+							<PasswordField
 								id="account-confirm-password"
 								className="gw-input"
 								type="password"
@@ -202,7 +205,10 @@ export function RealAccountPane() {
 							/>
 						</div>
 						<div className="dim">
-							12 to 256 characters. A passphrase works, and no symbols are required.
+							12 to 256 characters.
+							{mocks.plainAccount
+								? null
+								: " A passphrase works, and no symbols are required."}
 						</div>
 						{error !== null ? (
 							<div
