@@ -12,9 +12,20 @@ interface Item {
 	run: () => void;
 }
 
+interface PaletteWorkspace {
+	name: string;
+	title: string;
+	meta: string;
+	current: boolean;
+}
+
 interface Props {
 	commands: CommandRegistry;
 	sessions: SessionRow[];
+	/** The open workspace, named on every session row. */
+	workspaceTitle: string;
+	workspaces: PaletteWorkspace[];
+	onSelectWorkspace: (name: string) => void;
 	showShortcutHints: boolean;
 	onClose: () => void;
 }
@@ -24,7 +35,15 @@ function scrollToRow(row: HTMLButtonElement | null): void {
 	row?.scrollIntoView?.({ block: "nearest" });
 }
 
-export function Palette({ commands, sessions, showShortcutHints, onClose }: Props) {
+export function Palette({
+	commands,
+	sessions,
+	workspaceTitle,
+	workspaces,
+	onSelectWorkspace,
+	showShortcutHints,
+	onClose,
+}: Props) {
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState(0);
 
@@ -35,7 +54,7 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 				key: `session-${session.id}`,
 				section: "Sessions",
 				label: session.title,
-				meta: `acornd · ${session.age}`,
+				meta: [workspaceTitle, session.age].filter(Boolean).join(" · "),
 				icon: "#",
 				run: () => {
 					void commands.run("session.select", { conversationId: session.id });
@@ -59,28 +78,28 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 				},
 			});
 		}
-		list.push(
-			{
-				key: "ws-acornd",
+		for (const workspace of workspaces) {
+			list.push({
+				key: `ws-${workspace.name}`,
 				section: "Workspaces",
-				label: "acornd",
-				meta: "8 sessions",
+				label: workspace.title,
+				meta: workspace.current ? `${workspace.meta} ✓` : workspace.meta,
 				icon: "W",
-				run: () => {},
-			},
-			{
-				key: "ws-site",
-				section: "Workspaces",
-				label: "site",
-				meta: "1 session · ready",
-				icon: "W",
-				run: () => {},
-			},
-		);
+				run: () => onSelectWorkspace(workspace.name),
+			});
+		}
 		const needle = query.trim().toLowerCase();
 		if (needle === "") return list;
 		return list.filter((item) => item.label.toLowerCase().includes(needle));
-	}, [query, sessions, commands, showShortcutHints]);
+	}, [
+		query,
+		sessions,
+		workspaceTitle,
+		workspaces,
+		onSelectWorkspace,
+		commands,
+		showShortcutHints,
+	]);
 
 	useEffect(() => {
 		setSelected(0);

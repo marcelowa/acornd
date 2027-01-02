@@ -47,6 +47,53 @@ export function homeFixture(
 	};
 }
 
+/** Two workspaces; only the first session of the open one is `root`, as the worker sends it. */
+export function twoWorkspacesFixture(): FakeGatewayOptions {
+	const fixture = homeFixture();
+	const home = recordOf(fixture.workspaceStates?.[HOME_WORKSPACE]);
+	const first = recordOf(home.conversation);
+	const now = Date.now();
+	const session = (id: string, title: string, minutes: number) => ({
+		...first,
+		id,
+		title,
+		root: id === "7",
+		parent: undefined,
+		children: undefined,
+		running: false,
+		updatedAt: now - minutes * 60_000,
+	});
+	const sessions = [
+		session("7", "First", 30),
+		session("8", "Rail status colours", 2),
+		session("9", "Release notes", 12),
+		{ ...session("10", "Read the worker tests", 5), parent: "9" },
+	];
+	const workspace = { ...recordOf(home.workspace), stage: "", error: "" };
+	const site = { ...workspace, name: "site", title: "Marketing site", kind: "room" };
+	const workspaces = [workspace, { ...site, running: false, status: "stopped" }];
+	const siteSessions = [session("7", "Pricing page", 90)];
+	return {
+		...fixture,
+		workspaceStates: {
+			[HOME_WORKSPACE]: {
+				...home,
+				workspace,
+				workspaces,
+				conversation: sessions[0],
+				conversations: sessions,
+			},
+			site: {
+				...home,
+				workspace: site,
+				workspaces: [workspace, site],
+				conversation: siteSessions[0],
+				conversations: siteSessions,
+			},
+		},
+	};
+}
+
 export function paletteDisabledFixture(): FakeGatewayOptions {
 	return homeFixture((state) => {
 		patchConversation(state, { running: false });
