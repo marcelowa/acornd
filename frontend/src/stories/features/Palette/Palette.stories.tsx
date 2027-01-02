@@ -6,6 +6,7 @@ import {
 	homeFixture,
 	paletteDisabledFixture,
 	setPaletteQuery,
+	twoWorkspacesFixture,
 	waitForCondition,
 	waitForPaletteOrCompact,
 } from "./paletteStoryData";
@@ -36,6 +37,38 @@ export const PaletteGrouped: Story = {
 		const palette = await waitForPaletteOrCompact();
 		if (palette === null) return;
 		await waitForTestId("palette-item-session-7");
+	},
+};
+
+const twoWorkspaces = {
+	storybook: {
+		fixture: twoWorkspacesFixture(),
+		route: "/",
+		query: { palette: "1" },
+		workspace: HOME_WORKSPACE,
+	},
+};
+
+export const PaletteAllSessions: Story = {
+	name: "Palette: Every session of the open workspace",
+	parameters: twoWorkspaces,
+	play: async () => {
+		const palette = await waitForPaletteOrCompact();
+		if (palette === null) return;
+		await waitForTestId("palette-item-session-10");
+	},
+};
+
+export const PaletteWorkspaces: Story = {
+	name: "Palette: Two workspaces, the open one checked",
+	parameters: twoWorkspaces,
+	play: async () => {
+		const palette = await waitForPaletteOrCompact();
+		if (palette === null) return;
+		await waitForTestId("palette-item-ws-site");
+		await waitForTestId("palette-item-session-10");
+		const list = palette.querySelector(".pl");
+		if (list !== null) list.scrollTop = list.scrollHeight;
 	},
 };
 

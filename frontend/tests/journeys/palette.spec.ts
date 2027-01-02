@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { emitFakeMenu, installFakeGateway, openApp } from "./fake-gateway";
+import { twoWorkspacesFixture } from "../../src/stories/features/Palette/paletteStoryData";
 
 test("opens the command palette, jumps to a session and opens a window", async ({ page }) => {
 	await installFakeGateway(page);
@@ -55,4 +56,23 @@ test("toggles inspector and shortcuts with keys and the shell menu", async ({ pa
 	await expect(page.getByTestId("gateway-popover")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("gateway-popover")).toHaveCount(0);
+});
+
+test("lists every session and switches workspace from the palette", async ({ page }) => {
+	await installFakeGateway(page, { ...twoWorkspacesFixture(), kind: "tauri" });
+	await openApp(page);
+
+	await page.keyboard.press("Control+K");
+	await expect(page.getByTestId("palette-item-session-7")).toContainText("Home");
+	await expect(page.getByTestId("palette-item-session-8")).toBeVisible();
+	await expect(page.getByTestId("palette-item-session-10")).toBeVisible();
+
+	await page.getByTestId("palette-input").fill("marketing");
+	await page.getByTestId("palette-input").press("Enter");
+	await expect(page.locator(".conv-head .ct")).toHaveText("Pricing page");
+
+	await page.keyboard.press("Control+K");
+	await expect(page.getByTestId("palette-item-session-7")).toContainText("Marketing site");
+	await page.getByTestId("palette-item-ws-home").click();
+	await expect(page.locator(".conv-head .ct")).toHaveText("First");
 });

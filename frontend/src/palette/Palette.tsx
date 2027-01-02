@@ -12,25 +12,49 @@ interface Item {
 	run: () => void;
 }
 
+interface PaletteWorkspace {
+	name: string;
+	title: string;
+	meta: string;
+	current: boolean;
+}
+
 interface Props {
 	commands: CommandRegistry;
 	sessions: SessionRow[];
+	/** The open workspace, named on every session row. */
+	workspaceTitle: string;
+	workspaces: PaletteWorkspace[];
+	onSelectWorkspace: (name: string) => void;
 	showShortcutHints: boolean;
 	onClose: () => void;
 }
 
-export function Palette({ commands, sessions, showShortcutHints, onClose }: Props) {
+/** Stable, so it runs when the selection moves to a row and not on every render. */
+function scrollToRow(row: HTMLButtonElement | null): void {
+	row?.scrollIntoView?.({ block: "nearest" });
+}
+
+export function Palette({
+	commands,
+	sessions,
+	workspaceTitle,
+	workspaces,
+	onSelectWorkspace,
+	showShortcutHints,
+	onClose,
+}: Props) {
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState(0);
 
 	const items = useMemo<Item[]>(() => {
 		const list: Item[] = [];
-		for (const session of sessions.filter((row) => !row.child)) {
+		for (const session of sessions) {
 			list.push({
 				key: `session-${session.id}`,
 				section: "Sessions",
 				label: session.title,
-				meta: `acornd · ${session.age}`,
+				meta: [workspaceTitle, session.age].filter(Boolean).join(" · "),
 				icon: "#",
 				run: () => {
 					void commands.run("session.select", { conversationId: session.id });
@@ -54,28 +78,28 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 				},
 			});
 		}
-		list.push(
-			{
-				key: "ws-acornd",
+		for (const workspace of workspaces) {
+			list.push({
+				key: `ws-${workspace.name}`,
 				section: "Workspaces",
-				label: "acornd",
-				meta: "8 sessions",
+				label: workspace.title,
+				meta: workspace.current ? `${workspace.meta} ✓` : workspace.meta,
 				icon: "W",
-				run: () => {},
-			},
-			{
-				key: "ws-site",
-				section: "Workspaces",
-				label: "site",
-				meta: "1 session · ready",
-				icon: "W",
-				run: () => {},
-			},
-		);
+				run: () => onSelectWorkspace(workspace.name),
+			});
+		}
 		const needle = query.trim().toLowerCase();
 		if (needle === "") return list;
 		return list.filter((item) => item.label.toLowerCase().includes(needle));
-	}, [query, sessions, commands, showShortcutHints]);
+	}, [
+		query,
+		sessions,
+		workspaceTitle,
+		workspaces,
+		onSelectWorkspace,
+		commands,
+		showShortcutHints,
+	]);
 
 	useEffect(() => {
 		setSelected(0);
@@ -151,7 +175,10 @@ export function Palette({ commands, sessions, showShortcutHints, onClose }: Prop
 										type="button"
 										key={item.key}
 										className={`pi-row${index === selected ? " on" : ""}`}
-										onMouseEnter={() => setSelected(index)}
+										// Move, not enter: a list scrolled by the arrow keys
+										// slides rows under a resting pointer.
+										onMouseMove={() => setSelected(index)}
+										ref={index === selected ? scrollToRow : undefined}
 										onClick={() => choose(item)}
 										disabled={item.disabled === true}
 										data-testid={`palette-item-${item.key}`}

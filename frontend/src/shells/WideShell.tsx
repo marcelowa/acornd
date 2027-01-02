@@ -1415,6 +1415,20 @@ export function WideShell({
 				<Palette
 					commands={commands}
 					sessions={paletteSessions}
+					workspaceTitle={
+						realMode ? (real.workspace?.title ?? real.workspaceName) : "acornd"
+					}
+					workspaces={
+						realMode
+							? real.workspaces.map((workspace) => ({
+									name: workspace.name,
+									title: workspace.title,
+									meta: `${workspace.name} · ${workspace.kind} · ${workspaceStatusLine(workspace)}`,
+									current: workspace.name === real.workspaceName,
+								}))
+							: []
+					}
+					onSelectWorkspace={real.selectWorkspace}
 					showShortcutHints={shortcutsOn}
 					onClose={() => setPaletteOpen(false)}
 				/>

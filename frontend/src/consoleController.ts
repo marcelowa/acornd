@@ -163,15 +163,14 @@ export function useConsoleController({
 		? (realSelectedConversation?.title ?? real.workspace?.title ?? "No conversation")
 		: (selected?.title ?? "Refactor the SSE hub");
 	const paletteSessions: SessionRow[] = realMode
-		? real.conversations
-				.filter((item) => !item.hidden)
+		? groupConversations(real.conversations)
+				.flatMap((group) => group.items)
 				.map((item) => ({
 					id: item.id,
 					title: item.title,
 					tone: item.running ? "run" : "idle",
 					age: formatConversationAge(item.updatedAt),
 					cost: formatConversationCost(item.cost),
-					...(item.root ? {} : { child: true }),
 				}))
 		: allSessions;
 	const hiddenCount = realMode ? real.conversations.filter((item) => item.hidden).length : 2;
